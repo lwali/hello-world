@@ -26,7 +26,9 @@ Sessions, cache and queues are kept in files or Redis, never in the church datab
 
 ## Set up on your computer
 
-You need PHP 8.3 or newer (with the `pdo_pgsql` extension), Composer, Node.js 22 and PostgreSQL 16.
+You need PHP 8.3 or newer (with the `pdo_pgsql` extension), Composer, Node.js 22 or newer and PostgreSQL 16 or newer.
+
+In Visual Studio Code, open the folder and accept the recommended extensions. The common commands are under Terminal > Run Task (they start with "Ghala:").
 
 ```sh
 composer install
