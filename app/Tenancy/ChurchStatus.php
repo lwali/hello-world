@@ -1,0 +1,30 @@
+<?php
+
+namespace App\Tenancy;
+
+use Illuminate\Support\Facades\DB;
+
+/**
+ * What the frame's banners show, asked of the database for the current church:
+ * whether its subscription lets it work (church_access) and whether its SMS
+ * credit is low (sms_credit_status).
+ */
+class ChurchStatus
+{
+    /** "full", "finish_only" (grace after a lapse) or "read_only". */
+    public function access(): string
+    {
+        return (string) DB::connection('staff')->scalar('select church_access()');
+    }
+
+    /** @return object{balance: int, threshold: int, is_low: bool, used_this_month: ?int}|null */
+    public function smsCredit(): ?object
+    {
+        return DB::connection('staff')->selectOne('select * from sms_credit_status()');
+    }
+
+    public function churchName(string $churchId): ?string
+    {
+        return DB::connection('staff')->table('churches')->where('id', $churchId)->value('name');
+    }
+}

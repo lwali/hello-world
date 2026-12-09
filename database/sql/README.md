@@ -1,0 +1,534 @@
+# SDA Church Treasury — database
+
+PostgreSQL 14+ (tested on 16). Multi-tenant: each church is a tenant and manages its own affairs.
+
+Extensions used (all standard contrib, available on RDS, Azure, Cloud SQL and Supabase): `pgcrypto`, `citext`, `pg_trgm`, `btree_gin`.
+
+| File | What it adds |
+|---|---|
+| `001_members_families_groups.sql` | Churches (tenants), people, membership history and transfers, family tree, households, groups, type-ahead people search |
+| `002_organizations_users_access.sql` | Conference hierarchy, users, roles and permissions, church settings, contact points, document numbering, audit log |
+| `003_ledger_funds_money_accounts.sql` | Fiscal years and periods, chart of accounts, funds, money accounts (cash drawers, safes, banks, mobile money), double-entry journal, the Sabbath report date on every journal entry |
+| `004_giving_receipts_pledges.sql` | Giving categories and split rules, collection batches, receipts, voids, pledges, closing each Sabbath's report |
+| `005_expenses_payments_budgets_assets.sql` | Payees, expense requests, payment vouchers, remittances to the conference, transfers between money accounts, budgets, fixed assets, bank reconciliation |
+| `006_notifications.sql` | SMS / email / WhatsApp notifications, including telling a parent or guardian when a child gives |
+| `007_subscriptions.sql` | Services the platform sells (the platform itself, SMS, WhatsApp, more later), optional plans and prices, which church is subscribed to what, for what period and in what status, and each church's SMS credit |
+| `008_teller_desk_printing_reconciliation.sql` | The teller's statement with a running balance and closing position, bulk printing of paper receipts, and matching non-cash receipts to bank and mobile money statements by reference |
+| `009_member_access_collections.sql` | Getting ready for the member app (PWA / mobile): member logins tied to a person's own record, a separate `member_app` database role that sees only that member's own data, and collections a member starts that stay pending until a teller verifies them |
+| `010_member_chat.sql` | Chat between members and the treasury office: one conversation per member, text plus photos or PDFs (stored outside the database), a shared office inbox, and receipts recorded from what a member sent |
+| `011_member_self_signup.sql` | Members sign up in the app themselves: a code by SMS to the phone number the church has on file, automatic linking when exactly one person has that number, and the office completing the rest |
+| `012_fund_transfers_floats_payment_lines.sql` | Moving money between funds (departments) with approval, payer floats and the return of what is unspent, voiding one line of a payment, a running statement for each fund, and the rule that no fund balance goes below zero |
+| `013_member_statement.sql` | The individual (member) giving statement for any period: line by line with receipt numbers, totals per giving category and pledges; voided receipts left out. The member sees it in the app, and the treasury office prints it for any member |
+| `014_member_pledges.sql` | Members make pledges in the member app; a member's pledge locks once the office confirms it or a payment is recorded against it |
+| `015_process_flow_defects.sql` | The seven defects of the process flow review: reversing an entry only through its document, a permission check on every money step (in the tables' guards, so a direct write is checked too), finished records frozen, a reason and a record for a rejected void, the church's own date instead of the server's, member logins that stop when the person leaves, and a cash receipt held to its batch's drawer |
+| `016_closes_in_order_cash_count_handover.sql` | Each close needs the one before (teller's day, then the Sabbath, then the month, with a reopen rule for the month), the cash count at the teller's day close, and a teller's own hand-over request |
+| `017_two_person_voids_reversals.sql` | One rule for undoing money: a payment voucher, one payment line, a move between funds and a transfer between money accounts are undone by a request with a reason that a different person approves |
+| `018_lapse_grace_finish_open_work.sql` | For 14 days after its platform subscription ends a church can still finish what is open (count a batch, close a teller's day, decide voids, close a Sabbath), and start nothing new |
+| `019_pledge_open_period.sql` | A member's pledge is open for a period fixed when it is made (per campaign, or the church's setting, 7 days by default); after it the member cannot change or cancel it |
+| `020_tellers_supervise_active_person_pledge_fulfilled.sql` | A separate permission to supervise tellers; one rule for an active person (`people.is_active`) used by search, logins and sign-up, with membership events setting the status; a pledge becomes fulfilled when it is paid in full |
+| `021_fiscal_year_rollover_year_end_church_setup.sql` | The next fiscal year is created automatically; the year-end step (`close_fiscal_year`, `reopen_fiscal_year`); `onboard_church` and `church_setup_status`, so a new church can issue a receipt on day one |
+| `022_expense_request_steps.sql` | Submit, approve, reject and cancel steps for expense requests; a voucher pays only an approved request and never more than it; voiding the payment sets the request back |
+| `023_reconcile_deposits_payments_charges.sql` | Bank deposits and payments by bank or mobile money carry a reference and are matched to the statement like receipts; bank charges are recorded from the statement; a batch is marked deposited when its deposit is approved |
+| `tests/smoke_test.sql` | End-to-end test: two churches, people search, receipts, voids, deposit, remittance, expense, budget, notifications held until the teller closes the day, subscriptions and the SMS rule, SMS credit, teller position, bulk printing, reconciliation by reference, member logins, member collections, the members' chat and self sign-up, Sabbath report dates and closing a Sabbath, fund transfers, payer floats, voiding one payment line, the fund statement, no negative fund balances, the member statement, member pledges and their lock, the process flow defects and decisions of parts 15 to 18 (permissions on every money step, closes in order, the cash count, the teller's hand-over, two-person voids and reversals, the grace after a lapse), the review's other recommendations of parts 20 to 23 (supervising tellers, the active person rule, fulfilled pledges, the fiscal year roll-over and year end, church setup, expense request steps, reconciliation of deposits, payments and charges), and the checks that must fail |
+
+Run the files in order on an empty database. They create three database roles without login: `app_user` (the staff web app), `notification_worker` (the message sender) and `member_app` (the future member app). Give each deployed login role membership in the one it needs. Then, for each new church:
+
+```sql
+INSERT INTO churches (name, code, conference_id, currency_code, default_language)
+VALUES ('Temeke SDA Church', 'temeke', '<conference id>', 'TZS', 'sw') RETURNING id;
+-- the church is subscribed to the 30-day default platform package automatically
+-- one call by a platform admin (part 21): group types, roles, chart of accounts, funds, giving and
+-- expense categories, settings (setup_church), the first fiscal year, a safe and a first cash drawer,
+-- and the church's first Administrator. It returns the checklist church_setup_status() also gives.
+SELECT onboard_church('<that id>', '<user id of the first Administrator>', '2027-01-01');
+-- bank and mobile money accounts need the church's own details:
+SELECT onboard_church('<that id>', '<user id>', NULL,
+       '[{"name": "NBC current", "kind": "bank", "institution_name": "NBC", "account_number": "..."}]');
+```
+
+Later fiscal years are created automatically (part 21); nobody has to remember it before 1 January.
+
+## How it hangs together
+
+```mermaid
+erDiagram
+    organizations ||--o{ churches : "conference of"
+    churches ||--o{ people : ""
+    users ||--o{ church_users : ""
+    church_users ||--o{ church_user_roles : ""
+    roles ||--o{ role_permissions : ""
+    people ||--o{ receipts : "gives"
+    collection_batches ||--o{ receipts : ""
+    receipts ||--o{ receipt_lines : ""
+    giving_categories ||--o{ receipt_lines : ""
+    giving_categories ||--o{ giving_category_allocations : "split rules"
+    funds ||--o{ giving_category_allocations : ""
+    receipts ||--|| journal_entries : "posts"
+    payments ||--|| journal_entries : "posts"
+    money_transfers ||--|| journal_entries : "posts"
+    fund_transfers ||--|| journal_entries : "posts"
+    money_transfers |o--o{ payments : "float paid from"
+    payment_lines ||--o| payment_line_voids : "voided by"
+    journal_entries ||--o{ journal_lines : ""
+    ledger_accounts ||--o{ journal_lines : ""
+    funds ||--o{ journal_lines : ""
+    money_accounts ||--o{ journal_lines : ""
+    expense_requests ||--o{ payment_lines : "paid by"
+    payments ||--o{ payment_lines : ""
+    budgets ||--o{ budget_lines : ""
+    people ||--o{ notification_contacts : "child"
+    receipts ||--o{ notification_outbox : "queues"
+    users ||--o{ teller_day_closures : "closes day"
+    users ||--o{ member_logins : "member app"
+    people ||--o| member_logins : ""
+    people ||--o{ member_collections : "starts"
+    member_collections ||--o{ member_collection_lines : ""
+    member_collections |o--o| receipts : "verified as"
+    people ||--o| member_conversations : "chats"
+    member_conversations ||--o{ member_messages : ""
+    member_messages ||--o{ member_message_attachments : ""
+    member_messages |o--o{ receipts : "recorded from"
+```
+
+**Tenancy.** Every church-owned table has `church_id`, composite foreign keys `(church_id, id)` stop rows from linking two churches, and row-level security limits every query to `app.current_church_id`. The app connects as a role in `app_user` and also sets `app.current_user_id`, which feeds the audit log, `created_by` columns and permission checks (`has_permission('receipts.create')`). Shared, non-tenant tables are `organizations`, `permissions`, `users`, the built-in notification templates, `platform_settings`, `platform_services` and `service_plans`. The future member app connects as a different role, `member_app`, which reads only the signed-in member's own records (see *Member app* below).
+
+**One ledger.** Every money movement becomes a balanced double-entry journal entry: receipts, payments, remittances, transfers and voids. Balances are never stored; they are summed from posted lines (`v_trial_balance`, `v_fund_balances`, `v_money_account_balances`, `v_fund_cash`). A posted entry cannot be edited or deleted, and corrections are reversing entries. Money is `numeric(14,2)`.
+
+**Funds vs. money accounts vs. ledger accounts.** These are three separate questions:
+- A **fund** says what the money is for: Tithe, Conference offerings, Local budget, Building, Welfare, or a department's own fund.
+- A **money account** says where the money physically sits: Teller 1, the main safe, the NBC account, or an M-Pesa till.
+- A **ledger account** gives the accounting classification.
+
+Tithe and conference offerings are credited to *Due to Conference* liability accounts, not to income, because the church holds them in trust until it remits them.
+
+**Splits.** Each giving category has allocation rules that add up to 100% and have effective dates. The seed reproduces the old system's combined-offering split of 58% to the conference and 42% to the local budget. Change it per church or per date without touching old receipts.
+
+**Maker-checker.** A different user must approve each of these: a receipt void, a payment voucher, a transfer between money accounts, a move between funds, an expense request decision, and (part 17) the void of a payment voucher or of one of its lines and the reversal of a fund move or of a transfer. From part 15 the database itself checks the permission for every one of these steps and records who did it; see *Process flow review* below.
+
+**Fund protection.** Two checks:
+- **No fund goes below zero** (part 12, decided by the church; the old system let departments go negative). The balance checked is the fund's own balance, `v_fund_balances`: everything the fund (department) holds, in every money account. It is checked early, when a payment is approved and when a fund transfer is asked for or approved, and finally at COMMIT of every posted payment, fund transfer and manual journal entry that lowers a fund. The final check locks each fund it lowers, so two payments approved at the same moment cannot both pass: the second waits for the first and then sees it (needs the default READ COMMITTED isolation). Voids and reversals, opening balances and year end are never blocked. There is no switch to turn it off.
+- **The fund's cash in the paying account.** `post_payment` also refuses to spend more of a fund than that fund holds in the paying drawer or bank. This stops tithe from paying the electricity bill. Payments from a payer float skip this check (see *Payer floats*). The church setting `payments.allow_overdraft` turns off only this drawer check, never the first.
+
+## Main flows (database functions)
+
+| Step | Function |
+|---|---|
+| Find a person (type-ahead) | `search_people(text)`; see *People search* below |
+| Record giving | insert `receipts` + `receipt_lines` (draft) → `post_receipt(id)` numbers it, splits by fund, posts the journal. Anything but cash needs `payment_reference` (see *Payment reference*) |
+| Void a receipt | `request_receipt_void(id, reason)` → `approve_receipt_void(id)` by another user with `receipts.void.approve` (or `reject_receipt_void(id, reason)`); each step is written to `approval_actions` |
+| Close a service collection | `close_collection_batch(batch, counted_cash, second_counter)`; the cash count must equal the cash receipts |
+| Close a Sabbath's report | `close_sabbath(date)` by the treasurer, once every batch is counted and every teller's day up to that Sabbath is closed (`v_sabbath_close_blockers` shows what is in the way); `reopen_sabbath(date, reason)`; `v_sabbath_reports`. See *Sabbath report date* |
+| Close the year | `close_fiscal_year([year], notes)` after the year's last month is closed; `reopen_fiscal_year(year, reason)` for the latest closed year. See *Year end* |
+| Close a month | `close_accounting_period([period], notes)` in order, after the month's last Sabbath is closed; it returns warnings for anything not reconciled. `reopen_accounting_period(period, reason)` for the latest closed month only |
+| See what the teller holds | `teller_closing_position(date)`, `v_money_account_statement`, `v_teller_day_totals`; see *Teller statement* |
+| End the teller's day | `close_teller_day(date, p_counted_cash => ..., p_difference_note => ..., p_money_transfer_id => ..., p_denominations => ...)`; records the cash counted against the cash expected, releases that teller's held receipt messages in bulk (see *Notifications*) and records the day's total, cash and non-cash |
+| Hand a teller's cash to the safe | `request_cash_handover(to_account [, amount, from_drawer])` by the teller, from their own drawer → `approve_money_transfer(id)` by the Assistant Treasurer, Treasurer or Administrator |
+| Print paper receipts | `create_receipt_print_run(...)` by date range or teller closure, `print_receipt(id)` at the desk; see *Printing receipts* |
+| Reconcile a statement | load `statement_lines` → `match_statement_references(money_account)` marks receipts, deposits and other transfers, and vouchers paid by bank or mobile money; `v_reference_reconciliation` (receipts), `v_document_reconciliation` (transfers and vouchers), `v_statement_lines_unmatched`; `record_bank_charge(statement_line [, fund, description])` for a charge the bank took. See *Reconciliation beyond receipts* |
+| Send one receipt's messages now | `release_held_notifications(receipt_id)`; by the issuing teller or a supervisor |
+| Resend a message | `resend_notification(outbox_id, new_address)`; for a message that was sent or failed for good |
+| Bank the money / move a teller's cash | insert `money_transfers` (a bank or mobile money transfer needs its `reference`) → `approve_money_transfer(id)` by another user; each fund's share moves with it. `link_batches_to_deposit(transfer, batches)` names the batches it carries; they become `deposited` when it is approved (`v_batch_deposits`) |
+| Ask for an expense | insert `expense_requests` (+ lines) as a draft → `submit_expense_request(id)` → `approve_expense_request(id [, note, board_vote_date])` by another user with `expenses.approve`, or `reject_expense_request(id, reason)`; `cancel_expense_request(id [, reason])`; `v_expense_requests` shows what is paid and what is left |
+| Pay an expense | `expense_requests` (approved) → `payments` + `payment_lines` (naming the request in `expense_request_id`) → `approve_payment(id)` → `post_payment(id)`. To void what is still standing: `request_payment_void(id, reason)` → `approve_void_request(request)` by another user |
+| Void one line of a payment | `request_payment_line_void(line_id, reason)` → `approve_void_request(request)` by another user; the rest of the payment stands, and the payment becomes voided when its last line is voided. `v_payment_lines` shows each line's state |
+| Move money between funds (departments) | `request_fund_transfer(money_account, from_fund, to_fund, amount, reason, date, board_minute)` → `approve_fund_transfer(id)` by another user (or `reject_fund_transfer(id, reason)`; the requester can `cancel_fund_transfer(id)`). A posted move is undone with `request_fund_transfer_reversal(id, reason)` → `approve_void_request(request)`. See *Moving money between funds* |
+| Undo a transfer between money accounts | `request_money_transfer_reversal(id, reason)` → `approve_void_request(request)` by another user. `reject_void_request(request, reason)` and `cancel_void_request(request)` work for every kind of request; `v_void_requests` lists them |
+| Reverse a manual journal entry | `reverse_manual_entry(entry, reason)`, with `ledger.post` |
+| Give a payer a float | a `money_transfers` row of kind `float_issue` → `approve_money_transfer(id)`; payments name it in `float_transfer_id`; `return_float(float_id [, amount])` → `approve_money_transfer`; `v_payer_floats`. See *Payer floats* |
+| A department's statement | `v_fund_statement`: every movement of a fund with the balance before and after |
+| Remit to conference | a `payments` row of kind `remittance` whose lines clear the *Due to Conference* accounts; `v_remittance_due` shows what is owed |
+| Budget | `budgets` / `budget_lines` (optional monthly `budget_line_periods`); `v_budget_vs_actual` |
+| Statements | `v_giving`, `v_giving_statement` (per person, per year, per category), `v_pledge_progress` |
+| Give a member a login to the member app | `grant_member_login(person_id, user_id)`; `set_member_login_status(id, 'suspended' / 'active' / 'revoked', reason)` |
+| Members' chat | `v_member_inbox`, `v_member_messages`; `reply_to_member(conversation, text, attachments, receipt)`, `open_member_conversation(person)`, `set_member_conversation(id, 'open' / 'resolved', assigned_to)`, `mark_member_conversation_read(id)`. A receipt recorded from a member's message carries `member_message_id` |
+| Collection a member started in the app | `v_member_collections` (the teller's queue) → `verify_member_collection(id, money_account)` issues the receipt (pass `p_lines` and `p_correction_reason` when the amount received differs), or `reject_member_collection(id, reason)` |
+
+## People search (type-ahead for tellers)
+
+The search box calls `search_people(query)` after 2 or 3 letters and gets back up to 10 people, best first. Each row has the person's id, member number, full name, preferred name, status, mobile, birth year and household name, so a teller can tell two people with the same name apart.
+
+- **Any part of any name, in any order.** `jum mwa` and `mwa jum` both find Juma Hassan Mwakalinga. First, middle, last, preferred and maiden names are all searched, and so is the member number.
+- **Small spelling slips.** `mwakalnga` still finds Mwakalinga.
+- **Phone numbers.** `0713 555` finds `+255 713 555 444`. Both `phone_mobile` and `phone_alt` are searched; numbers kept only in `contact_points` are not.
+- **Member number.** An exact member number comes first.
+- **Order.** Exact member number, then phone, then names that start with the typed words, then names that contain them, then close spellings. Within each, people whose own names start with the words in the order typed come first, then the closest matches.
+- **Who is returned.** By default, active people: current members and non-members (children, visitors) who are not archived and have no date of death (`people.is_active`, part 20). `search_people('mwita', 10, true)` also finds people who transferred out, were removed, died or were archived.
+- **Tenancy.** It runs as the caller, so row-level security applies, and it also filters on `current_church_id()`. With no church set it returns nothing.
+
+How it is fast: `people` has two generated columns, `search_text` (all names and the member number, lower-cased) and `phone_digits`. Each has a trigram index with `church_id` as the leading key. On a test database of 208,000 people across 52 churches (4,000 per church), each search took 13 to 35 ms.
+
+## Notifications (parent or guardian when a child gives)
+
+A trigger checks every receipt when it is issued or voided and writes messages to `notification_outbox`:
+
+1. **The giver** gets a message on each channel they opted into in `notification_preferences`.
+2. **Explicit contacts** in `notification_contacts` are notified for that giver. A contact can be a parent, guardian, spouse or sponsor, either a person in the church or an outside name with a phone number or email. The table also records the channel, which events to send, a `valid_until` date such as the child's 18th birthday, and when consent was given.
+3. **The default for minors** applies when a giver under `notifications.minor_age` (18) has no explicit contacts. Their current parents or guardians from the family tree get an SMS, or an email if they have no phone. Turn this off with `notifications.guardians_of_minors = false`.
+
+### When messages go out: at the teller's day close
+
+By default (`notifications.send_mode = "teller_close"`) receipt messages are written to the outbox as `held`, and the sender process never sees them. They go out when the teller who issued the receipts ends the day:
+
+1. The teller issues receipts through the day. Each one adds `held` messages.
+2. A wrong receipt is voided (request, then approval by another user). Its held messages become `cancelled` with a reason, and no cancellation message is sent, because nobody was told about it.
+3. The teller issues the corrected receipt. It gets its own held messages.
+4. The teller calls `close_teller_day('2026-11-28', p_counted_cash => 13500)`. Every held message for receipts that teller issued on or before that date is set to `queued`, and the sender picks them up. The call records the closure in `teller_day_closures` (receipts count and total, messages released, optional link to the `teller_close` money transfer) and returns how many messages it released.
+
+So givers and guardians only ever receive the final, correct receipt. Other details:
+
+- A receipt with a void request still open at closure stays held. If the void is approved, the message is cancelled. If it is rejected, the message goes out straight away, because that day is already closed.
+- A teller can close again later the same day. That releases anything issued since, and `times_closed` goes up.
+- Closing another teller's day needs the `tellers.supervise` permission (a treasurer or supervisor; part 20).
+- A void after the message went out (status `sending`, `sent` or `delivered`) still sends the existing "receipt cancelled" message to people who opted into that event. A message that was released but not yet sent, or that failed, is cancelled instead.
+- Safety net: set `notifications.auto_release_hours` to a number above 0 and held messages older than that are released by the sender even if the teller forgets to close. The default is `0` (never).
+- Set `notifications.send_mode = "immediate"` for a church that wants messages sent the moment a receipt is issued.
+
+### Message wording cannot be edited
+
+- The final text of every message is written into `rendered_subject` and `rendered_body` the moment the message is created, from the template and the receipt's own values. Anything else a caller passes is ignored.
+- After that, nobody can change what a message says, who it goes to or which receipt it is about. A trigger (`trg_outbox_guard`) refuses it, even for the database owner. Only the delivery columns change: status, attempts, provider reply, sent and delivered times. Messages cannot be deleted.
+- App users can read the outbox but cannot insert, update or delete rows directly. Messages come only from the receipt trigger and from `close_teller_day`, `release_held_notifications` and `resend_notification`.
+- A resend copies the original wording word for word. Only the address can change.
+
+**Templates.** Built-in templates exist in English and Swahili, and nobody can change them from the app. A church can add its own wording, which is used in place of the built-in one, but only church admins can add, change or remove it. That needs the `notifications.templates` permission, which only the Administrator role has. A template change affects new messages only. Messages already held, queued or sent keep the wording they were created with. Lookup order: the church's own template, then the built-in one, in the giver's language, then English. WhatsApp uses the SMS wording.
+
+### SMS sender ID per church
+
+- **Generic sender ID.** One value for the whole platform, in `platform_settings` under `sms.default_sender_id`. A platform admin sets it with `set_default_sms_sender_id('...')`. Until it is set, SMS go out under the SMS provider account's default.
+- **A church's own sender ID.** A church admin (`settings.manage`, the Administrator role) asks for it with `request_sms_sender_id('TEMEKE SDA')`. That's at most 11 letters, digits, spaces, dots or dashes. Pass NULL to remove it. Providers must register a sender ID before it can be used, so the request starts as `pending`. A platform admin records the provider's answer with `review_sms_sender_id(church_id, approved, provider, note)`. A church's own ID is used only once it is `approved`. Until then, and after any change, which goes back to `pending`, the church's SMS use the generic ID.
+- App users can only read `church_sms_sender_ids` and `platform_settings`. Every change goes through these functions, and every change is in the audit log. `sms_sender_id_for(church_id)` shows which ID a church sends under right now.
+- **Recorded on each message.** Each SMS stores the sender ID in `notification_outbox.sms_sender_id` when it is created, and it is locked like the wording. The worker sends under that value. A resend uses the church's current sender ID, so a church that has just been approved sends resends under its own name.
+- Only the platform operator, meaning the database owner or migration role, can make a user a platform admin. A trigger stops the app from setting `users.is_platform_admin`.
+
+### Sending in bulk, one by one, and resending
+
+- **In bulk:** `close_teller_day(date)` sends everything the teller holds, as above.
+- **One by one:** `release_held_notifications(receipt_id)` sends one receipt's held messages now, without closing the day, for example for a giver who wants the SMS before leaving. Only the teller who issued the receipt, or a supervisor with `tellers.supervise`, may do this. It refuses a receipt that is voided or has an open void request.
+- **Resend:** `resend_notification(outbox_id, new_address)` queues a fresh copy of a message that was `sent` or `delivered`, or that `failed` after the sender's 5 attempts. Pass a new address to fix a wrong phone number or email, or leave it out to use the same one. The copy goes straight to the sender, points back at the original through `resend_of`, and records who asked in `requested_by`. The original row is not changed. Allowed for the issuing teller, or anyone with `tellers.supervise` or `notifications.manage`. It refuses a message about a receipt that is voided or has an open void request, and a message that is still being retried. If the receipt is voided later, a resend that has not gone out yet is cancelled like any other message.
+
+Addresses come from `contact_points` first (several phones and emails per person, with opt-out), then from `people.phone_mobile` and `people.email`. A separate sender process runs as `notification_worker`. It calls `claim_notifications()`, sends `rendered_subject` / `rendered_body` exactly as stored (SMS under `sms_sender_id`), and then reports back with `mark_notification()`, which handles retries with backoff. The same message never goes to one address twice for the same receipt, except through a deliberate `resend_notification`.
+
+## Subscriptions (services a church pays the platform for)
+
+Subscriptions are the platform's relationship with a church, not the church's own money, so they never touch the church's ledger.
+
+| Table | Holds |
+|---|---|
+| `platform_services` | What can be subscribed to. Seeded with `platform` (the treasury app), `sms` and `whatsapp`. A messaging service names the notification channel it pays for. Email has no service, so it needs no subscription. |
+| `service_plans` | The packages for each service: billing period, price, currency, included units (such as 1,000 SMS a month), a length in days, and which platform package new churches get. |
+| `church_subscriptions` | One row per church and service: package, status, `starts_on`, `ends_on` (last day covered, or open-ended), and the terms agreed with that church. The package's terms are copied in, so a later price change does not alter existing subscriptions, and a church can have a special price. |
+
+**Seeded packages.**
+- `platform` / `default`: the **default package**, free, 30 days. Every new church is subscribed to it automatically when its `churches` row is created. Churches that already exist when part 7 is installed get it too.
+- `platform` / `free`, `sms` / `free`, `whatsapp` / `free`: the **free package**, price 0 with no fixed length. A platform admin assigns it by hand for a free trial and chooses the end date, for example `subscribe_church(church_id, 'sms', 'free', current_date, current_date + 29, 'trial')`.
+
+Paid packages are added with `save_service_plan`. Passing `p_is_default => true` makes a different platform package the one new churches get.
+
+**Statuses.** `trial`, `active`, `past_due` (grace while payment is chased), `suspended`, `cancelled` (final) and `expired`. A church has a service on a date when the status is trial, active or past_due and the date is between `starts_on` and `ends_on`. So when the default package's 30 days run out, the church loses the platform with no job needing to run. `church_has_service(church_id, 'sms')` answers the question. A church has at most one open subscription per service. A renewal moves `ends_on` forward on the same row, and subscribing again after a cancellation is a new row. The audit log keeps the history.
+
+**Who can do what.** A church can read its own subscriptions but cannot change them. Platform admins can read every church's subscriptions and the church list, and they make every change through these functions:
+
+| Step | Function |
+|---|---|
+| Add or change a service | `save_platform_service(code, name, description, channel, is_active)` |
+| Add or change a package | `save_service_plan(service, code, name, period, price, currency, included_units, duration_days, is_default)` |
+| Subscribe a church | `subscribe_church(church_id, service, plan_code, starts_on, ends_on, 'trial' or 'active', special_price)`; with no end date, the package's length sets it |
+| Renew | `renew_church_subscription(id, new_ends_on)`; it also makes a suspended, past-due or expired subscription active again |
+| Past due, suspend, resume, cancel, expire | `set_church_subscription_status(id, status, reason)`; suspending and cancelling need a reason |
+| See them | `v_church_subscriptions`, with `effective_status` (shows `lapsed` once `ends_on` has passed and `scheduled` before `starts_on`), `in_service_today` and `days_left` |
+
+### No platform subscription, no use
+
+A church without a current `platform` subscription is locked. What it can still do is the platform setting `subscriptions.lapsed_access`, which a platform admin changes with `set_lapsed_access(...)`:
+- `read_only` (the default): users can sign in and read everything, such as members, receipts and reports, but nothing can be added, changed or deleted. That covers receipts, payments, transfers, member edits and closing the teller's day.
+- `full`: no lock. Subscriptions are only recorded.
+
+There is deliberately no full lockout: a church can always sign in and read its own records.
+
+Platform admins are never locked out, and neither is the platform operator running migrations or `setup_church`. `church_access()` returns `full`, `finish_only` or `read_only` for the current church, so the app can show a banner at sign-in.
+
+**Fourteen days to finish (part 18).** For 14 days after the end date the church is `finish_only`: it reads everything and can finish what is already open, which means counting an open batch, closing a teller's day (which sends the held messages), sending or resending a receipt's messages, deciding open voids and reversals, and closing a Sabbath. It cannot start anything new: no receipts, payments, transfers, void requests, member changes, Sabbath reopening or month close. After the 14 days it is read-only as above. A platform admin changes the number of days with `set_lapse_grace_days(n)`; 0 switches the grace off. A subscription that was suspended or cancelled gets no grace.
+
+How it is enforced: every church table (every table with a `tenant_isolation` policy) gets restrictive row-level security policies, so the rule holds for every query the app runs. A few part 6 functions write as the table owner and skip row-level security. Triggers on the tables they write apply the same rule. A church table added in a later part needs `SELECT enable_subscription_lock('new_table');`.
+
+### SMS needs an SMS subscription
+
+An SMS or WhatsApp message from a church that does not have that service on the day the message is created is not sent. It is created as `cancelled` with the reason `no active sms subscription`, so the church can see why. This is the platform setting `subscriptions.messaging_rule`, which is `block` by default. `set_messaging_subscription_rule('send')` lets such messages go out instead. The rule is checked when a message is created, so a receipt message created while the church was subscribed still goes out at the teller's day close. `v_messaging_usage` counts messages per church, month and channel, including how many were blocked and how many went out without a subscription.
+
+### SMS credit and the low-balance alert
+
+Each church has an SMS credit balance in units. It is the sum of `sms_credit_ledger`, never a stored number.
+
+- **Using units.** When the sender reports an SMS sent, a trigger writes a `usage` row for that message: one unit per SMS part. A part is 160 characters, or 153 each once a message needs more than one. A text with characters outside the GSM alphabet uses 70, or 67 each. `sms_parts(text)` does the count. A message is charged only once, and a resend is a new message.
+- **Adding units.** A platform admin calls `add_sms_credit(church_id, units, 'top_up', reference)` when a church buys units. A `refund` adds units back. An `adjustment` (plus or minus) needs a note, for example the opening balance carried over from the old system. Rows cannot be changed or deleted; a mistake is corrected with another adjustment. App users can read their own church's rows but cannot write them.
+- **The alert.** The church is alerted only once its balance is at or below its threshold. `sms_credit_status()` returns `balance`, `threshold`, `is_low` and `used_this_month` for the current church, and the app shows the "SMS credit is low, please top up" banner only when `is_low` is true. The threshold is the church setting `sms.low_credit_threshold` if set, otherwise the platform setting of the same name, seeded at 100 units. A church without the SMS service never sees the banner. `v_sms_credit` shows every church to a platform admin.
+- Running out does not stop messages. The balance goes below zero and the banner stays until the church tops up.
+
+**Not built yet.** Invoices, recording what a church paid, payment gateways, automatic renewal, adding a package's included units automatically, and stopping SMS when the credit runs out.
+
+## Payment reference (bank and mobile money receipts)
+
+Every receipt that is not cash must carry the reference that the bank or mobile money statement will show for the same money: the deposit slip number, transfer reference, M-Pesa or Tigo Pesa transaction code, or cheque number. It goes in `receipts.payment_reference`.
+
+- **Required.** `post_receipt` refuses a non-cash receipt without one. A reference that is blank or only spaces and dashes does not count.
+- **Compared as letters and digits.** `payment_reference_key` is the reference in upper case with spaces and punctuation removed, so `qk 12-345` and `QK12345` are the same. The same reference cannot be receipted twice for the same payment method unless the first receipt is voided.
+- **Date on the slip.** `payment_reference_date` is optional, for when the deposit was made on a different day from the receipt.
+- **Matching.** Statement lines loaded into `statement_lines` get the same `reference_key`. `v_reference_reconciliation` shows each non-cash receipt as `reconciled`, `matched` (same reference and amount, not yet marked), `amount_differs` or `not_on_statement`. `match_statement_references(money_account_id, from, to)` marks every exact match in one go; it needs the `bank.reconcile` permission (Treasurer, Administrator). `v_statement_lines_without_receipt` lists money that came in with no receipt claiming it.
+
+## Teller statement and closing position
+
+Balances are still derived, never stored.
+
+- `v_money_account_statement` lists every movement of a drawer, safe, bank or mobile money account, oldest first, with `money_in`, `money_out`, `balance_before` and `balance_after`. A receipt split across funds is one row. Receipts show their number, giver and reference.
+- `v_teller_day_totals` shows what each teller collected per day, money account and payment method. Receipts with an open void request count as collected, and their amount is also shown separately. Voided receipts are counted apart.
+- `teller_closing_position(date)` is the teller's closing screen in one row. It shows how much they collected that day, split into cash and non-cash, and how much since their last close that day. It also shows how much is waiting on a void decision and the balance of the cash drawers they are custodian of. A supervisor (`tellers.supervise`) can pass another teller's id.
+- `close_teller_day` now also records `cash_total` and `non_cash_total` on `teller_day_closures`, next to the count and total it already kept.
+
+## Sabbath report date
+
+Collections are closed on each Sabbath, so every receipt and every posted journal entry carries a `report_date`: the Sabbath (Saturday) whose report it belongs to. It is separate from the actual date (`receipt_date`, `entry_date`), which still decides the accounting period, the teller's day close, statements, printing and reconciliation.
+
+- **The rule.** Money received on a Sabbath is reported on that Sabbath. Money received Sunday to Friday is reported on the coming Sabbath. The database sets it when the receipt is issued (`post_receipt`) or the entry is posted, so a teller cannot forget it. Dates are the church's own: `church_today()` uses `churches.timezone`, and `receipt_date` and `batch_date` default to it.
+- **Closing a Sabbath.** The treasurer closes a Sabbath's report with `close_sabbath('2026-12-05')`, or `close_sabbath()` for the latest Sabbath up to today. From then on nothing is posted to that Sabbath or any earlier one. Anything recorded afterwards, even an envelope dated that same Saturday, goes to the next Sabbath. Every collection batch holding receipts for that Sabbath must be counted first, and a Sabbath cannot be closed before it comes. A church that never closes simply gets the date rule.
+- **Reopening.** `reopen_sabbath(date, reason)` reopens the most recent closed Sabbath only, for example to report a forgotten envelope on it. Close it again with `close_sabbath`; `times_closed` goes up. Closures cannot be deleted. Both need the new `sabbath.close` permission (Treasurer, Administrator), and both are in the audit log.
+- **Choosing another Sabbath.** For a Monday bank deposit of last Sabbath's offering, set `report_date` and `report_date_reason` on the draft receipt. `post_receipt` accepts it only from someone with the `receipts.report_date` permission, which only the Treasurer role holds (not even the Administrator), only with a reason, and only for a Sabbath that is still open. The receipt keeps `report_date_set_by`. `verify_member_collection` takes the same two values as `p_report_date` and `p_report_date_reason`.
+- **Moving an issued receipt.** The Treasurer can move an issued receipt to another Sabbath with `move_receipt_report_date(receipt, new_sabbath, reason)`. It needs `receipts.report_date` and a reason. The Sabbath it leaves and the one it joins must both be open, so a closed Sabbath's report only changes after it is reopened. The receipt's journal entry moves with it, so the receipt and the ledger always agree. Each move is kept in `receipt_report_date_moves` (who, when, old and new date, why), which cannot be changed or deleted. A voided receipt cannot be moved, and nothing else on an issued receipt can change. A direct update of the report date, without the recorded move, is refused.
+- **Voids and other postings.** A void (and any reversal) is reported on the Sabbath of the day it is approved, by the same rule. So a closed Sabbath's report never changes: the receipt stays in it, and the void shows in a later one. Payments, remittances, transfers and manual entries get a report date by the same rule too, so the whole ledger can be grouped by Sabbath.
+- **Across months and years.** A gift on Wednesday 30 December is in December's accounting period and fiscal year, and is reported on Sabbath 2 January.
+- **Reports.** `v_sabbath_reports` has one row per Sabbath: open or closed, receipts issued and their total (cash and non-cash), voids reported that Sabbath, the net, and who closed or reopened it. `v_giving` and `v_ledger` have `report_date` for totals by category or fund. `v_receipt_print_items` and the member app's `v_my_receipts` show it too.
+
+## Printing receipts (bulk, for envelopes)
+
+Givers get a paper receipt unless they ask not to. After the day is closed, receipts are printed in one run on a thermal printer, cut and put into envelopes.
+
+- **Who gets one.** By default every giver (`not_opted_out`): every receipt with a named giver, except people who asked to stop paper receipts (`people.wants_paper_receipt = false`; it is `true` for everyone to begin with). Anonymous plate offerings are left out. A run can also print every named receipt, opted out or not (`named`), or every receipt (`all`).
+- **What a run selects.** `create_receipt_print_run` takes either a teller's closure (`p_closure_id`), meaning the receipts that teller issued that day up to the close, or a date range with an optional teller. It takes only `issued` receipts, so none with a void pending and none voided. By default it takes only days the teller has already closed, so a receipt is not put in an envelope and then voided. It also leaves out receipts that were already printed unless asked to include them. Receipts come in envelope order: member number, then name.
+- **Recorded.** Every copy is a row in `receipt_prints`, with its run, position and copy number. Copy 1 is the original; copy 2 and later are reprints, need a reason, and should print as COPY / NAKALA. `print_receipt(id, reason)` prints one receipt at the desk the same way. `v_receipt_print_status` shows how many times each receipt was printed and flags a receipt voided after it was printed. Print records cannot be changed or deleted.
+- **The printer's data.** `v_receipt_print_items` gives one row per receipt in a run: the system's receipt number, the journal entry number it posted, date, giver, member number, the lines as text, total, the bank or mobile money reference and its date for non-cash receipts, teller and copy number. The receipt number leads to its receipt lines and its ledger entry; the bank or mobile money reference leads to the statement line.
+- **Who.** The new `receipts.print` permission (Teller, Assistant Treasurer, Treasurer, Administrator) lets a teller print their own receipts. Printing other tellers' receipts or all tellers' receipts needs `tellers.supervise`. `receipts_for_printing(...)` previews a selection without printing.
+
+## Member app (getting the database ready)
+
+Today only staff use the platform, through the web screens. Later, church members will use a PWA or mobile app to see their own records and to start a collection that a teller then verifies. Part 9 sets the database up for that now, so the app can be added without a redesign.
+
+**What is built now**
+
+- **Member logins.** A member signs in with an ordinary `users` login, the same kind staff use, so password rules, lockout and reset tokens are shared, and one person can be staff in one church and a member in another. `member_logins` ties that login to the person's own record in one church. It gives no role and no permission. Only staff with the new `members.portal` permission (Clerk, Treasurer, Administrator) can give one, with `grant_member_login(person_id, user_id)`, or suspend, reactivate or revoke one, with `set_member_login_status(...)`. Suspending or revoking needs a reason. A person has at most one live login per church. A login stops working by itself when the person is archived or has died, or when the user or church is made inactive.
+- **A separate database role.** The member app connects as a role in `member_app`, never as `app_user`. That role has no table privileges. It can read only the `v_my_*` views and call only the member functions: `member_churches()`, `submit_my_collection(...)`, `cancel_my_collection(id)`, the chat functions (part 10), the sign-up functions (part 11), `my_statement` (part 13) and the pledge functions (part 14). The app sets `app.current_church_id` and `app.current_user_id` as the staff app does. A member who is also a treasurer gets no treasurer powers through the member app. To make that hold, part 9 closes every `SECURITY DEFINER` function to `PUBLIC` and grants it back only to the roles that already used it. **A definer function added in a later part must also `REVOKE EXECUTE ... FROM PUBLIC`.**
+- **What a member sees.** `v_my_profile` (their own details, without staff notes), `v_my_groups`, `v_my_receipts` and `v_my_receipt_lines`, `v_my_giving_statement` (per year and category), `v_my_pledges` (pledged, paid, outstanding), `v_my_collections` (their submissions, with the receipt number or the rejection reason) and `v_my_giving_categories` (what they can choose when giving). Each view shows only the current church and the person `my_person_id()` returns, never anyone else. A receipt with a void request still open shows as issued until the void is approved.
+- **Only their own records, for everyone.** This is a platform rule, not a church setting. A spouse does not see household giving, and a parent does not see or give for their children in the app. A child gives through their own member login, so the habit is theirs. Nothing stops a child having a login. Parents are still told when a child gives, through the notifications in part 6.
+- **Collections a member starts.** `submit_my_collection(lines, payment_method, reference, reference_date, note)` records what the member says they are giving: amounts per giving category, optionally against one of their pledges, the payment mode, and for anything but cash the bank slip or mobile money reference. It is checked the same way as a receipt: the reference is required, compared without spaces, dashes or case, and refused if it is already on a receipt or already waiting. A church can keep a category for the teller's desk only with `giving_categories.member_can_select = false`. The collection stays `pending` and creates no receipt, journal entry or message.
+- **The teller decides.** `v_member_collections` is the teller's queue. It shows the giver, the lines, the reference, `on_statement` when a loaded bank or mobile money statement already shows the same reference and amount (with its money account), and `already_receipted`. `verify_member_collection(id, money_account, batch, receipt_date)` runs as the teller. It creates the receipt from what the member stated and posts it with `post_receipt`. From there it is an ordinary receipt: fund splits, journal, held messages released at `close_teller_day`, the teller's totals, printing and reconciliation by reference all work as usual. **If the money received differs** (for example the envelope held 400, not 500), the teller passes the corrected lines and a reason: `verify_member_collection(id, money_account, p_lines => ..., p_correction_reason => '...')`. The receipt is for what was received. The member's own entry stays unchanged next to it, together with who verified it and why it was corrected. The member sees both in `v_my_collections` (`corrected`, `received_amount`, `received_lines`, `correction_reason`) and gets a chat message with the receipt number. The giver, payment mode and reference cannot be corrected; if those are wrong, the teller rejects it. `reject_member_collection(id, reason)` needs a reason, and the member sees it. Both need `receipts.create`, and the teller cannot be the member who submitted it. The member can cancel while it is pending.
+- **Enforced by the database.** What the member stated cannot be changed or deleted, by staff or anyone else. A decision is made once. A collection can only be marked verified with an issued receipt recorded after it was submitted, for the same giver, payment mode and reference. The categories and amounts must match exactly unless the teller gave a reason for correcting them. Staff can read member collections but cannot insert them. Row-level security, the audit log and the platform subscription lock apply. A lapsed church's members can still read their records but cannot submit.
+
+**Left room for, not built**
+
+- Sign-in itself (password check, lockout, reset and invite tokens) uses `users` and `user_tokens` like staff sign-in. Run it in the sign-in service, never under `member_app`.
+- Members editing their own contact details, which would also go through a pending change that staff approve.
+- Expiring collections left pending too long.
+
+## Members' chat with the treasury office (part 10)
+
+Some members will not enter a collection themselves. They will forward the M-Pesa or bank SMS, or send a photo of a paper slip. Part 10 gives each member one running conversation with the treasury office in the member app.
+
+- **Tables.** `member_conversations` holds one conversation per member per church. `member_messages` holds text from the member, from staff or from the system. `member_message_attachments` lists photos and PDFs: JPEG, PNG, WebP, HEIC or PDF, up to 10 MB each and 5 per message. Messages and attachments can never be changed or deleted.
+- **Files live outside the database.** The app uploads the file to object storage (S3, Azure Blob, GCS) and passes its key. The database keeps the key, name, type, size and an optional SHA-256. The key must start with the church's id (`<church_id>/...`), so files stay filed under their own church. The app serves a file through a short-lived signed URL after checking the member or staff user can see the message.
+- **A shared inbox.** Staff see `v_member_inbox`: member, unread count, last message, how many of the member's own collections are pending, and status. A conversation can be assigned to one person, but the whole office sees it, and there is one read marker for the office. Replies show to the member as from "Treasury office", not a named person. A new message from the member reopens a resolved conversation.
+- **Who.** Reading and replying need the new `members.chat` permission (Teller, Assistant Treasurer, Treasurer, Administrator). It is enforced by row-level security as well as in the functions. A Clerk or Elder with `members.view` does not see the chat, because it holds financial details. A member sees only their own conversation (`v_my_messages`, `v_my_conversation`) and writes with `send_my_message(text, attachments, collection)`.
+- **Recording giving from the chat.** The teller records an ordinary receipt and sets `member_message_id` to the member's message it came from. Only a message the member sent is accepted. When the receipt is issued, a system message with the receipt number goes into the chat. `v_member_messages.receipts_recorded_from_it` shows which receipts came from each message. The teller can point a reply at a receipt too.
+- **Outcomes of a member's own collections.** When a collection from part 9 is verified or rejected, a system message goes into the member's chat with the receipt number, the corrected amount and reason if the teller corrected it, or the rejection reason. So a mismatch can be sorted out by replying there.
+- **Tenancy and lock.** The usual row-level security, audit on conversations, and the subscription lock apply. A lapsed church can still read its chat but cannot send.
+
+**Not built.** Push notifications or SMS telling the member a reply is waiting, reading text out of a photo automatically, and system messages in Swahili (they are in English for now).
+
+## Members sign up themselves (part 11)
+
+A member can link their own login without the office, by proving they hold the phone number the church has on file. Office linking (`grant_member_login`) still works.
+
+1. In the app the member picks their church and types their number in international form. `request_member_signup(church_code, phone)` returns a request id. **It answers the same way whether or not the number is on file**, so the app never learns who is a member. A 6-digit code goes by SMS to that number, in the church's language (English or Swahili).
+2. The member types the code and a password. The sign-in service hashes the password (argon2id or bcrypt) and calls `verify_member_signup(request_id, code, password_hash, name)`.
+3. With the right code:
+   - **Exactly one person** in the church has that number in `phone_mobile`, `phone_alt` or an SMS contact point that is not opted out, and can be linked: the login is created and linked straight away (`linked`). Numbers are compared on their last 9 digits, so `0713 555 444` on file matches `+255713555444`.
+   - **No person, or several** (a shared family phone, or a child whose record carries a parent's number), a person who already has a login, or a number that is already some login's username: nothing is linked automatically (`office_review` or `already_linked`). The answer is the same for none and several. The office sees the request in `v_member_signup_requests` with the people whose number matches and the name the member typed. It links the right person with `complete_member_signup(request, person)` or turns it down with `reject_member_signup(request, reason)`. Both need `members.portal`.
+
+**The code.** It is stored only as a bcrypt hash, lasts 10 minutes and works once. After 5 wrong tries the request is locked. A new request for the same number cancels the older code. A wrong, used, replaced or unknown request all answer the same way.
+
+**Limits.** 3 codes per number per hour and 6 per day, and 200 per church per hour. A church can turn self sign-up off with the setting `member_portal.self_signup = false`. A church without a current platform subscription takes no new sign-ups.
+
+**Who pays for the SMS.** The code is a security message from the platform, not a church message. So it does not need the church's SMS subscription, is not charged to the church's SMS credit, and does not go into `notification_outbox`, which keeps message text forever. It waits in `member_signup_requests` for the sender process: `claim_signup_sms()` and `mark_signup_sms(id, ok, provider_ref)`, for the `notification_worker` role. It goes out under the church's sender ID, or the generic one until the church's own is approved. Its text is wiped once it is sent, fails 3 times, or expires. `v_signup_sms_usage` counts these messages per church and month for the platform's own costs. Staff cannot read the code hash or the SMS text, and the table is kept out of the audit log for the same reason. The link itself is audited in `member_logins`, with `source = 'self_signup'`.
+
+## Moving money between funds (part 12)
+
+The old Internal Transfers screen moved money between department accounts (for example Bajeti ya Kanisa to Mabenchi). Now a `fund_transfers` row is asked for with a reason (and the board minute, if any), approved by a second person with `funds.transfer.approve`, and then posted. The money stays in the same money account; the journal moves it from one fund to the other in both `v_fund_balances` and `v_fund_cash`. Conference money (tithe, conference offerings, camp offering) cannot be moved; it is remitted. A posted transfer is never edited; a mistake is fixed by a transfer back or by a reversal that one person asks for and another approves (`request_fund_transfer_reversal`, part 17). Permissions `funds.transfer.request` and `funds.transfer.approve` come with the Treasurer and Administrator roles.
+
+## Payer floats (part 12)
+
+A float is money given to a payer's drawer (Payer 1) to pay out: a `money_transfers` row of kind `float_issue`, approved by another user. Each payment from that drawer can name the float it was paid from (`payments.float_transfer_id`); it must be paid from the drawer the float went to and for no more than the float has left.
+
+**One float is spent across departments** (decided by the church). A float takes a share of each fund the vault holds, but a payment from it may be charged to any department, beyond that department's share. The drawer check (a fund's cash in the paying drawer) is skipped for float payments. Two limits apply instead: the float's outstanding amount, and the department's fund balance, which may not go below zero (see *Fund protection*). So a department can show below zero *inside the payer's drawer* while its fund balance stays at or above zero. When the float is returned, each fund's share moves back, negative shares included, so a fully returned float leaves nothing behind per fund in the drawer. What is not spent goes back with `return_float(float_id)` (all of it, which is the old "Revoke the granted float") or `return_float(float_id, amount)`, approved like any transfer. `v_payer_floats` shows per float: issued, paid out (voided lines left out), returned, return waiting for approval, outstanding, and open / settled / overspent.
+
+## Member statement (part 13)
+
+A person's giving statement for any period. The member gets it in the app with `my_statement(from, to)`. The treasury office gets the same statement for any person with `member_statement(person_id, from, to)`, to print or hand over. That needs `receipts.view` (Teller, Assistant Treasurer, Treasurer, Pastor / Elder, Auditor, Administrator). Both return the same JSON document from one function, so the member and the office always see the same figures.
+
+- **Period.** By Sabbath (`report_date`) by default, like every church report, so a statement adds up with the Sabbath reports. A gift on Wednesday 30 December is on the statement that covers Sabbath 2 January. Each line also shows the actual date. Pass `p_by_actual_date => true` for a statement by actual date, for example a calendar-year statement for tax.
+- **What is on it.** `header` (church, currency, name, member number, period, basis, when it was produced). `receipts`, oldest first, each with its number, actual date, Sabbath, payment mode and reference, lines (category, amount, pledge) and total. `by_category`, the total per giving category. `total`, the amount and the number of receipts. `pledges` open during the period: pledged, paid in the period, paid up to the end of the period, and outstanding at the end of the period. Voided receipts are not on the statement at all (decided by the church). A receipt with a void request still open counts until the void is approved.
+- **Only the person's own giving.** Household and group giving are left out, as decided for the member app.
+- `v_my_giving_statement` (totals per year and category) stays for a quick summary in the app.
+
+## Members make pledges in the app (part 14)
+
+Pledges are kept in `pledge_campaigns` (what people pledge towards, with its giving category, goal and dates) and `pledges` (one promise: amount, how often, pledge date, due date, status) since part 4. Payments are linked to a pledge on the receipt line, and paid and outstanding are always summed from receipts. Until now only the office recorded pledges. Now a member can pledge in the app too.
+
+- **What a member can do.** See the campaigns open now in `v_my_campaigns` (active and not ended), and pledge to one for themselves with `make_my_pledge(campaign, amount, frequency, due_date, note)`. A member has one open pledge per campaign. `v_my_pledges` shows pledged, paid, outstanding, who entered the pledge and whether it is locked.
+- **When it locks** (decided by the church on 9 December 2026; part 19). Each member pledge has an open period, stamped in `pledges.open_until` when the pledge is made. While it is open the member can change the amount, frequency and due date, or cancel it, with `change_my_pledge(id, ..., p_cancel)`. After it they cannot, and ask the office, for example in the chat.
+  - **How long.** `pledge_campaigns.member_edit_days` for that campaign. If that is empty, the church setting `pledges.member_edit_days`. If that is not set either, 7 days. `0` locks a pledge as soon as it is made. The member does not choose the period; `v_my_campaigns.pledge_open_days` shows it before they pledge.
+  - **Fixed at creation.** Nobody can move `open_until` afterwards, and changing the setting only affects pledges made later.
+  - **Earlier locks (confirmed by the church).** The office confirming the pledge (`confirm_pledge(id)`, needs `receipts.create`) or a payment being receipted against it locks it before the period ends. A pledge the office entered is locked from the start.
+- **The office** sees every pledge members entered in `v_member_app_pledges`, with `awaiting_confirmation` and `locked`. `pledges.entered_via` (`office` or `member_app`), `entered_by`, `confirmed_by` and `confirmed_at` record who did what. The office can still correct any pledge, and every change is in the audit log.
+
+## Process flow review: defects and decisions (parts 15 to 18)
+
+The review of the key process flows (9 December 2026) listed seven defects and eight decisions. Parts 15 to 18 hold the fixes and the decisions that were answered with a change.
+
+**The seven defects (part 15).**
+1. *Reversing an entry.* `reverse_journal_entry` can no longer be called by the app. An entry is undone only through its own document: `approve_receipt_void`, `approve_void_request` (part 17) or, for a manual entry, `reverse_manual_entry(entry, reason)` with `ledger.post`. Every posting is tied to its document and its state, and one document posts one entry.
+2. *Permissions on every money step.* The checks sit in the tables' guard triggers, so they hold for the functions and for a direct write alike: receipts (issue `receipts.create`, ask for a void `receipts.void.request`, decide it `receipts.void.approve`), batches (`batches.close`), payment vouchers (prepare `payments.create` or `remittances.manage`, approve and void `payments.approve`, pay with either), transfers (`transfers.create`, `transfers.approve`), fund moves, expense requests (`expenses.request`, `expenses.approve`), budgets (`budgets.manage`, `budgets.approve`), accounting periods (`ledger.close_period`) and manual journal entries (`ledger.post`). The guard fills in who did it from the signed-in user. Posting a manual entry or an opening balance therefore needs a signed-in user with `ledger.post`.
+3. *Finished records are frozen:* a posted, rejected or cancelled transfer, a counted batch, an approved voucher (withdraw the approval to change it), an approved budget and its lines, a decided expense request, a closed period.
+4. *A rejected void* needs `receipts.void.approve` and a reason (`reject_receipt_void(id, reason)`), and requests, approvals and rejections are written to `approval_actions`.
+5. *The church's own date.* `church_today()` replaces the server's date in every default and function a church uses. Only the platform's own `church_subscriptions.starts_on` default still uses the server date.
+6. *Member logins stop when the person leaves.* `my_person_id()` and `member_churches()` answer only for a person whose status is member or attender, and a login cannot be granted to anyone else.
+7. *Batch and drawer.* A cash receipt in a collection batch must go into the batch's own drawer, and the batch must be open. A bank or mobile money gift may stay in a batch with its own account.
+
+**The decisions.**
+
+| # | Decision | Answer | Where |
+|---|---|---|---|
+| 1 | Each close needs the one before | Yes | Part 16. A Sabbath closes only when every teller's day up to it is closed and every batch is counted. A month closes only in order, after it has ended and its last Sabbath is closed. Receipts not yet matched to a statement are a warning in the result, not a block. Reopening a month: the latest closed month only, with the permission and a reason, and it is recorded (`times_closed`, `reopened_by`, `reopen_reason`). A Sabbath inside a closed month cannot be reopened until the month is |
+| 2 | Cash count at the teller's day close | Yes | Part 16. `close_teller_day` takes the cash counted; `teller_day_closures` keeps `counted_cash`, `expected_cash` (what the ledger says the teller's drawers hold), `cash_difference`, `difference_note` and `denominations`. A difference needs a note. A teller who takes cash must be the custodian of a cash drawer. The hand-over to the safe is linked with `p_money_transfer_id`. A cash receipt does not need a batch |
+| 3 | A teller asks for the hand-over | Yes | Part 16. `request_cash_handover` lets a teller ask, from their own drawer only. The Assistant Treasurer (who now has `transfers.approve`), the Treasurer or the Administrator approves, never the person who asked |
+| 4 | One rule for undoing money | Yes | Part 17. `void_requests`: ask with a reason, a different person with the approve permission decides, and both are recorded. `void_payment` and `void_payment_line` are gone |
+| 5 | Receipt date of a verified member collection | No change | The receipt date stays the date it is posted or verified |
+| 6 | Budget against actual by which date | By the actual date | No change needed: `v_budget_vs_actual` already goes by `entry_date` |
+| 7 | What a lapsed church can still do | Yes, for 14 days | Part 18; see *No platform subscription, no use* |
+| 8 | Details move with a membership transfer | Yes, only when the destination church is on the platform | Not built yet; it belongs with the membership work in a later phase |
+
+**What changed for the app.** `reject_receipt_void` takes a reason. `close_teller_day` has new arguments (the old four-argument form is gone). `void_payment`, `void_payment_line` and a direct call of `reverse_journal_entry` are replaced by the request functions and `approve_void_request`. Money transfers have a new status, `reversed`.
+
+## The review's other recommendations (parts 20 to 23)
+
+Seven findings of the process flow review needed no decision and were approved together on 9 December 2026. Finding 14 (details move with a membership transfer) follows decision 8 and stays for a later phase.
+
+### Supervising tellers (finding 5, part 20)
+
+`tellers.supervise` is its own permission. It lets a user close another teller's day, see another teller's closing position, print other tellers' receipts, and send or resend another teller's messages. `receipts.void.approve` is now only for deciding receipt voids, so a church can make a head teller who supervises without approving voids, or the other way round. The Treasurer and Administrator have both, and every existing role that had `receipts.void.approve` was given `tellers.supervise`.
+
+### One rule for an active person (finding 13, part 20)
+
+`people.is_active` is true when the person is not archived, has no date of death, and has the status member or non-member. The people search, giving a member login, the member's own access, self sign-up and the office's sign-up queue all read this one column.
+
+A membership change is recorded as a row in `membership_events`, and the event sets the status: baptism, profession of faith, transfer in and reinstatement make the person a member; transfer out, removal and death set those statuses, and death also fills the date of death. The latest event by date decides, so history typed in late does not change today's status. The status of an existing person can no longer be typed in directly. A mistake is put right with `correct_membership_status(person, status, reason)`, which needs `members.manage`. New people are still entered with the status they have, which is how the members' list is loaded from a spreadsheet.
+
+### A pledge is fulfilled when paid in full (finding 15, part 20)
+
+A pledge's status becomes `fulfilled` by itself when the receipts against it reach the pledged amount. It goes back to `active` if a receipt is voided or the pledged amount is raised above what was paid. Nobody sets `fulfilled` by hand.
+
+The other half of finding 15 is one word per idea on the screens. The database keeps its own words; the screens use these:
+
+| On the screens | Means | In the database |
+|---|---|---|
+| Draft | Being prepared; nothing has happened to money yet | `draft` (receipts, vouchers, requests, budgets) |
+| Waiting for approval | Asked for; a second person has to decide | `submitted` (expense requests), `pending_approval` (transfers, fund moves), `void_requested` (receipts), `pending` (void requests) |
+| Approved | A second person agreed | `approved` |
+| Done | The money has moved and is in the ledger | `issued` (receipts), `paid` (vouchers, expense requests), `posted` (transfers, fund moves, journal entries) |
+| Voided | Undone after it was done, with a reversing entry | `voided` (receipts, vouchers), `reversed` (transfers, fund moves) |
+| Refused | The second person said no | `rejected` |
+| Withdrawn | The person who asked took it back | `cancelled` |
+| Counted | A collection batch whose cash was counted by two people | `counted` (the step is `close_collection_batch`) |
+| Banked | A counted batch whose deposit is approved | `deposited` |
+| Closed / Reopened | A teller's day, a Sabbath, a month or a year that takes no more postings, or takes them again | `closed`, `reopened`, `open` |
+| Fulfilled | A pledge paid in full | `fulfilled` |
+
+### Year end (finding 8, part 21)
+
+- **The next fiscal year is created automatically.** Posting anything dated after the church's last fiscal year creates the following year on the spot, so a receipt on 1 January always works. It is also created ahead of time when a month is closed, and by `create_due_fiscal_years()` for a daily job, once the last year has 92 days or fewer left (church setting `fiscal_year.create_ahead_days`; from 1 October for a calendar year). `ensure_next_fiscal_year()` does the same for the current church and can be called at sign-in. The first year is still chosen by hand, in `onboard_church` or `create_fiscal_year`.
+- **`close_fiscal_year([year], notes)`** needs `ledger.close_period`, the year to have ended, every month of it closed and every earlier year closed. It posts one `year_end` journal entry dated the year's last day that moves each fund's income and expenses into that fund's fund balance account (3100), so the new year starts with income and expenses at zero. Fund balances do not change. It returns the year's income, expenses and result.
+- **`reopen_fiscal_year(year, reason)`** reopens the latest closed year only and takes the year-end entry back. Then the year's last month can be reopened as usual.
+- A fiscal year's status changes only through these two steps. `v_budget_vs_actual` leaves the year-end entry out.
+
+### Church setup (finding 9, part 21)
+
+`onboard_church(church, first_admin_user, fiscal_year_start, money_accounts)` is one call by a platform admin. It runs `setup_church`, creates the first fiscal year (1 January of the current year unless a start is given), makes the named user the church's first Administrator, and creates the money accounts given. With none given it creates a *Main safe* and a *Cash drawer 1* in the Administrator's name, which is enough to issue a first receipt. It can be run again; steps already done are skipped.
+
+`church_setup_status([church])` is the checklist: roles, chart of accounts, funds, giving categories, a fiscal year covering today, a cash drawer with a custodian, a safe, an Administrator and a platform subscription, with `missing` and `ready_for_first_receipt`. A platform admin sees any church; a church's own Administrator sees their own.
+
+### Expense requests (finding 12, part 22)
+
+- **Steps.** `submit_expense_request` numbers the request (EXP-...), `approve_expense_request` and `reject_expense_request` are for a different person with `expenses.approve`, and `cancel_expense_request` is for the requester or an approver. The rules sit in the table's guard, so they also hold for a direct write.
+- **Tied to its vouchers.** A voucher line names its request in `payment_lines.expense_request_id`. When the voucher is approved, and again when it is paid, the request must be approved, and the voucher plus what was already paid may not be more than the request.
+- **Paid means paid in full.** A request can be paid by several vouchers. It becomes `paid` when the paid lines reach its amount. Voiding a voucher or one line sets it back to `approved`. A partly paid request cannot be cancelled.
+
+### Reconciliation beyond receipts (finding 11, part 23)
+
+- **The reference rule.** A transfer into or out of a bank or mobile money account needs its `reference` (slip or transaction number) before it is approved. A voucher not paid in cash needs its `reference` or `cheque_number` before it is paid; either can be filled in once on an approved or paid voucher that has none. The same reference cannot be used twice between the same two accounts, or for two vouchers from the same account.
+- **Matching.** `match_statement_references(account)` marks statement lines that match a receipt, a posted transfer or a paid voucher by reference and amount. `v_document_reconciliation` shows each transfer and voucher as `reconciled`, `matched`, `amount_differs` or `not_on_statement`. `v_statement_lines_unmatched` lists what is left on the statement, in and out, and says which kind of record carries the same reference.
+- **Bank charges.** `record_bank_charge(statement_line [, fund, description, entry_date])` posts a charge from its statement line to *Bank and mobile money charges*, against the local church budget unless a fund is given, and marks the line reconciled. It needs `bank.reconcile` and `ledger.post`.
+- **Batches.** `link_batches_to_deposit(transfer, batches)` names the counted batches a deposit carries. They become `deposited` when the transfer is approved, and are set free if it is rejected, cancelled or deleted. `v_batch_deposits` shows each counted batch and where its money went.
+
+## Reports to build at the reporting stage
+
+The old application offers reports 1 to 9, all as date-range downloads; 10 is new. They will be built on the views above when the project reaches reporting, and go by Sabbath (`report_date`), not by the actual date. The monthly Treasurer report covers the Sabbaths that fall in the month, so a gift on Wednesday 30 December, which stays in December's accounting period, is reported with Sabbath 2 January in the next year's figures. Reports that need the actual dates will be built as custom reports:
+
+What the old reports contain (read from Temeke's copies on 9 December 2026; not all of them are finished in the old app):
+
+| # | Old report | State in the old app | What it shows | Built on |
+|---|---|---|---|---|
+| 1 | Collection summary | Fails (server error) | Not readable | `v_giving` by category and Sabbath |
+| 2 | Cash collection summary | Link goes nowhere | Not built | `v_teller_day_totals` (cash vs non-cash) |
+| 3 | Daily collection | Works (Excel) | Totals per channel (drawer or bank), then one line per collection: number, member number and name, amount, channel, paper receipt, description, user, date, church | `v_teller_day_totals`, `v_giving`; add the payment reference and the void status, which the old one leaves out |
+| 4 | Treasurer report (Taarifa ya Mhazini) | Layout only; every figure is 0 | One column per week of the range; rows: conference money (A) per category (Zaka, Sadaka SEC, Sadaka Kambi), church money (B) per category (Bajeti ya Kanisa, Majengo, Wahitaji), and A + B. The old weeks start on 1 January, not on a Sabbath | `v_sabbath_reports` / `v_giving` by `report_date` and fund class; add expenses, remitted and still owed to the conference (`v_remittance_due`) |
+| 5 | Stewardship report (Ripoti ya uwakili) | Link goes nowhere | Not built | `v_giving_statement` (tithe payers per month, new and lapsed tithe payers) |
+| 6 | Department totals | Link goes nowhere (listed twice) | Not built | `v_fund_balances`, `v_fund_statement` by `owner_group_id` |
+| 7 | Detailed collections | Same file as Daily collection | As 3 | As 3 |
+| 8 | Print receipts | Works (PDF) | One thermal receipt per collection: church, conference, receipt number, member number and name, amount, method, date and time, the split lines and total. A reversed collection is left out | `create_receipt_print_run`, `v_receipt_print_items` (see *Printing receipts*) |
+| 9 | Current balances | Works (Excel, no date range) | Every account: number, department, name, nature (asset / liability, typed inconsistently), balance; departments can be negative | `v_fund_balances` (departments), `v_money_account_balances` (drawers, vault, banks) |
+| 10 | Individual (member) statement | Not in the old app; asked for on 9 December 2026 | One member's giving for a period, line by line, with totals per category and pledges | Built now: `member_statement` / `my_statement` (see *Member statement*); the reporting stage only adds the printed layout |
+
+## From the uploaded dump (`ltechcot_cisidevbed`, MySQL, 2018)
+
+**Kept, in a better shape**
+
+| Old | New | Why |
+|---|---|---|
+| `tbl_member` | `people` (part 1) | Already richer; adds family tree and households |
+| `tbl_department` | `groups` of type Department (part 1), plus `funds.owner_group_id` | Departments are groups, and each can own a fund |
+| `tbl_accounts` (vault, teller, payer, bank rows) | `money_accounts` + `ledger_accounts` | The old table mixed cash locations, funds and ledger accounts, and stored a running `amount` |
+| `tbl_accounts` (ZAKA, SADAKA SEC, department funds) | `funds` + `giving_categories` | Tithe and offerings are funds; the old rows also marked them as liabilities, and that idea is kept |
+| `tbl_mcollection` with `payString` `::3_580::4_420` | `receipts` + `receipt_lines` | One row per category instead of a packed string; the 58/42 split becomes a rule |
+| `tbl_transaction` (CR/DR pairs) | `journal_entries` + `journal_lines` | Enforced balance, no copied account names, `numeric` not `double` |
+| `tbl_transfer` (teller day closure, vault to payer) | `money_transfers` | Same idea, with an approver who must differ from the requester |
+| `tbl_expense`, `tbl_expensecategory` | `expense_requests` (+ lines), `expense_categories` | Adds approval and links each request to a fund and a ledger account |
+| `tbl_payment`, `tbl_paymentcomment` | `payments` (+ lines), `approval_actions` | One trail for every document type |
+| `tbl_budget` | `budgets` + `budget_lines` | Per account, fund and department, with versions and budget-vs-actual |
+| `tbl_asset`, `tbl_assetcategory` | `fixed_assets`, `asset_categories` | Adds cost, fund, disposal and custodian |
+| `tbl_users`, `tbl_profiles`, `tbl_pwdpolicy` | `users` (+ `user_tokens`) | One login can serve several churches; adds lockout and must-change-password |
+| `tbl_acc` (per-user account rights) | roles and permissions + `money_account_users` | Rights by role, plus who may receive into or pay from each drawer |
+| `tbl_settings` | `church_settings` (JSON values) | Per church |
+| `tbl_phone`, `tbl_email` | `contact_points` | Several per person, with opt-out; used by notifications |
+| `tbl_audit`, `tbl_reversallog`, `tbl_activationlog`, `tbl_locationlog` | `audit_log` (automatic) + `membership_events` | Row-level before and after data instead of free-text sentences |
+
+**Dropped**
+- `tbl_region`, `tbl_district`, `tbl_constituency`, `tbl_ward`. Each church keeps its own address text, and areas or zones a church uses to organise members become groups of their own type.
+- `tbl_liability`, `tbl_liabilitylog`. A liability is a ledger account; its log is the journal.
+- `tbl_profiles_fields` (a Yii framework UI table) and `test`.
+- Stored balances (`tbl_accounts.amount`, `tbl_payment.total`), because they drift; the views compute them.
+
+**Worth knowing about the dump.** Passwords are unsalted MD5 hashes, which can be cracked. Do not migrate them: invite users to set new passwords, stored as argon2id or bcrypt. The file also holds real members' names and phone numbers, so keep it out of shared places. Migrating its data means mapping `tbl_member` to `people`, unpacking each `payString` into receipt lines, and posting opening balances. That can be a separate script if you want it.
+
+## Next parts to consider
+
+Payroll and church workers' allowances, Ingathering and other campaign reporting, conference-level consolidated reports across churches, the reports listed above, and a data import from the old system.
+
+Decided to handle outside the database: *systematic giving* (one amount split half to tithe and half to combined offering) is done by the entry screen, which writes the two receipt lines. SACCOS is out of scope.
+
+Decided: *no fund (department) balance may go below zero* (see *Fund protection*). The old system has departments in the negative (Temeke: Majengo -60,000, SS Maendeleo -30,000, Mawasiliano -10,000, Effort-TMI -10,000). Opening balances are never blocked, so a migration carries them over as they are; such a fund then cannot spend until money comes in or is moved to it.

@@ -1,0 +1,9 @@
+{
+    "recommendations": [
+        "bmewburn.vscode-intelephense-client",
+        "laravel.vscode-laravel",
+        "bradlc.vscode-tailwindcss",
+        "ckolkman.vscode-postgres",
+        "editorconfig.editorconfig"
+    ]
+}

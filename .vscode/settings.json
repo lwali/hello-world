@@ -1,0 +1,5 @@
+{
+    "files.eol": "\n",
+    "files.associations": { "*.blade.php": "blade" },
+    "search.exclude": { "vendor": true, "node_modules": true, "public/build": true, "storage/framework": true }
+}

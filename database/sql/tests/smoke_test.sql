@@ -1,0 +1,2286 @@
+-- Smoke test: run on a fresh database after 001-023 as a superuser.
+-- Sabbath report dates are tested at the end; that part expects to run after Saturday 5 December 2026.
+-- Creates roles "tester", "worker" and "member_tester". Lines marked must ERROR are expected to fail.
+\set ON_ERROR_STOP 1
+\pset footer off
+-- ---------- platform setup (superuser) ----------
+INSERT INTO organizations (id, level, name, short_name) VALUES
+ ('00000000-0000-0000-0000-0000000000c1', 'conference', 'South-East Conference', 'SEC');
+INSERT INTO churches (id, name, code, conference_id, currency_code, default_language) VALUES
+ ('00000000-0000-0000-0000-00000000aaaa', 'Temeke SDA', 'temeke', '00000000-0000-0000-0000-0000000000c1', 'TZS', 'sw'),
+ ('00000000-0000-0000-0000-00000000bbbb', 'Other SDA',  'other',  '00000000-0000-0000-0000-0000000000c1', 'TZS', 'en');
+SELECT setup_church('00000000-0000-0000-0000-00000000aaaa');
+SELECT setup_church('00000000-0000-0000-0000-00000000bbbb');
+INSERT INTO users (id, username, full_name) VALUES
+ ('00000000-0000-0000-0000-0000000000a1', 'treasurer', 'Treasurer A'),
+ ('00000000-0000-0000-0000-0000000000a2', 'elder',     'Elder B'),
+ ('00000000-0000-0000-0000-0000000000a3', 'admin',     'Church admin C');
+INSERT INTO users (id, username, full_name, is_platform_admin) VALUES
+ ('00000000-0000-0000-0000-0000000000a4', 'platform',  'Platform operator', true);
+-- the platform's generic SMS sender ID
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
+SELECT set_default_sms_sender_id('SDA CHURCH');
+-- both churches got the 30-day default platform package when they were created (part 7);
+-- Temeke also needs an SMS subscription to send SMS: a free trial, assigned by hand
+SELECT subscribe_church('00000000-0000-0000-0000-00000000aaaa', 'sms', 'free',
+                        current_date - 8, current_date + 22, 'trial') AS sub_a_sms \gset
+RESET app.current_user_id;
+INSERT INTO church_users (church_id, user_id) VALUES
+ ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-0000000000a1'),
+ ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-0000000000a2'),
+ ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-0000000000a3');
+INSERT INTO church_user_roles (church_id, user_id, role_id)
+SELECT church_id, '00000000-0000-0000-0000-0000000000a3', id FROM roles
+ WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND name = 'Administrator';
+INSERT INTO church_user_roles (church_id, user_id, role_id)
+SELECT church_id, '00000000-0000-0000-0000-0000000000a1', id FROM roles
+ WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND name = 'Treasurer';
+CREATE ROLE tester LOGIN IN ROLE app_user;
+CREATE ROLE worker LOGIN IN ROLE notification_worker;
+
+-- ---------- church work as app_user (RLS on) ----------
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT has_permission('receipts.create') AS treasurer_can_receipt, has_permission('users.manage') AS treasurer_can_manage_users;
+SELECT create_fiscal_year('2026-01-01') IS NOT NULL AS fy_created;
+
+-- Teller 1 is the treasurer's own drawer: a teller who takes cash must be the custodian of a drawer (part 16)
+INSERT INTO money_accounts (id, church_id, name, kind, ledger_account_id, custodian_user_id)
+SELECT '00000000-0000-0000-0000-0000000000d1', current_church_id(), 'Teller 1', 'cash_drawer', id, current_app_user_id() FROM ledger_accounts WHERE system_tag='cash';
+INSERT INTO money_accounts (id, church_id, name, kind, ledger_account_id)
+SELECT '00000000-0000-0000-0000-0000000000d2', current_church_id(), 'Main safe', 'safe', id FROM ledger_accounts WHERE system_tag='cash';
+INSERT INTO money_accounts (id, church_id, name, kind, ledger_account_id, institution_name)
+SELECT '00000000-0000-0000-0000-0000000000d3', current_church_id(), 'NBC current', 'bank', id, 'NBC' FROM ledger_accounts WHERE system_tag='bank';
+
+INSERT INTO people (id, church_id, first_name, last_name, date_of_birth, phone_mobile, email, membership_status) VALUES
+ ('00000000-0000-0000-0000-000000000e01', current_church_id(), 'Grace',  'Otieno', '1985-03-01', '+255712000001', NULL, 'member'),
+ ('00000000-0000-0000-0000-000000000e02', current_church_id(), 'Baraka', 'Otieno', '2015-06-10', NULL, NULL, 'non_member'),
+ ('00000000-0000-0000-0000-000000000e03', current_church_id(), 'John',   'Mushi',  '1970-01-01', '+255712000003', 'john@example.org', 'member'),
+ ('00000000-0000-0000-0000-000000000e04', current_church_id(), 'Neema',  'Mushi',  '2012-02-02', NULL, NULL, 'member');
+INSERT INTO parent_child (church_id, parent_id, child_id) VALUES
+ (current_church_id(), '00000000-0000-0000-0000-000000000e01', '00000000-0000-0000-0000-000000000e02'),
+ (current_church_id(), '00000000-0000-0000-0000-000000000e03', '00000000-0000-0000-0000-000000000e04');
+
+\echo '--- type-ahead people search (search_people)'
+INSERT INTO people (id, church_id, member_number, first_name, middle_name, last_name, maiden_name, phone_mobile, membership_status) VALUES
+ ('00000000-0000-0000-0000-000000000e05', current_church_id(), 'T-0123', 'Juma',   'Hassan', 'Mwakalinga', NULL,       '0754 111 222',     'member'),
+ ('00000000-0000-0000-0000-000000000e06', current_church_id(), 'T-0124', 'Rehema', 'Juma',   'Kileo',      'Mwakyusa', '+255 713 555 444', 'member'),
+ ('00000000-0000-0000-0000-000000000e07', current_church_id(), NULL,     'Julius', NULL,     'Mwita',      NULL,       NULL,               'removed');
+-- expect: Juma Mwakalinga first (name_start), then Rehema Kileo (maiden name Mwakyusa)
+SELECT full_name, match_kind FROM search_people('jum mwa');
+-- expect one row each: name_part, similar (misspelt), phone (0713... vs +255 713...), member_number
+SELECT 'akali' AS q, full_name, match_kind FROM search_people('akali')
+UNION ALL SELECT 'mwakalnga', full_name, match_kind FROM search_people('mwakalnga')
+UNION ALL SELECT '0713555',   full_name, match_kind FROM search_people('0713555')
+UNION ALL SELECT 't-0123',    full_name, match_kind FROM search_people('t-0123') WHERE match_kind = 'member_number';
+-- expect 0 then 1: removed people are hidden unless asked for
+SELECT (SELECT count(*) FROM search_people('mwita')) AS mwita_default,
+       (SELECT count(*) FROM search_people('mwita', 10, true)) AS mwita_incl_inactive;
+
+-- John wants SMS + email receipts for himself
+INSERT INTO notification_preferences (church_id, person_id, event_type, channel) VALUES
+ (current_church_id(), '00000000-0000-0000-0000-000000000e03', 'receipt_issued', 'sms'),
+ (current_church_id(), '00000000-0000-0000-0000-000000000e03', 'receipt_issued', 'email');
+-- Neema's giving goes to an aunt outside the church by email (explicit contact overrides default)
+INSERT INTO notification_contacts (church_id, subject_person_id, recipient_name, relationship, channel, address, events)
+VALUES (current_church_id(), '00000000-0000-0000-0000-000000000e04', 'Aunt Rehema', 'guardian', 'email',
+        'rehema@example.org', '{receipt_issued,receipt_voided}');
+
+-- Sabbath batch in Teller 1
+INSERT INTO collection_batches (id, church_id, batch_date, label, money_account_id)
+VALUES ('00000000-0000-0000-0000-0000000000b1', current_church_id(), '2026-11-28', 'Sabbath divine service', '00000000-0000-0000-0000-0000000000d1');
+
+
+-- Receipt 1: child Baraka, tithe 1,000 + combined offering 2,000
+INSERT INTO receipts (id, church_id, receipt_date, batch_id, money_account_id, payer_type, person_id, total_amount)
+VALUES ('00000000-0000-0000-0000-000000000f01', current_church_id(), '2026-11-28', '00000000-0000-0000-0000-0000000000b1',
+        '00000000-0000-0000-0000-0000000000d1', 'person', '00000000-0000-0000-0000-000000000e02', 3000);
+INSERT INTO receipt_lines (church_id, receipt_id, line_no, category_id, amount)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000000f01', x.n, c.id, x.amt
+FROM (VALUES (1,'TITHE',1000.00),(2,'COMBINED',2000.00)) x(n,code,amt) JOIN giving_categories c ON c.code=x.code;
+SELECT post_receipt('00000000-0000-0000-0000-000000000f01') AS receipt_1;
+
+-- Receipt 2: John, combined 1,000.01 (rounding check), by M-Pesa
+INSERT INTO receipts (id, church_id, receipt_date, batch_id, money_account_id, payer_type, person_id, total_amount, payment_method, payment_reference)
+VALUES ('00000000-0000-0000-0000-000000000f02', current_church_id(), '2026-11-28', '00000000-0000-0000-0000-0000000000b1',
+        '00000000-0000-0000-0000-0000000000d3', 'person', '00000000-0000-0000-0000-000000000e03', 1000.01, 'mobile_money', 'QWE123');
+INSERT INTO receipt_lines (church_id, receipt_id, line_no, category_id, amount)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000000f02', 1, id, 1000.01 FROM giving_categories WHERE code='COMBINED';
+SELECT post_receipt('00000000-0000-0000-0000-000000000f02') AS receipt_2;
+
+-- Receipt 3: Neema, Sabbath School 500
+INSERT INTO receipts (id, church_id, receipt_date, batch_id, money_account_id, payer_type, person_id, total_amount)
+VALUES ('00000000-0000-0000-0000-000000000f03', current_church_id(), '2026-11-28', '00000000-0000-0000-0000-0000000000b1',
+        '00000000-0000-0000-0000-0000000000d1', 'person', '00000000-0000-0000-0000-000000000e04', 500);
+INSERT INTO receipt_lines (church_id, receipt_id, line_no, category_id, amount)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000000f03', 1, id, 500 FROM giving_categories WHERE code='SS';
+SELECT post_receipt('00000000-0000-0000-0000-000000000f03') AS receipt_3;
+
+-- Loose plate offering, anonymous
+INSERT INTO receipts (id, church_id, receipt_date, batch_id, money_account_id, payer_type, payer_name, total_amount)
+VALUES ('00000000-0000-0000-0000-000000000f04', current_church_id(), '2026-11-28', '00000000-0000-0000-0000-0000000000b1',
+        '00000000-0000-0000-0000-0000000000d1', 'anonymous', 'Loose offering', 10000);
+INSERT INTO receipt_lines (church_id, receipt_id, line_no, category_id, amount)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000000f04', 1, id, 10000 FROM giving_categories WHERE code='COMBINED';
+SELECT post_receipt('00000000-0000-0000-0000-000000000f04') AS receipt_4;
+
+\echo '--- received on Sabbath 28 Nov: reported on that Sabbath, receipt and journal entry alike'
+SELECT r.receipt_number, r.receipt_date, r.report_date, e.report_date AS entry_report_date
+FROM receipts r JOIN journal_entries e ON e.id = r.journal_entry_id ORDER BY r.receipt_number;
+
+\echo '--- journal lines for receipt 2 (58/42 split of 1000.01)'
+SELECT account_code, (SELECT code FROM funds WHERE id=fund_id) fund, debit, credit FROM v_ledger
+ WHERE source_id='00000000-0000-0000-0000-000000000f02' ORDER BY line_no;
+
+\echo '--- notification outbox: all held until the teller closes the day'
+SELECT reason, channel, audience, recipient_name, recipient_address, language, status, sms_sender_id, payload->>'lines' AS lines
+FROM notification_outbox ORDER BY created_at, recipient_address;
+-- the worker gets nothing while the day is open
+RESET ROLE;
+SET ROLE worker;
+SELECT count(*) AS claimed_before_close FROM claim_notifications(10);   -- expect 0
+RESET ROLE;
+SET ROLE tester;
+
+-- Void receipt 3: requested by treasurer, self-approval must fail
+SELECT request_receipt_void('00000000-0000-0000-0000-000000000f03', 'wrong category');
+\set ON_ERROR_STOP 0
+SELECT approve_receipt_void('00000000-0000-0000-0000-000000000f03');
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_receipt_void('00000000-0000-0000-0000-000000000f03') IS NOT NULL AS voided_by_admin;
+SELECT receipt_number, status FROM receipts ORDER BY receipt_number;
+-- voided before the day closed: the held message is cancelled and no void notice is sent
+SELECT count(*) AS void_notifications FROM notification_outbox WHERE event_type='receipt_voided';   -- expect 0
+SELECT recipient_address, status, cancelled_reason FROM notification_outbox
+ WHERE receipt_id = '00000000-0000-0000-0000-000000000f03';
+
+-- Receipt 5 replaces receipt 3: Neema, combined offering 500, cash, issued by the teller
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+INSERT INTO receipts (id, church_id, receipt_date, batch_id, money_account_id, payer_type, person_id, total_amount, notes)
+VALUES ('00000000-0000-0000-0000-000000000f05', current_church_id(), '2026-11-28', '00000000-0000-0000-0000-0000000000b1',
+        '00000000-0000-0000-0000-0000000000d1', 'person', '00000000-0000-0000-0000-000000000e04', 500, 'replaces receipt 3');
+INSERT INTO receipt_lines (church_id, receipt_id, line_no, category_id, amount)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000000f05', 1, id, 500 FROM giving_categories WHERE code='COMBINED';
+SELECT post_receipt('00000000-0000-0000-0000-000000000f05') AS receipt_5;
+
+\echo '--- one by one: send receipt 5 now, before the day closes'
+\set ON_ERROR_STOP 0
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a2';
+SELECT release_held_notifications('00000000-0000-0000-0000-000000000f05');   -- elder did not issue it: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT release_held_notifications('00000000-0000-0000-0000-000000000f03');   -- voided receipt: must ERROR
+\set ON_ERROR_STOP 1
+SELECT release_held_notifications('00000000-0000-0000-0000-000000000f05') AS released_one;   -- expect 1
+
+\echo '--- teller closes the day: held messages are released'
+\set ON_ERROR_STOP 0
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a2';
+SELECT close_teller_day('2026-11-28', '00000000-0000-0000-0000-0000000000a1');   -- elder is not a supervisor: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+\set ON_ERROR_STOP 0
+SELECT close_teller_day('2026-11-28');                                           -- cash in the drawer but no count: must ERROR
+SELECT close_teller_day('2026-11-28', p_counted_cash => 13000);                  -- 500 short and no note: must ERROR
+\set ON_ERROR_STOP 1
+SELECT close_teller_day('2026-11-28', p_counted_cash => 13500) AS released;      -- expect 3 (receipt 5 already out)
+-- expect counted 13500, expected 13500, difference 0
+SELECT business_date, times_closed, receipts_count, receipts_total, notifications_released,
+       counted_cash, expected_cash, cash_difference FROM teller_day_closures;
+SELECT r.notes, o.recipient_address, o.status, o.payload->>'lines' AS lines
+FROM notification_outbox o JOIN receipts r ON r.id = o.receipt_id ORDER BY r.receipt_number, o.recipient_address;
+
+\echo '--- message wording is fixed when the message is created'
+SELECT recipient_address, rendered_subject, rendered_body FROM notification_outbox
+ WHERE receipt_id = '00000000-0000-0000-0000-000000000f02' ORDER BY channel;
+-- only a church admin can set the church's own wording; the treasurer cannot
+\set ON_ERROR_STOP 0
+INSERT INTO notification_templates (church_id, event_type, channel, language, audience, body)
+VALUES (current_church_id(), 'receipt_issued', 'sms', 'sw', 'giver', 'NEW WORDING {{receipt_number}}');   -- treasurer: must ERROR
+\set ON_ERROR_STOP 1
+WITH u AS (UPDATE notification_templates SET body = 'x' WHERE church_id IS NULL RETURNING 1)
+SELECT count(*) AS builtins_changed_by_treasurer FROM u;               -- expect 0
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+INSERT INTO notification_templates (church_id, event_type, channel, language, audience, body)
+VALUES (current_church_id(), 'receipt_issued', 'sms', 'sw', 'giver', 'NEW WORDING {{receipt_number}}');   -- admin: allowed
+WITH u AS (UPDATE notification_templates SET body = 'x' WHERE church_id IS NULL RETURNING 1)
+SELECT count(*) AS builtins_changed_by_admin FROM u;               -- expect 0
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+-- the new wording only affects new messages
+SELECT rendered_body LIKE 'Temeke SDA: Asante%' AS old_message_unchanged FROM notification_outbox
+ WHERE recipient_address = '+255712000003';
+\set ON_ERROR_STOP 0
+UPDATE notification_outbox SET rendered_body = 'edited' WHERE recipient_address = '+255712000003';   -- must ERROR
+DELETE FROM notification_outbox WHERE recipient_address = '+255712000003';                         -- must ERROR
+INSERT INTO notification_outbox (church_id, event_type, channel, audience, reason, recipient_address, payload)
+VALUES (current_church_id(), 'general', 'sms', 'giver', 'manual', '+255700000000', '{}');            -- must ERROR
+RESET ROLE;
+UPDATE notification_outbox SET payload = payload || '{"total":"1.00"}' WHERE recipient_address = '+255712000003';   -- even the owner: must ERROR
+SET ROLE tester;
+\set ON_ERROR_STOP 1
+
+-- Close batch: cash receipts = 3000 + 10000 + 500 (receipt 3 voided, receipt 2 is mobile money)
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT close_collection_batch('00000000-0000-0000-0000-0000000000b1', 13500, '00000000-0000-0000-0000-0000000000a2');
+
+-- Teller -> bank deposit, approved by the church admin
+INSERT INTO money_transfers (id, church_id, transfer_date, kind, from_money_account_id, to_money_account_id, amount, reference)
+VALUES ('00000000-0000-0000-0000-0000000000a9', current_church_id(), '2026-11-29', 'bank_deposit',
+        '00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000d3', 13500, 'SLIP-1');
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_money_transfer('00000000-0000-0000-0000-0000000000a9') AS transfer_no;
+
+\echo '--- money account balances'
+SELECT name, balance FROM v_money_account_balances ORDER BY name;
+\echo '--- remittance due before paying'
+SELECT code, amount_due FROM v_remittance_due ORDER BY code;
+
+-- Remit tithe + conference offerings for November from the bank
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+INSERT INTO payees (id, church_id, name, kind, organization_id)
+VALUES ('00000000-0000-0000-0000-0000000000ab', current_church_id(), 'South-East Conference', 'organization', '00000000-0000-0000-0000-0000000000c1');
+INSERT INTO payments (id, church_id, payment_date, kind, money_account_id, payee_id, method, reference, total_amount, period_start, period_end, description)
+SELECT '00000000-0000-0000-0000-0000000000ac', current_church_id(), '2026-11-30', 'remittance', '00000000-0000-0000-0000-0000000000d3',
+       '00000000-0000-0000-0000-0000000000ab', 'bank_transfer', 'TT-9', sum(amount_due), '2026-11-01', '2026-11-30', 'November remittance'
+FROM v_remittance_due WHERE amount_due > 0;
+INSERT INTO payment_lines (church_id, payment_id, line_no, account_id, fund_id, amount)
+SELECT current_church_id(), '00000000-0000-0000-0000-0000000000ac', row_number() over (order by d.code), f.default_account_id, f.id, d.amount_due
+FROM v_remittance_due d JOIN funds f ON f.id = d.fund_id WHERE d.amount_due > 0;
+\set ON_ERROR_STOP 0
+SELECT approve_payment('00000000-0000-0000-0000-0000000000ac');   -- self-approval: CHECK must fail
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_payment('00000000-0000-0000-0000-0000000000ac');
+SELECT post_payment('00000000-0000-0000-0000-0000000000ac') AS voucher;
+\echo '--- remittance due after paying'
+SELECT code, amount_due FROM v_remittance_due ORDER BY code;
+\echo '--- fund balances'
+SELECT code, balance FROM v_fund_balances WHERE balance <> 0 ORDER BY code;
+\echo '--- trial balance must net to 0'
+SELECT sum(total_debit) dr, sum(total_credit) cr FROM v_trial_balance;
+
+\echo '--- negative tests (each should ERROR)'
+\set ON_ERROR_STOP 0
+UPDATE journal_lines SET debit = 1 WHERE line_no = 1;
+DELETE FROM journal_entries;
+UPDATE receipts SET total_amount = 1 WHERE id = '00000000-0000-0000-0000-000000000f01';
+BEGIN;
+INSERT INTO journal_entries (id, church_id, entry_date, description, status)
+VALUES ('00000000-0000-0000-0000-0000000000ee', current_church_id(), '2026-11-30', 'unbalanced', 'draft');
+INSERT INTO journal_lines (church_id, entry_id, line_no, account_id, debit)
+SELECT current_church_id(), '00000000-0000-0000-0000-0000000000ee', 1, id, 5 FROM ledger_accounts WHERE code='1100';
+UPDATE journal_entries SET status='posted' WHERE id='00000000-0000-0000-0000-0000000000ee';
+COMMIT;
+BEGIN;
+UPDATE giving_category_allocations SET percentage = 50 WHERE percentage = 58;
+COMMIT;
+INSERT INTO people (church_id, first_name, last_name) VALUES ('00000000-0000-0000-0000-00000000bbbb', 'X', 'Y');
+\set ON_ERROR_STOP 1
+
+\echo '--- tenant isolation: other church sees none of this'
+SET app.current_church_id = '00000000-0000-0000-0000-00000000bbbb';
+SELECT (SELECT count(*) FROM receipts) receipts, (SELECT count(*) FROM people) people,
+       (SELECT count(*) FROM journal_lines) jl, (SELECT count(*) FROM notification_outbox) outbox,
+       (SELECT count(*) FROM ledger_accounts) own_accounts, (SELECT count(*) FROM audit_log) audit_rows;
+SELECT count(*) AS search_finds_other_church FROM search_people('juma', 10, true);   -- expect 0
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SELECT count(*) AS audit_rows_church_a FROM audit_log;
+INSERT INTO approval_actions (church_id, document_type, document_id, action, comment)
+VALUES (current_church_id(), 'payment', '00000000-0000-0000-0000-0000000000ac', 'commented', 'Remitted via TT');
+SELECT * FROM user_churches('00000000-0000-0000-0000-0000000000a1');
+RESET ROLE;
+
+\echo '--- worker claims and marks'
+SET ROLE worker;
+WITH c AS (SELECT * FROM claim_notifications(10))
+SELECT count(*) AS claimed, count(mark_notification(id, recipient_address <> 'rehema@example.org', 'test', 'm1', 'bounce')) FROM c;
+RESET ROLE;
+SELECT status, count(*) FROM notification_outbox GROUP BY status ORDER BY status;
+
+\echo '--- resend: the SMS for John to a new number; the bounced email is still retrying so it cannot be resent yet'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+-- the church's own sender ID: the treasurer cannot set it, the admin asks, the platform approves
+\set ON_ERROR_STOP 0
+SELECT request_sms_sender_id('TEMEKE SDA');                                    -- treasurer: must ERROR
+UPDATE users SET is_platform_admin = true WHERE id = current_app_user_id();     -- self-promotion: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT request_sms_sender_id('TEMEKE SDA CHURCH');                             -- over 11 characters: must ERROR
+INSERT INTO church_sms_sender_ids (church_id, sender_id, status)
+VALUES (current_church_id(), 'TEMEKE', 'approved');                            -- direct write: must ERROR
+\set ON_ERROR_STOP 1
+SELECT request_sms_sender_id('TEMEKE SDA');
+SELECT sms_sender_id_for(current_church_id()) AS while_pending;                -- expect SDA CHURCH
+\set ON_ERROR_STOP 0
+SELECT review_sms_sender_id(current_church_id(), true);                        -- church admin: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
+SELECT review_sms_sender_id(current_church_id(), true, 'africastalking');
+SELECT sms_sender_id_for(current_church_id()) AS after_approval,               -- expect TEMEKE SDA
+       sms_sender_id_for('00000000-0000-0000-0000-00000000bbbb') AS other_church;   -- expect SDA CHURCH
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT resend_notification(id, '+255712999003') IS NOT NULL AS resent
+FROM notification_outbox WHERE recipient_address = '+255712000003' AND status = 'sent';
+\set ON_ERROR_STOP 0
+SELECT resend_notification(id) FROM notification_outbox WHERE recipient_address = 'rehema@example.org' AND status = 'failed';   -- must ERROR
+\set ON_ERROR_STOP 1
+SELECT o.recipient_address, o.status, o.sms_sender_id, orig.sms_sender_id AS original_sender,
+       orig.recipient_address AS resend_of, o.rendered_body = orig.rendered_body AS same_wording
+FROM notification_outbox o JOIN notification_outbox orig ON orig.id = o.resend_of;
+
+\echo '--- void after the message went out: the cancellation is sent'
+INSERT INTO notification_preferences (church_id, person_id, event_type, channel) VALUES
+ (current_church_id(), '00000000-0000-0000-0000-000000000e03', 'receipt_voided', 'sms');
+SELECT request_receipt_void('00000000-0000-0000-0000-000000000f02', 'duplicate M-Pesa entry');
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_receipt_void('00000000-0000-0000-0000-000000000f02') IS NOT NULL AS voided;
+SELECT event_type, channel, recipient_address, status FROM notification_outbox
+ WHERE receipt_id = '00000000-0000-0000-0000-000000000f02' ORDER BY event_type, channel, status;   -- 2 sent, the unsent resend cancelled, 1 queued void
+RESET ROLE;
+\echo '--- expense + budget vs actual'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+INSERT INTO budgets (id, church_id, fiscal_year_id, name, status)
+SELECT '00000000-0000-0000-0000-0000000000bd', current_church_id(), id, 'Church budget 2026', 'draft' FROM fiscal_years;
+INSERT INTO budget_lines (church_id, budget_id, account_id, fund_id, amount)
+SELECT current_church_id(), '00000000-0000-0000-0000-0000000000bd', a.id, f.id, 50000
+FROM ledger_accounts a, funds f WHERE a.code='5100' AND f.code='LOCAL';
+UPDATE budgets SET status = 'approved' WHERE id = '00000000-0000-0000-0000-0000000000bd';
+INSERT INTO expense_requests (id, church_id, fund_id, description, total_amount, status)
+SELECT '00000000-0000-0000-0000-0000000000e9', current_church_id(), id, 'Electricity Nov', 3000, 'submitted' FROM funds WHERE code='LOCAL';
+INSERT INTO expense_request_lines (church_id, request_id, line_no, category_id, quantity, unit_amount)
+SELECT current_church_id(), '00000000-0000-0000-0000-0000000000e9', 1, id, 1, 3000 FROM expense_categories WHERE name='Electricity and water';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+UPDATE expense_requests SET status='approved', decided_by=current_app_user_id(), decided_at=now() WHERE id='00000000-0000-0000-0000-0000000000e9';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+INSERT INTO payments (id, church_id, payment_date, money_account_id, method, total_amount, description)
+VALUES ('00000000-0000-0000-0000-0000000000e8', current_church_id(), '2026-11-30', '00000000-0000-0000-0000-0000000000d1', 'cash', 3000, 'TANESCO Nov');
+INSERT INTO payment_lines (church_id, payment_id, line_no, account_id, fund_id, expense_request_id, amount)
+SELECT current_church_id(), '00000000-0000-0000-0000-0000000000e8', 1, c.account_id, c.default_fund_id, '00000000-0000-0000-0000-0000000000e9', 3000
+FROM expense_categories c WHERE name='Electricity and water';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_payment('00000000-0000-0000-0000-0000000000e8');
+\set ON_ERROR_STOP 0
+SELECT post_payment('00000000-0000-0000-0000-0000000000e8');   -- teller 1 is empty: must ERROR
+\set ON_ERROR_STOP 1
+-- the approval is withdrawn, the voucher corrected, and approved again
+UPDATE payments SET status = 'draft' WHERE id = '00000000-0000-0000-0000-0000000000e8';
+UPDATE payments SET money_account_id = '00000000-0000-0000-0000-0000000000d3' WHERE id = '00000000-0000-0000-0000-0000000000e8';
+SELECT approve_payment('00000000-0000-0000-0000-0000000000e8');
+SELECT post_payment('00000000-0000-0000-0000-0000000000e8') AS paid_from_bank;
+SELECT budget_name, account_code, budgeted, actual FROM v_budget_vs_actual;
+SELECT status FROM expense_requests;
+SELECT name, balance FROM v_money_account_balances ORDER BY name;
+
+-- =============================================================================
+-- Part 7: service subscriptions
+-- =============================================================================
+\echo '--- subscriptions: every new church has the 30-day default package; only a platform admin can change anything'
+RESET ROLE;
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a3';   -- church admin
+\set ON_ERROR_STOP 0
+SELECT subscribe_church(current_church_id(), 'whatsapp', 'free');                -- church admin: must ERROR
+INSERT INTO church_subscriptions (church_id, service_code) VALUES (current_church_id(), 'whatsapp');   -- direct write: must ERROR
+SELECT set_messaging_subscription_rule('send');                                  -- church admin: must ERROR
+SELECT set_lapsed_access('full');                                                -- church admin: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';            -- platform admin
+SELECT save_service_plan('sms', 'sms-1000', '1,000 SMS a month', 'month', 25000, 'TZS', 1000) IS NOT NULL AS plan_sms;
+SELECT id AS sub_b_platform FROM church_subscriptions
+ WHERE church_id = '00000000-0000-0000-0000-00000000bbbb' AND service_code = 'platform' \gset
+\set ON_ERROR_STOP 0
+SELECT subscribe_church('00000000-0000-0000-0000-00000000aaaa', 'platform', 'free');   -- already has one open: must ERROR
+SELECT subscribe_church('00000000-0000-0000-0000-00000000aaaa', 'whatsapp', 'no-such'); -- unknown plan: must ERROR
+SELECT set_church_subscription_status(:'sub_b_platform', 'suspended');                  -- no reason: must ERROR
+SELECT save_service_plan('sms', 'sms-1000', '1,000 SMS a month', 'month', 25000, 'TZS', 1000, NULL, true);   -- SMS default: must ERROR
+\set ON_ERROR_STOP 1
+\echo '--- platform admin sees every church: both on the default package for 30 days, Temeke on a free SMS trial'
+SELECT church_name, service_code, plan_code, status, effective_status, in_service_today,
+       ends_on - starts_on + 1 AS days_covered, price
+FROM v_church_subscriptions ORDER BY church_name, service_code;
+\echo '--- the church sees only its own and the changes in its audit log'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT church_name, service_code, effective_status FROM v_church_subscriptions ORDER BY service_code;   -- 2 rows
+SELECT count(*) AS subscription_audit_rows FROM audit_log WHERE table_name = 'church_subscriptions';   -- expect 2 (default package, SMS trial)
+SELECT church_has_service(current_church_id(), 'sms')      AS a_has_sms,                             -- expect t
+       church_has_service(current_church_id(), 'whatsapp') AS a_has_whatsapp,                        -- expect f
+       church_access()                                     AS a_access;                              -- expect full
+
+\echo '--- SMS needs an SMS subscription: blocked while suspended, sent after renewal; rule send lets it through'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
+SELECT set_church_subscription_status(:'sub_a_sms', 'suspended', 'trial ended early');
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT resend_notification(id) AS resend_suspended FROM notification_outbox
+ WHERE recipient_address = '+255712000001' AND status = 'sent' AND resend_of IS NULL \gset
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
+SELECT set_messaging_subscription_rule('send');
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT resend_notification(id) AS resend_send_rule FROM notification_outbox
+ WHERE recipient_address = '+255712000001' AND status = 'sent' AND resend_of IS NULL \gset
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
+SELECT set_messaging_subscription_rule('block');
+SELECT renew_church_subscription(:'sub_a_sms', current_date + 52, 'paid');
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT resend_notification(id) AS resend_after_renewal FROM notification_outbox
+ WHERE recipient_address = '+255712000001' AND status = 'sent' AND resend_of IS NULL \gset
+-- expect: cancelled 'no active sms subscription', queued, queued
+SELECT CASE id WHEN :'resend_suspended' THEN '1 suspended, rule block'
+               WHEN :'resend_send_rule' THEN '2 suspended, rule send'
+               ELSE '3 renewed, rule block' END AS step, status, cancelled_reason
+FROM notification_outbox WHERE id IN (:'resend_suspended', :'resend_send_rule', :'resend_after_renewal') ORDER BY 1;
+SELECT channel, service_code, messages, sent, blocked_no_subscription FROM v_messaging_usage ORDER BY channel;
+
+\echo '--- no platform subscription: the church can read but not record anything'
+SET app.current_church_id = '00000000-0000-0000-0000-00000000bbbb';
+INSERT INTO people (church_id, first_name, last_name) VALUES (current_church_id(), 'Amani', 'Juma');   -- allowed while subscribed
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
+SELECT set_church_subscription_status(:'sub_b_platform', 'expired', 'default package used up');
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT church_access() AS b_access, (SELECT count(*) FROM people) AS b_people_readable;   -- expect read_only, 1
+\set ON_ERROR_STOP 0
+INSERT INTO people (church_id, first_name, last_name) VALUES (current_church_id(), 'Neema', 'Juma');   -- locked: must ERROR
+UPDATE people SET last_name = 'X' RETURNING id;                                  -- locked: no row is updated (RLS hides it from UPDATE)
+SELECT create_fiscal_year('2026-01-01');                                         -- locked: must ERROR
+SELECT close_teller_day(current_date);                                           -- locked: must ERROR
+\set ON_ERROR_STOP 1
+\echo '--- platform admins are never locked out'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
+INSERT INTO people (church_id, first_name, last_name) VALUES (current_church_id(), 'Support', 'Fix') RETURNING last_name;
+\set ON_ERROR_STOP 0
+SELECT set_lapsed_access('none');                                                -- no full lockout: must ERROR
+\set ON_ERROR_STOP 1
+SELECT renew_church_subscription(:'sub_b_platform', current_date + 365, 'paid for a year');
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+INSERT INTO people (church_id, first_name, last_name) VALUES (current_church_id(), 'Neema', 'Juma') RETURNING 'unlocked' AS after_renewal;
+
+\echo '--- a church created now gets the default package automatically'
+RESET ROLE;
+INSERT INTO churches (id, name, code, conference_id, currency_code) VALUES
+ ('00000000-0000-0000-0000-00000000cccc', 'New SDA', 'new', '00000000-0000-0000-0000-0000000000c1', 'TZS');
+SELECT s.service_code, p.code AS plan, s.status, s.starts_on = current_date AS starts_today, s.ends_on - s.starts_on + 1 AS days
+FROM church_subscriptions s JOIN service_plans p ON p.id = s.plan_id
+WHERE s.church_id = '00000000-0000-0000-0000-00000000cccc';
+
+\echo '--- SMS credit: units used by SMS that went out, top-up by the platform admin, alert only when low'
+RESET ROLE;
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT entry_type, count(*) AS entries, sum(units) AS units FROM sms_credit_ledger GROUP BY entry_type;   -- usage from the SMS sent above
+SELECT balance, threshold, is_low FROM sms_credit_status();                       -- below zero: low
+\set ON_ERROR_STOP 0
+SELECT add_sms_credit(current_church_id(), 500);                                  -- treasurer: must ERROR
+INSERT INTO sms_credit_ledger (church_id, entry_type, units, note)
+VALUES (current_church_id(), 'adjustment', 1000, 'free units');                   -- direct write: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
+SELECT add_sms_credit('00000000-0000-0000-0000-00000000aaaa', 150, 'top_up', 'INV-2026-001') AS balance_after_top_up;
+\set ON_ERROR_STOP 0
+SELECT add_sms_credit('00000000-0000-0000-0000-00000000aaaa', -5, 'adjustment');  -- adjustment without a note: must ERROR
+UPDATE sms_credit_ledger SET units = 1;                                           -- even the platform admin: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT balance, threshold, is_low FROM sms_credit_status();                       -- above 100: no alert
+INSERT INTO church_settings (church_id, key, value) VALUES (current_church_id(), 'sms.low_credit_threshold', '200');
+SELECT balance, threshold, is_low FROM sms_credit_status();                       -- church's own threshold 200: alert
+-- the queued messages go out: each SMS uses its units
+RESET ROLE;
+SET ROLE worker;
+WITH c AS (SELECT * FROM claim_notifications(10))
+SELECT count(*) FILTER (WHERE c.channel = 'sms') AS sms_sent_now             -- expect 3, using 3 units
+FROM c, LATERAL (SELECT mark_notification(c.id, true, 'test', 'm2')) m;
+RESET ROLE;
+SET ROLE tester;
+SELECT balance, used_this_month FROM sms_credit_status();
+SELECT sms_parts(repeat('a', 160)) AS p160, sms_parts(repeat('a', 161)) AS p161,
+       sms_parts(repeat('€', 80)) AS euro80, sms_parts(repeat('ŵ', 70)) AS ucs70, sms_parts(repeat('ŵ', 71)) AS ucs71;
+                                                                                  -- expect 1, 2, 1, 1, 2
+
+-- =============================================================================
+-- Part 8: teller desk, bulk receipt printing, reconciliation by reference
+-- =============================================================================
+\echo '--- a teller (not a supervisor) with their own drawer, and an M-Pesa till'
+RESET ROLE;
+INSERT INTO users (id, username, full_name) VALUES ('00000000-0000-0000-0000-0000000000a5', 'teller2', 'Teller Two');
+INSERT INTO church_users (church_id, user_id) VALUES ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-0000000000a5');
+INSERT INTO church_user_roles (church_id, user_id, role_id)
+SELECT church_id, '00000000-0000-0000-0000-0000000000a5', id FROM roles
+ WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND name = 'Receiver / Teller';
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+INSERT INTO money_accounts (id, church_id, name, kind, ledger_account_id, custodian_user_id)
+SELECT '00000000-0000-0000-0000-0000000000d5', current_church_id(), 'Teller 2', 'cash_drawer', id, '00000000-0000-0000-0000-0000000000a5'
+FROM ledger_accounts WHERE system_tag = 'cash';
+INSERT INTO money_accounts (id, church_id, name, kind, ledger_account_id, institution_name, account_number)
+SELECT '00000000-0000-0000-0000-0000000000d6', current_church_id(), 'M-Pesa till', 'mobile_money', id, 'Vodacom', '555111'
+FROM ledger_accounts WHERE system_tag = 'mobile_money';
+UPDATE people SET wants_paper_receipt = false WHERE id = '00000000-0000-0000-0000-000000000e03';  -- John asked to stop paper receipts
+
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT has_permission('receipts.print') AS teller_can_print, has_permission('receipts.void.approve') AS teller_is_supervisor;
+-- R6 Grace, cash tithe 2,000; R7 John, cash offering 1,000; R8 John, M-Pesa 5,000 with code 'qk 12-345'
+INSERT INTO receipts (id, church_id, receipt_date, money_account_id, payer_type, person_id, total_amount, payment_method, payment_reference) VALUES
+ ('00000000-0000-0000-0000-000000000f06', current_church_id(), '2026-12-05', '00000000-0000-0000-0000-0000000000d5', 'person', '00000000-0000-0000-0000-000000000e01', 2000, 'cash', NULL),
+ ('00000000-0000-0000-0000-000000000f07', current_church_id(), '2026-12-05', '00000000-0000-0000-0000-0000000000d5', 'person', '00000000-0000-0000-0000-000000000e03', 1000, 'cash', NULL),
+ ('00000000-0000-0000-0000-000000000f08', current_church_id(), '2026-12-05', '00000000-0000-0000-0000-0000000000d6', 'person', '00000000-0000-0000-0000-000000000e03', 5000, 'mobile_money', 'qk 12-345');
+INSERT INTO receipt_lines (church_id, receipt_id, line_no, category_id, amount)
+SELECT current_church_id(), x.r::uuid, 1, c.id, x.amt
+FROM (VALUES ('00000000-0000-0000-0000-000000000f06', 'TITHE', 2000),
+             ('00000000-0000-0000-0000-000000000f07', 'COMBINED', 1000),
+             ('00000000-0000-0000-0000-000000000f08', 'TITHE', 5000)) x(r, code, amt)
+JOIN giving_categories c ON c.code = x.code;
+SELECT post_receipt('00000000-0000-0000-0000-000000000f06') AS r6, post_receipt('00000000-0000-0000-0000-000000000f07') AS r7,
+       post_receipt('00000000-0000-0000-0000-000000000f08') AS r8, payment_reference_key FROM receipts WHERE id = '00000000-0000-0000-0000-000000000f08';
+
+\echo '--- the reference is required for anything but cash, and cannot be used twice'
+\set ON_ERROR_STOP 0
+INSERT INTO receipts (id, church_id, receipt_date, money_account_id, payer_type, person_id, total_amount, payment_method, payment_reference)
+VALUES ('00000000-0000-0000-0000-000000000f09', current_church_id(), '2026-12-05', '00000000-0000-0000-0000-0000000000d6', 'person', '00000000-0000-0000-0000-000000000e03', 700, 'mobile_money', ' - ');
+INSERT INTO receipt_lines (church_id, receipt_id, line_no, category_id, amount)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000000f09', 1, id, 700 FROM giving_categories WHERE code = 'TITHE';
+SELECT post_receipt('00000000-0000-0000-0000-000000000f09');                      -- blank reference: must ERROR
+INSERT INTO receipts (church_id, receipt_date, money_account_id, payer_type, person_id, total_amount, payment_method, payment_reference)
+VALUES (current_church_id(), '2026-12-05', '00000000-0000-0000-0000-0000000000d6', 'person', '00000000-0000-0000-0000-000000000e01', 5000, 'mobile_money', 'QK12345');   -- same code: must ERROR
+\set ON_ERROR_STOP 1
+DELETE FROM receipts WHERE id = '00000000-0000-0000-0000-000000000f09';           -- the draft is thrown away
+
+\echo '--- teller statement: running balance of Teller 2'
+SELECT receipt_number, description, money_in, money_out, balance_before, balance_after
+FROM v_money_account_statement WHERE money_account_id = '00000000-0000-0000-0000-0000000000d5'
+ORDER BY entry_date, posted_at;
+\echo '--- the teller before closing: collected 8,000 (cash 3,000, M-Pesa 5,000), drawer holds 3,000'
+SELECT receipts_count, collected, cash_collected, non_cash_collected, since_last_close_count, drawer_balance, last_closed_at
+FROM teller_closing_position('2026-12-05');
+SELECT money_account_name, payment_method, receipts_count, collected FROM v_teller_day_totals
+WHERE teller_user_id = current_app_user_id() ORDER BY money_account_name;
+\set ON_ERROR_STOP 0
+SELECT * FROM teller_closing_position('2026-11-28', '00000000-0000-0000-0000-0000000000a1');   -- someone else's: must ERROR
+SELECT create_receipt_print_run('2026-12-05', '2026-12-05');                     -- day not closed yet: must ERROR (nothing to print)
+\set ON_ERROR_STOP 1
+
+\echo '--- the teller closes the day; the closure keeps cash and non-cash apart'
+SELECT close_teller_day('2026-12-05', p_counted_cash => 3000) AS released;       -- counted what the drawer should hold
+SELECT id AS closure_t2 FROM teller_day_closures WHERE teller_user_id = current_app_user_id() \gset
+SELECT receipts_count, receipts_total, cash_total, non_cash_total FROM teller_day_closures WHERE id = :'closure_t2';
+-- R11: Grace gives again after the close (500 cash): it is not in the closed window
+INSERT INTO receipts (id, church_id, receipt_date, money_account_id, payer_type, person_id, total_amount)
+VALUES ('00000000-0000-0000-0000-000000000f11', current_church_id(), '2026-12-05', '00000000-0000-0000-0000-0000000000d5', 'person', '00000000-0000-0000-0000-000000000e01', 500);
+INSERT INTO receipt_lines (church_id, receipt_id, line_no, category_id, amount)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000000f11', 1, id, 500 FROM giving_categories WHERE code = 'COMBINED';
+SELECT post_receipt('00000000-0000-0000-0000-000000000f11') AS r11;
+SELECT receipts_count, collected, since_last_close_count, since_last_close_total, times_closed
+FROM teller_closing_position('2026-12-05');                                       -- 4 / 8,500 / 1 / 500 / 1
+
+\echo '--- bulk print by the teller''s closure: everyone but John (opted out); R11 came after the close'
+SELECT create_receipt_print_run(p_closure_id => :'closure_t2', p_printer_name => 'Front desk thermal') AS run_1 \gset
+SELECT run_number, selection, receipts_count FROM receipt_print_runs WHERE id = :'run_1';
+SELECT seq, copy_number, is_reprint, receipt_number, journal_entry_number, member_number, giver_name, lines, total_amount
+FROM v_receipt_print_items WHERE run_id = :'run_1' ORDER BY seq;
+\set ON_ERROR_STOP 0
+SELECT create_receipt_print_run(p_closure_id => :'closure_t2');                  -- already printed: must ERROR
+SELECT create_receipt_print_run(p_closure_id => :'closure_t2', p_include_printed => true);   -- reprint without reason: must ERROR
+SELECT create_receipt_print_run('2026-11-28', '2026-12-05', p_teller_user_id => '00000000-0000-0000-0000-0000000000a1');   -- other teller: must ERROR
+INSERT INTO receipt_prints (church_id, receipt_id, run_id, seq, copy_number)
+VALUES (current_church_id(), '00000000-0000-0000-0000-000000000f07', :'run_1', 9, 1);   -- direct write: must ERROR
+\set ON_ERROR_STOP 1
+SELECT create_receipt_print_run(p_closure_id => :'closure_t2', p_include_printed => true,
+                                p_reprint_reason => 'paper jammed') AS run_2 \gset
+SELECT seq, copy_number, is_reprint, receipt_number FROM v_receipt_print_items WHERE run_id = :'run_2';   -- copy 2 of Grace's
+-- at the desk: R11 printed once, then a reprint needs a reason
+SELECT print_receipt('00000000-0000-0000-0000-000000000f11') AS desk_copy;        -- 1
+\set ON_ERROR_STOP 0
+SELECT print_receipt('00000000-0000-0000-0000-000000000f11');                     -- reprint without reason: must ERROR
+\set ON_ERROR_STOP 1
+SELECT print_receipt('00000000-0000-0000-0000-000000000f11', 'giver lost it') AS desk_reprint;   -- 2
+
+\echo '--- the treasurer prints every named receipt (opted out too) for 28 Nov - 5 Dec, all tellers, closed days only'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT create_receipt_print_run('2026-11-28', '2026-12-05', p_which => 'named') AS run_3 \gset
+SELECT seq, receipt_number, journal_entry_number, giver_name, payment_method, payment_reference, total_amount
+FROM v_receipt_print_items WHERE run_id = :'run_3' ORDER BY seq;
+                                                                                  -- not: anonymous R4, voided R2/R3, printed R6/R11
+SELECT receipt_number, times_printed, was_reprinted FROM v_receipt_print_status WHERE times_printed > 0 ORDER BY receipt_number;
+
+\echo '--- reconciliation by reference: the M-Pesa statement is loaded and matched'
+-- R12: a bank deposit slip SLIP-77 for 20,000 (the statement will show 2,000: typed wrong)
+INSERT INTO receipts (id, church_id, receipt_date, money_account_id, payer_type, person_id, total_amount, payment_method, payment_reference, payment_reference_date)
+VALUES ('00000000-0000-0000-0000-000000000f12', current_church_id(), '2026-12-05', '00000000-0000-0000-0000-0000000000d3', 'person', '00000000-0000-0000-0000-000000000e01', 20000, 'bank_transfer', 'SLIP-77', '2026-12-04');
+INSERT INTO receipt_lines (church_id, receipt_id, line_no, category_id, amount)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000000f12', 1, id, 20000 FROM giving_categories WHERE code = 'TITHE';
+SELECT post_receipt('00000000-0000-0000-0000-000000000f12') AS r12;
+INSERT INTO statement_lines (church_id, money_account_id, statement_date, description, reference, amount) VALUES
+ (current_church_id(), '00000000-0000-0000-0000-0000000000d6', '2026-12-05', 'Payment from JOHN MUSHI', 'QK12345', 5000),
+ (current_church_id(), '00000000-0000-0000-0000-0000000000d6', '2026-12-05', 'Payment from 0713xxxxxx', 'ZZ999',   7000),
+ (current_church_id(), '00000000-0000-0000-0000-0000000000d3', '2026-12-04', 'Cash deposit', 'slip 77', 2000);
+SELECT receipt_number, payment_reference, total_amount, statement_reference, statement_amount, match_status
+FROM v_reference_reconciliation ORDER BY receipt_number;
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+\set ON_ERROR_STOP 0
+SELECT match_statement_references('00000000-0000-0000-0000-0000000000d6');         -- teller: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT match_statement_references('00000000-0000-0000-0000-0000000000d6') AS matched;   -- 1
+SELECT receipt_number, match_status FROM v_reference_reconciliation ORDER BY receipt_number;   -- R8 reconciled, R12 amount_differs
+SELECT reference, amount FROM v_statement_lines_without_receipt;                  -- ZZ999 7,000
+\echo '--- other church sees none of the new records'
+SET app.current_church_id = '00000000-0000-0000-0000-00000000bbbb';
+SELECT (SELECT count(*) FROM receipt_print_runs) runs, (SELECT count(*) FROM receipt_prints) prints,
+       (SELECT count(*) FROM sms_credit_ledger) sms_credit, (SELECT count(*) FROM v_money_account_statement) statement;
+RESET ROLE;
+
+-- =============================================================================
+-- Part 9: member logins, what a member sees, collections a member starts
+-- =============================================================================
+\echo '--- part 9: logins for Grace and John; a separate database role for the member app'
+INSERT INTO users (id, username, phone, full_name) VALUES
+ ('00000000-0000-0000-0000-0000000000a6', '+255712000001', '+255712000001', 'Grace Otieno'),
+ ('00000000-0000-0000-0000-0000000000a7', '+255712000003', '+255712000003', 'John Mushi');
+CREATE ROLE member_tester LOGIN IN ROLE member_app;
+-- the member app can run only these definer functions, and reads no table
+SELECT p.oid::regprocedure AS member_app_can_run FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE n.nspname = 'public' AND p.prosecdef AND has_function_privilege('member_app', p.oid, 'EXECUTE') ORDER BY 1;
+SELECT count(*) AS member_app_table_grants FROM information_schema.role_table_grants
+WHERE grantee = 'member_app' AND table_name NOT LIKE 'v\_my\_%';                     -- 0
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';                  -- a teller
+\set ON_ERROR_STOP 0
+SELECT grant_member_login('00000000-0000-0000-0000-000000000e01', '00000000-0000-0000-0000-0000000000a6');   -- teller: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a3';                  -- the church admin
+SELECT grant_member_login('00000000-0000-0000-0000-000000000e01', '00000000-0000-0000-0000-0000000000a6') AS grace_login \gset
+SELECT grant_member_login('00000000-0000-0000-0000-000000000e03', '00000000-0000-0000-0000-0000000000a7') AS john_login \gset
+\set ON_ERROR_STOP 0
+SELECT grant_member_login('00000000-0000-0000-0000-000000000e01', '00000000-0000-0000-0000-0000000000a7');   -- Grace has one: must ERROR
+INSERT INTO member_logins (church_id, user_id, person_id)
+VALUES (current_church_id(), '00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-000000000e05');   -- direct write: must ERROR
+\set ON_ERROR_STOP 1
+-- a building pledge for Grace, and a teller-only category
+INSERT INTO pledge_campaigns (id, church_id, name, category_id, goal_amount, start_date)
+SELECT '00000000-0000-0000-0000-00000000c0a1', current_church_id(), 'New roof 2027', id, 5000000, '2026-12-01'
+FROM giving_categories WHERE code = 'BUILDING';
+INSERT INTO pledges (id, church_id, campaign_id, person_id, amount)
+VALUES ('00000000-0000-0000-0000-00000000c0b1', current_church_id(), '00000000-0000-0000-0000-00000000c0a1',
+        '00000000-0000-0000-0000-000000000e01', 100000);
+UPDATE giving_categories SET member_can_select = false WHERE code = 'CAMP';
+SELECT id AS camp_id FROM giving_categories WHERE code = 'CAMP' \gset
+-- Grace wants an SMS for her receipts
+INSERT INTO notification_preferences (church_id, person_id, event_type, channel)
+VALUES (current_church_id(), '00000000-0000-0000-0000-000000000e01', 'receipt_issued', 'sms');
+SELECT count(*) AS journal_entries_before FROM journal_entries \gset
+
+\echo '--- Grace in the member app: only her own records'
+RESET ROLE;
+SET ROLE member_tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a6';
+SELECT church_name, person_name FROM member_churches();
+SELECT first_name, last_name, membership_status, phone_mobile FROM v_my_profile;   -- Grace only, not her son Baraka
+SELECT count(*) AS my_receipts, sum(total_amount) FILTER (WHERE status = 'issued') AS my_issued_total FROM v_my_receipts;
+SELECT year, category_name, total FROM v_my_giving_statement ORDER BY category_name;
+SELECT campaign, pledged, paid, outstanding FROM v_my_pledges;
+SELECT code FROM v_my_giving_categories ORDER BY sort_order;                         -- no CAMP
+\set ON_ERROR_STOP 0
+SELECT count(*) FROM receipts;                                                       -- must ERROR
+SELECT count(*) FROM people;                                                         -- must ERROR
+SELECT close_teller_day('2026-12-06');                                               -- staff function: must ERROR
+SELECT post_receipt('00000000-0000-0000-0000-000000000f11');                         -- must ERROR
+\set ON_ERROR_STOP 1
+
+\echo '--- Grace submits: M-Pesa ZZ999 (tithe 5,000 + combined 2,000), cash for Sabbath School, a bank slip'
+SELECT submit_my_collection(
+    jsonb_build_array(
+        jsonb_build_object('category_id', (SELECT category_id FROM v_my_giving_categories WHERE code = 'TITHE'), 'amount', 5000),
+        jsonb_build_object('category_id', (SELECT category_id FROM v_my_giving_categories WHERE code = 'COMBINED'), 'amount', 2000)),
+    'mobile_money', 'zz-999', '2026-12-05', 'Paid from my phone') AS mc_mpesa \gset
+SELECT submit_my_collection(
+    jsonb_build_array(jsonb_build_object('category_id', (SELECT category_id FROM v_my_giving_categories WHERE code = 'SS'), 'amount', 1000)),
+    'cash') AS mc_cash \gset
+SELECT submit_my_collection(
+    jsonb_build_array(jsonb_build_object('category_id', (SELECT category_id FROM v_my_giving_categories WHERE code = 'BUILDING'),
+                                         'amount', 3000, 'pledge_id', '00000000-0000-0000-0000-00000000c0b1')),
+    'bank_transfer', 'SLIP-90', '2026-12-06') AS mc_bank \gset
+\set ON_ERROR_STOP 0
+SELECT submit_my_collection(jsonb_build_array(jsonb_build_object('category_id', (SELECT category_id FROM v_my_giving_categories WHERE code = 'TITHE'), 'amount', 100)),
+    'mobile_money');                                                                 -- no reference: must ERROR
+SELECT submit_my_collection(jsonb_build_array(jsonb_build_object('category_id', (SELECT category_id FROM v_my_giving_categories WHERE code = 'TITHE'), 'amount', 100)),
+    'mobile_money', 'QK12345');                                                      -- already receipted (R8): must ERROR
+SELECT submit_my_collection(jsonb_build_array(jsonb_build_object('category_id', (SELECT category_id FROM v_my_giving_categories WHERE code = 'TITHE'), 'amount', 100)),
+    'mobile_money', 'ZZ 999');                                                       -- already waiting: must ERROR
+SELECT submit_my_collection(jsonb_build_array(jsonb_build_object('category_id', :'camp_id', 'amount', 100)),
+    'cash');                                                                         -- CAMP is teller-only: must ERROR
+\set ON_ERROR_STOP 1
+SELECT cancel_my_collection(:'mc_cash');                                             -- changed her mind
+SELECT payment_method, payment_reference, total_amount, status FROM v_my_collections ORDER BY submitted_at;
+\echo '--- another church: Grace has no member access there'
+SET app.current_church_id = '00000000-0000-0000-0000-00000000bbbb';
+SELECT (SELECT count(*) FROM v_my_profile) profile, (SELECT count(*) FROM v_my_receipts) receipts,
+       (SELECT count(*) FROM v_my_giving_categories) categories;                    -- 0 0 0
+\set ON_ERROR_STOP 0
+SELECT submit_my_collection('[]', 'cash');                                           -- must ERROR
+\set ON_ERROR_STOP 1
+RESET ROLE;
+
+\echo '--- nothing reached the ledger or the receipts while pending'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';
+SELECT (SELECT count(*) FROM journal_entries) - :journal_entries_before AS new_journal_entries,   -- 0
+       (SELECT count(*) FROM receipts WHERE payment_reference_key IN ('ZZ999', 'SLIP90')) AS receipts_with_those_refs;   -- 0
+\echo '--- the teller''s queue: ZZ999 is already on the M-Pesa statement, SLIP-90 is not'
+SELECT giver_name, payment_method, payment_reference, total_amount, lines, on_statement,
+       statement_money_account_id IS NOT NULL AS statement_account_known, already_receipted
+FROM v_member_collections WHERE status = 'pending' ORDER BY submitted_at;
+\set ON_ERROR_STOP 0
+UPDATE member_collections SET status = 'verified', receipt_id = '00000000-0000-0000-0000-000000000f08'
+ WHERE id = :'mc_mpesa';                                                             -- someone else's receipt: must ERROR
+UPDATE member_collections SET total_amount = 70000 WHERE id = :'mc_mpesa';          -- must ERROR
+INSERT INTO member_collections (church_id, person_id, submitted_by, submitted_by_person_id, payment_method, total_amount)
+VALUES (current_church_id(), '00000000-0000-0000-0000-000000000e01', '00000000-0000-0000-0000-0000000000a5',
+        '00000000-0000-0000-0000-000000000e01', 'cash', 10);                         -- must ERROR
+SELECT reject_member_collection(:'mc_bank', ' ');                                    -- no reason: must ERROR
+SELECT verify_member_collection(:'mc_cash', '00000000-0000-0000-0000-0000000000d5');   -- cancelled: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';                  -- the elder cannot verify
+\set ON_ERROR_STOP 0
+SELECT verify_member_collection(:'mc_mpesa', '00000000-0000-0000-0000-0000000000d6', p_receipt_date => '2026-12-06');   -- must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';
+SELECT verify_member_collection(:'mc_mpesa', '00000000-0000-0000-0000-0000000000d6', p_receipt_date => '2026-12-06') AS mpesa_receipt;
+SELECT reject_member_collection(:'mc_bank', 'SLIP-90 is not on our NBC statement; please check the slip number');
+\set ON_ERROR_STOP 0
+SELECT verify_member_collection(:'mc_mpesa', '00000000-0000-0000-0000-0000000000d6');   -- already verified: must ERROR
+\set ON_ERROR_STOP 1
+\echo '--- the verified collection is a normal receipt: split, journal, held messages, teller day, reconciliation'
+SELECT r.receipt_number, r.status, r.payment_reference, r.total_amount, r.issued_by = current_app_user_id() AS issued_by_teller,
+       (SELECT count(*) FROM journal_lines jl WHERE jl.entry_id = r.journal_entry_id) AS journal_lines,
+       (SELECT count(*) FROM notification_outbox o WHERE o.receipt_id = r.id AND o.status = 'held') AS held_messages
+FROM receipts r WHERE r.payment_reference_key = 'ZZ999';
+SELECT receipts_count, collected, cash_collected, non_cash_collected FROM teller_closing_position('2026-12-06');   -- 1 / 7,000 / 0 / 7,000
+SELECT close_teller_day('2026-12-06', p_counted_cash => 3500) AS released;                                  -- Grace's SMS goes out
+SELECT reference, amount FROM v_statement_lines_without_receipt;                    -- none: ZZ999 is claimed now
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT match_statement_references('00000000-0000-0000-0000-0000000000d6') AS matched;   -- 1
+SELECT receipt_number, payment_reference, match_status FROM v_reference_reconciliation WHERE payment_reference = 'zz-999';
+SELECT status, giver_name, total_amount, receipt_number IS NOT NULL AS has_receipt, rejection_reason
+FROM v_member_collections ORDER BY submitted_at;
+RESET ROLE;
+
+\echo '--- Grace sees the outcome'
+SET ROLE member_tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a6';
+SELECT payment_reference, total_amount, status, receipt_number IS NOT NULL AS has_receipt, rejection_reason
+FROM v_my_collections ORDER BY submitted_at;
+SELECT l.category_name, l.amount FROM v_my_receipts r JOIN v_my_receipt_lines l USING (receipt_id)
+WHERE r.payment_reference = 'zz-999' ORDER BY l.line_no;
+RESET ROLE;
+
+\echo '--- children give through their own login; parents do not see their giving in the app'
+INSERT INTO users (id, username, full_name) VALUES ('00000000-0000-0000-0000-0000000000a8', 'baraka.otieno', 'Baraka Otieno');
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a3';
+SELECT grant_member_login('00000000-0000-0000-0000-000000000e02', '00000000-0000-0000-0000-0000000000a8') IS NOT NULL AS baraka_login;   -- aged 11
+RESET ROLE;
+SET ROLE member_tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a8';
+SELECT first_name, last_name FROM v_my_profile;                                      -- Baraka
+SELECT count(*) AS baraka_receipts FROM v_my_receipts;                               -- his receipt 1
+SELECT submit_my_collection(jsonb_build_array(
+        jsonb_build_object('category_id', (SELECT category_id FROM v_my_giving_categories WHERE code = 'TITHE'), 'amount', 200),
+        jsonb_build_object('category_id', (SELECT category_id FROM v_my_giving_categories WHERE code = 'SS'),    'amount', 300)),
+    'cash', p_note => 'Envelope at the desk') AS mc_baraka \gset
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a6';                  -- his mother Grace
+SELECT (SELECT count(*) FROM v_my_profile) grace_profiles,
+       (SELECT count(*) FROM v_my_collections WHERE collection_id = :'mc_baraka') grace_sees_baraka;   -- 1 0
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a7';                  -- John sees only himself, not Neema
+SELECT first_name FROM v_my_profile;
+SELECT count(*) AS john_sees_grace_collections FROM v_my_collections;               -- 0
+RESET ROLE;
+
+\echo '--- the envelope held 400, not 500: the teller corrects it while verifying'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';
+\set ON_ERROR_STOP 0
+SELECT verify_member_collection(:'mc_baraka', '00000000-0000-0000-0000-0000000000d5', p_receipt_date => '2026-12-06',
+    p_lines => jsonb_build_array(jsonb_build_object('category_id', (SELECT id FROM giving_categories WHERE code = 'TITHE'), 'amount', 400)));   -- no reason: must ERROR
+UPDATE member_collections SET status = 'verified', receipt_id = '00000000-0000-0000-0000-000000000f01',
+       correction_reason = 'x' WHERE id = :'mc_baraka';                              -- Baraka's receipt 1 from before, not this cash: must ERROR
+\set ON_ERROR_STOP 1
+SELECT verify_member_collection(:'mc_baraka', '00000000-0000-0000-0000-0000000000d5', p_receipt_date => '2026-12-06',
+    p_lines => jsonb_build_array(
+        jsonb_build_object('category_id', (SELECT id FROM giving_categories WHERE code = 'TITHE'), 'amount', 200),
+        jsonb_build_object('category_id', (SELECT id FROM giving_categories WHERE code = 'SS'),    'amount', 200)),
+    p_correction_reason => 'The envelope held 400, not 500') AS baraka_receipt;
+SELECT giver_name, total_amount AS entered, received_amount, correction_reason, receipt_number IS NOT NULL AS has_receipt
+FROM v_member_collections WHERE collection_id = :'mc_baraka';
+RESET ROLE;
+SET ROLE member_tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a8';
+SELECT total_amount AS entered, status, corrected, received_amount, correction_reason,
+       lines -> 1 ->> 'amount' AS entered_ss, received_lines -> 1 ->> 'amount' AS received_ss
+FROM v_my_collections WHERE collection_id = :'mc_baraka';
+SELECT body FROM v_my_messages ORDER BY created_at;                                  -- the outcome in his chat
+RESET ROLE;
+
+\echo '--- a suspended login sees nothing; a lapsed platform subscription leaves members read-only'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a3';
+\set ON_ERROR_STOP 0
+SELECT set_member_login_status(:'grace_login', 'suspended');                         -- no reason: must ERROR
+\set ON_ERROR_STOP 1
+SELECT set_member_login_status(:'grace_login', 'suspended', 'phone reported lost');
+RESET ROLE;
+SET ROLE member_tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a6';
+SELECT (SELECT count(*) FROM v_my_profile) profile, (SELECT count(*) FROM v_my_receipts) receipts,
+       (SELECT count(*) FROM member_churches()) churches;                            -- 0 0 0
+\set ON_ERROR_STOP 0
+SELECT cancel_my_collection(:'mc_mpesa');                                            -- suspended: must ERROR
+\set ON_ERROR_STOP 1
+RESET ROLE;
+SELECT id AS sub_a_platform FROM church_subscriptions
+ WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND service_code = 'platform' \gset
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
+SELECT set_church_subscription_status(:'sub_a_platform', 'expired', 'test: lapsed');
+RESET app.current_user_id;
+SET ROLE member_tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a7';
+SELECT church_access() AS john_access, (SELECT count(*) > 0 FROM v_my_profile) AS john_can_read;   -- read_only, t
+\set ON_ERROR_STOP 0
+SELECT submit_my_collection(jsonb_build_array(jsonb_build_object('category_id', (SELECT category_id FROM v_my_giving_categories WHERE code = 'TITHE'), 'amount', 100)),
+    'cash');                                                                         -- read-only: must ERROR
+\set ON_ERROR_STOP 1
+RESET ROLE;
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
+SELECT renew_church_subscription(:'sub_a_platform', current_date + 365, 'paid');
+RESET app.current_user_id;
+\echo '--- other church staff see none of the member records'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000bbbb';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT (SELECT count(*) FROM member_logins) logins, (SELECT count(*) FROM member_collections) collections,
+       (SELECT count(*) FROM member_collection_lines) lines;                        -- 0 0 0
+RESET ROLE;
+
+-- =============================================================================
+-- Part 10: chat between members and the treasury office
+-- =============================================================================
+\echo '--- part 10: John cannot post his M-Pesa tithe himself, so he sends the SMS and a photo'
+SET ROLE member_tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a7';
+SELECT send_my_message('Nimetuma zaka kwa M-Pesa. QL55ABC Confirmed. Tsh15,000.00 sent to SDA TEMEKE 555111',
+    '[{"storage_key": "00000000-0000-0000-0000-00000000aaaa/chat/2026/12/ql55abc.jpg", "file_name": "mpesa.jpg",
+       "content_type": "image/jpeg", "size_bytes": 245000}]') AS john_msg \gset
+\set ON_ERROR_STOP 0
+SELECT send_my_message('  ');                                                        -- empty: must ERROR
+SELECT send_my_message('see file', '[{"storage_key": "00000000-0000-0000-0000-00000000aaaa/chat/x.exe", "file_name": "x.exe",
+       "content_type": "application/x-msdownload", "size_bytes": 1000}]');          -- not an image or PDF: must ERROR
+SELECT send_my_message('see file', '[{"storage_key": "00000000-0000-0000-0000-00000000bbbb/chat/x.jpg", "file_name": "x.jpg",
+       "content_type": "image/jpeg", "size_bytes": 1000}]');                        -- another church's storage: must ERROR
+SELECT send_my_message('hi', '[]', :'mc_mpesa');                                     -- Grace's collection: must ERROR
+SELECT count(*) FROM member_messages;                                                -- no table access: must ERROR
+\set ON_ERROR_STOP 1
+SELECT sender_name, from_me, body IS NOT NULL AS has_text, jsonb_array_length(attachments) AS files FROM v_my_messages;
+RESET ROLE;
+
+\echo '--- the treasury office inbox: the elder cannot read it, the teller can'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';
+SELECT (SELECT count(*) FROM v_member_inbox) inbox, (SELECT count(*) FROM member_messages) messages;   -- 0 0
+\set ON_ERROR_STOP 0
+SELECT reply_to_member((SELECT id FROM member_conversations LIMIT 1), 'hello');     -- must ERROR (finds none, and no permission)
+\set ON_ERROR_STOP 1
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';
+-- Grace's conversation already has the outcomes of her own collections (part 9) as system messages
+SELECT member_name, status, last_message_from, unread, pending_collections, last_message_preview
+FROM v_member_inbox ORDER BY member_name;
+SELECT conversation_id AS john_conv FROM v_member_inbox WHERE member_name = 'John Mushi' \gset
+SELECT sender_kind, body FROM v_member_messages m JOIN v_member_inbox i USING (conversation_id)
+WHERE i.member_name = 'Grace Otieno' ORDER BY m.created_at;
+\echo '--- the teller records the receipt from John''s message; the chat gets the receipt number'
+INSERT INTO receipts (id, church_id, receipt_date, money_account_id, payer_type, person_id, total_amount,
+                      payment_method, payment_reference, member_message_id)
+VALUES ('00000000-0000-0000-0000-000000000f20', current_church_id(), '2026-12-06', '00000000-0000-0000-0000-0000000000d6',
+        'person', '00000000-0000-0000-0000-000000000e03', 15000, 'mobile_money', 'QL55ABC', :'john_msg');
+INSERT INTO receipt_lines (church_id, receipt_id, line_no, category_id, amount)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000000f20', 1, id, 15000 FROM giving_categories WHERE code = 'TITHE';
+SELECT post_receipt('00000000-0000-0000-0000-000000000f20') AS john_receipt;
+SELECT reply_to_member(:'john_conv', 'Asante John, tumepokea zaka yako.', p_receipt_id => '00000000-0000-0000-0000-000000000f20') IS NOT NULL AS replied;
+SELECT mark_member_conversation_read(:'john_conv');
+SELECT set_member_conversation(:'john_conv', 'resolved');
+SELECT sender_kind, left(body, 60) AS body, receipt_number, receipts_recorded_from_it, jsonb_array_length(attachments) AS files
+FROM v_member_messages WHERE conversation_id = :'john_conv' ORDER BY created_at;
+\set ON_ERROR_STOP 0
+INSERT INTO receipts (church_id, money_account_id, payer_type, person_id, total_amount, member_message_id)
+SELECT current_church_id(), '00000000-0000-0000-0000-0000000000d5', 'person', '00000000-0000-0000-0000-000000000e03', 10, id
+FROM member_messages WHERE conversation_id = :'john_conv' AND sender_kind = 'staff';  -- from a staff message: must ERROR
+INSERT INTO member_messages (church_id, conversation_id, sender_kind, sender_user_id, body)
+VALUES (current_church_id(), :'john_conv', 'staff', current_app_user_id(), 'x');       -- direct write: must ERROR
+SELECT open_member_conversation('00000000-0000-0000-0000-000000000e05');             -- no member login: must ERROR
+\set ON_ERROR_STOP 1
+RESET ROLE;
+\set ON_ERROR_STOP 0
+UPDATE member_messages SET body = 'changed' WHERE id = :'john_msg';                  -- even the owner: must ERROR
+\set ON_ERROR_STOP 1
+
+\echo '--- John reads the replies'
+SET ROLE member_tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a7';
+SELECT status, unread FROM v_my_conversation;                                        -- resolved, 2
+SELECT sender_name, from_me, left(body, 50) AS body, receipt_number FROM v_my_messages ORDER BY created_at;
+SELECT mark_my_conversation_read();
+SELECT unread FROM v_my_conversation;                                                -- 0
+SELECT receipt_number, total_amount FROM v_my_receipts WHERE payment_reference = 'QL55ABC';
+RESET ROLE;
+\echo '--- other church sees none of the chat'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000bbbb';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT (SELECT count(*) FROM member_conversations) conversations, (SELECT count(*) FROM member_messages) messages,
+       (SELECT count(*) FROM member_message_attachments) files;                     -- 0 0 0
+RESET ROLE;
+
+-- =============================================================================
+-- Part 11: members sign up themselves with a code sent by SMS
+-- =============================================================================
+\echo '--- part 11: a shared family phone for two new people'
+INSERT INTO people (id, church_id, first_name, last_name, phone_mobile, membership_status) VALUES
+ ('00000000-0000-0000-0000-000000000e21', '00000000-0000-0000-0000-00000000aaaa', 'Amani',  'Mwita', '+255 700 100 200', 'member'),
+ ('00000000-0000-0000-0000-000000000e22', '00000000-0000-0000-0000-00000000aaaa', 'Upendo', 'Mwita', '0700 100 200',     'member');
+SET ROLE member_tester;
+RESET app.current_church_id;
+RESET app.current_user_id;
+\echo '--- every request answers the same way: an id, whether or not the number is on file'
+SELECT request_member_signup('temeke', '+255 713 555 444') AS r1a \gset
+SELECT request_member_signup('temeke', '+255713555444')    AS r1b \gset
+SELECT request_member_signup('temeke', '+255713555444')    AS r1  \gset
+SELECT request_member_signup('temeke', '+255700100200')    AS r_shared \gset
+SELECT request_member_signup('temeke', '+255799999999')    AS r_none \gset
+SELECT request_member_signup('temeke', '+255788000111')    AS r_lock \gset
+SELECT :'r1' <> :'r1b' AS new_id_each_time;
+\set ON_ERROR_STOP 0
+SELECT request_member_signup('temeke', '+255713555444');                             -- 4th code in an hour: must ERROR
+SELECT request_member_signup('temeke', '0713555444');                                -- not international form: must ERROR
+SELECT request_member_signup('nowhere', '+255713555444');                            -- unknown church: must ERROR
+SELECT count(*) FROM member_signup_requests;                                         -- must ERROR
+\set ON_ERROR_STOP 1
+RESET ROLE;
+
+\echo '--- the sender sends only the newest code per number; the text is wiped once sent'
+SET ROLE worker;
+CREATE TEMP TABLE codes AS SELECT * FROM claim_signup_sms();
+SELECT phone, sender_id, regexp_replace(body, '^[0-9]{6}', '######') AS body FROM codes ORDER BY phone;
+SELECT count(*) AS marked FROM codes, mark_signup_sms(request_id, true, 'prov-' || left(request_id::text, 4));
+RESET ROLE;
+SELECT left(body, 6) AS code_r1 FROM codes WHERE request_id = :'r1' \gset
+SELECT left(body, 6) AS code_shared FROM codes WHERE request_id = :'r_shared' \gset
+SELECT left(body, 6) AS code_none FROM codes WHERE request_id = :'r_none' \gset
+SELECT left(body, 6) AS code_lock FROM codes WHERE request_id = :'r_lock' \gset
+SELECT lpad(((left(body, 6)::int + 1) % 1000000)::text, 6, '0') AS wrong_r1 FROM codes WHERE request_id = :'r1' \gset
+SELECT lpad(((left(body, 6)::int + 1) % 1000000)::text, 6, '0') AS wrong_lock FROM codes WHERE request_id = :'r_lock' \gset
+SELECT status, sms_status, count(*) AS requests, count(sms_body) AS texts_kept, count(code_hash) AS hashes,
+       bool_and(code_hash IS NULL OR code_hash LIKE '$2a$%') AS hashed_with_bcrypt
+FROM member_signup_requests GROUP BY status, sms_status ORDER BY status, sms_status;   -- 2 replaced (expired, not sent); no text kept
+
+\echo '--- Rehema: one match, linked straight away'
+SET ROLE member_tester;
+SELECT outcome, attempts_left FROM verify_member_signup(:'r1', :'wrong_r1');         -- wrong_code, 4 left
+SELECT outcome, person_name, user_id AS rehema_user FROM verify_member_signup(:'r1', :'code_r1',
+    '$argon2id$v=19$m=65536,t=3,p=4$c2FsdHNhbHQ$aGFzaGhhc2g', 'Rehema Kileo') \gset
+SELECT :'outcome' AS outcome, :'person_name' AS person_name;                         -- linked, Rehema Kileo
+SELECT outcome FROM verify_member_signup(:'r1', :'code_r1', NULL);                   -- used once already: expired
+SELECT outcome FROM verify_member_signup(:'r1a', '123456', NULL);                    -- replaced: expired
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = :'rehema_user';
+SELECT first_name, last_name, member_number FROM v_my_profile;
+RESET app.current_church_id;
+RESET app.current_user_id;
+\echo '--- no match and a shared phone: the same answer, the office decides'
+\set ON_ERROR_STOP 0
+SELECT * FROM verify_member_signup(:'r_none', :'code_none');                         -- new login needs a password hash: must ERROR
+\set ON_ERROR_STOP 1
+SELECT outcome, person_name FROM verify_member_signup(:'r_none', :'code_none',
+    '$2b$12$abcdefghijklmnopqrstuuJ0s5S1C0mVb2rZJ3uQZ9rJ9t1Q4m6Gm', 'Mgeni Mpya');      -- office_review
+SELECT outcome, coalesce(person_name, '-') AS person_name, user_id AS upendo_user FROM verify_member_signup(:'r_shared', :'code_shared',
+    '$2b$12$abcdefghijklmnopqrstuuJ0s5S1C0mVb2rZJ3uQZ9rJ9t1Q4m6Gm', 'Upendo Mwita') \gset
+SELECT :'outcome' AS outcome, :'person_name' AS person_name;                         -- office_review, - (no name given)
+\echo '--- 5 wrong codes lock the request; the right code no longer works'
+SELECT outcome, attempts_left FROM verify_member_signup(:'r_lock', :'wrong_lock');   -- wrong_code, 4
+SELECT outcome, attempts_left FROM verify_member_signup(:'r_lock', :'wrong_lock');   -- 3
+SELECT outcome, attempts_left FROM verify_member_signup(:'r_lock', :'wrong_lock');   -- 2
+SELECT outcome, attempts_left FROM verify_member_signup(:'r_lock', :'wrong_lock');   -- 1
+SELECT outcome, attempts_left FROM verify_member_signup(:'r_lock', :'wrong_lock');   -- locked, 0
+SELECT outcome FROM verify_member_signup(:'r_lock', :'code_lock', '$2b$12$x');      -- expired (locked)
+RESET ROLE;
+
+\echo '--- the church office: a teller cannot see the queue; the admin completes one and rejects one'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';
+SELECT count(*) AS teller_sees FROM v_member_signup_requests;                       -- 0
+\set ON_ERROR_STOP 0
+SELECT complete_member_signup(:'r_shared', '00000000-0000-0000-0000-000000000e22');  -- teller: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a3';
+SELECT status, phone, claimed_name, jsonb_array_length(phone_matches) AS matches, linked_person_name
+FROM v_member_signup_requests ORDER BY created_at;
+\set ON_ERROR_STOP 0
+SELECT sms_body FROM member_signup_requests;                                         -- the code text: must ERROR
+SELECT code_hash FROM member_signup_requests;                                        -- must ERROR
+SELECT complete_member_signup(:'r_shared', '00000000-0000-0000-0000-000000000e01');  -- Grace has a login already: must ERROR
+\set ON_ERROR_STOP 1
+SELECT complete_member_signup(:'r_shared', '00000000-0000-0000-0000-000000000e22');  -- it is Upendo's phone too
+SELECT reject_member_signup(:'r_none', 'Nobody by that name in the church; ask them to visit the office');
+\set ON_ERROR_STOP 0
+SELECT complete_member_signup(:'r_none', '00000000-0000-0000-0000-000000000e05');    -- already rejected: must ERROR
+\set ON_ERROR_STOP 1
+SELECT status, claimed_name, linked_person_name, review_note FROM v_member_signup_requests ORDER BY created_at;
+SELECT p.first_name, ml.source, ml.granted_by IS NULL AS no_office_user
+FROM member_logins ml JOIN people p ON p.id = ml.person_id WHERE ml.source = 'self_signup' ORDER BY p.first_name;
+SELECT month IS NOT NULL AS has_month, sent, failed, not_sent_expired, members_linked FROM v_signup_sms_usage;   -- 4 sent, 2 linked
+\echo '--- a church can turn self sign-up off'
+INSERT INTO church_settings (church_id, key, value) VALUES (current_church_id(), 'member_portal.self_signup', 'false');
+RESET ROLE;
+SET ROLE member_tester;
+RESET app.current_church_id;
+RESET app.current_user_id;
+\set ON_ERROR_STOP 0
+SELECT request_member_signup('temeke', '+255766000001');                             -- turned off: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = :'upendo_user';
+SELECT first_name, last_name FROM v_my_profile;                                      -- Upendo, after the office completed it
+RESET ROLE;
+\echo '--- other church sees none of the sign-ups'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000bbbb';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT (SELECT count(*) FROM v_member_signup_requests) requests;                     -- 0
+RESET ROLE;
+
+-- =============================================================================
+-- Sabbath report dates (parts 3 and 4): every receipt and journal entry is
+-- reported on a Sabbath; the treasurer closes each Sabbath's report
+-- =============================================================================
+\echo '--- the rule: a Sabbath reports on itself, Sunday to Friday on the coming Sabbath'
+SELECT d AS day, to_char(d, 'Dy') AS dow, next_sabbath(d) AS report_on
+FROM unnest(ARRAY['2026-11-28', '2026-11-29', '2026-12-02', '2026-12-04', '2026-12-30']::date[]) d;
+-- the church's own date, not the server's
+UPDATE churches SET timezone = 'Africa/Dar_es_Salaam' WHERE id = '00000000-0000-0000-0000-00000000aaaa';
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT church_today() = (now() AT TIME ZONE 'Africa/Dar_es_Salaam')::date AS church_today_is_dar_es_salaam;
+\echo '--- the bank deposit (Sun 29 Nov) and the remittance (Mon 30 Nov) went to the Sabbath of 5 Dec'
+SELECT source_type, entry_date, report_date FROM journal_entries
+ WHERE source_type IN ('transfer', 'payment') ORDER BY entry_date LIMIT 2;
+\echo '--- the Sabbath reports before closing (all open)'
+SELECT report_date, status, receipts_count, receipts_total, cash_total, non_cash_total, voids_count, voids_total, net_total
+FROM v_sabbath_reports WHERE report_date <= '2026-12-05' ORDER BY report_date;
+
+\echo '--- a batch for 5 Dec is still open, so that Sabbath cannot be closed yet'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';   -- teller
+INSERT INTO collection_batches (id, church_id, batch_date, label, money_account_id)
+VALUES ('00000000-0000-0000-0000-0000000000b9', current_church_id(), '2026-12-05', 'Sabbath 5 Dec, afternoon', '00000000-0000-0000-0000-0000000000d5');
+INSERT INTO receipts (id, church_id, receipt_date, batch_id, money_account_id, payer_type, payer_name, total_amount)
+VALUES ('00000000-0000-0000-0000-000000005a01', current_church_id(), '2026-12-05', '00000000-0000-0000-0000-0000000000b9',
+        '00000000-0000-0000-0000-0000000000d5', 'anonymous', 'Afternoon plate', 3000);
+INSERT INTO receipt_lines (church_id, receipt_id, line_no, category_id, amount)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000005a01', 1, id, 3000 FROM giving_categories WHERE code = 'COMBINED';
+SELECT post_receipt('00000000-0000-0000-0000-000000005a01') IS NOT NULL AS afternoon_plate;
+SELECT report_date FROM receipts WHERE id = '00000000-0000-0000-0000-000000005a01';   -- 2026-12-05
+\set ON_ERROR_STOP 0
+SELECT close_sabbath('2026-12-05');                                                   -- teller: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';                     -- treasurer
+SELECT close_sabbath('2026-12-05');                                                   -- batch not counted: must ERROR
+SELECT close_sabbath('2026-12-06');                                                   -- not a Saturday: must ERROR
+SELECT close_sabbath(next_sabbath(church_today() + 1));                               -- has not come yet: must ERROR
+\set ON_ERROR_STOP 1
+SELECT close_collection_batch('00000000-0000-0000-0000-0000000000b9', 3000, '00000000-0000-0000-0000-0000000000a5');
+\echo '--- each close needs the one before (part 16): Teller Two has receipts since the last close of the day'
+SELECT batches_not_counted, teller_days_not_closed FROM v_sabbath_close_blockers WHERE report_date = '2026-12-05';   -- 0, 2
+\set ON_ERROR_STOP 0
+SELECT close_sabbath('2026-12-05');                                                   -- a teller's day is open: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT close_teller_day('2026-12-05', p_counted_cash => money_account_balance('00000000-0000-0000-0000-0000000000d5')) AS released;
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT close_teller_day('2026-12-05', p_counted_cash => money_account_balance('00000000-0000-0000-0000-0000000000d1')) AS released;
+SELECT teller_days_not_closed AS teller_days_left FROM v_sabbath_close_blockers WHERE report_date = '2026-12-05';   -- expect 0
+SELECT close_sabbath('2026-12-05', 'Counted and banked') AS closed_sabbath;
+\set ON_ERROR_STOP 0
+SELECT close_sabbath('2026-12-05');                                                   -- already closed: must ERROR
+SELECT close_sabbath('2026-11-28');                                                   -- earlier, closed with it: must ERROR
+\set ON_ERROR_STOP 1
+SELECT last_closed_sabbath() AS last_closed, sabbath_is_closed(current_church_id(), '2026-11-28') AS nov_28_closed;
+
+\echo '--- after the close: a late envelope dated Sabbath 5 Dec, and a Wednesday gift, both go to 12 Dec'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+INSERT INTO receipts (id, church_id, receipt_date, money_account_id, payer_type, person_id, total_amount) VALUES
+ ('00000000-0000-0000-0000-000000005a02', current_church_id(), '2026-12-05', '00000000-0000-0000-0000-0000000000d5', 'person', '00000000-0000-0000-0000-000000000e01', 700),
+ ('00000000-0000-0000-0000-000000005a03', current_church_id(), '2026-12-02', '00000000-0000-0000-0000-0000000000d5', 'person', '00000000-0000-0000-0000-000000000e03', 800);
+INSERT INTO receipt_lines (church_id, receipt_id, line_no, category_id, amount)
+SELECT current_church_id(), x.r::uuid, 1, c.id, x.amt
+FROM (VALUES ('00000000-0000-0000-0000-000000005a02', 'TITHE', 700),
+             ('00000000-0000-0000-0000-000000005a03', 'COMBINED', 800)) x(r, code, amt)
+JOIN giving_categories c ON c.code = x.code;
+SELECT post_receipt('00000000-0000-0000-0000-000000005a02') IS NOT NULL AS late_envelope,
+       post_receipt('00000000-0000-0000-0000-000000005a03') IS NOT NULL AS wednesday_gift;
+SELECT r.receipt_date, r.report_date, e.entry_date, e.report_date AS entry_report_date
+FROM receipts r JOIN journal_entries e ON e.id = r.journal_entry_id
+WHERE r.id IN ('00000000-0000-0000-0000-000000005a02', '00000000-0000-0000-0000-000000005a03') ORDER BY r.receipt_date DESC;
+
+\echo '--- nothing can be posted to a closed Sabbath, and a report date is always a Saturday'
+\set ON_ERROR_STOP 0
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';   -- the treasurer may post manual entries, but not here
+BEGIN;
+INSERT INTO journal_entries (id, church_id, entry_date, report_date, description)
+VALUES ('00000000-0000-0000-0000-000000005e01', current_church_id(), '2026-12-03', '2026-12-05', 'into a closed Sabbath');
+INSERT INTO journal_lines (church_id, entry_id, line_no, account_id, fund_id, money_account_id, debit, credit)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000005e01', n, a.id, f.id,
+       CASE WHEN n = 1 THEN '00000000-0000-0000-0000-0000000000d5'::uuid END, CASE WHEN n = 1 THEN 10 ELSE 0 END, CASE WHEN n = 2 THEN 10 ELSE 0 END
+FROM (VALUES (1, '1100'), (2, '4900')) x(n, code) JOIN ledger_accounts a ON a.code = x.code JOIN funds f ON f.code = 'LOCAL';
+UPDATE journal_entries SET status = 'posted' WHERE id = '00000000-0000-0000-0000-000000005e01';   -- closed Sabbath: must ERROR
+ROLLBACK;
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+INSERT INTO receipts (church_id, receipt_date, report_date, money_account_id, payer_type, payer_name, total_amount)
+VALUES (current_church_id(), '2026-12-07', '2026-12-10', '00000000-0000-0000-0000-0000000000d5', 'anonymous', 'x', 1);   -- Thursday: must ERROR
+INSERT INTO journal_entries (church_id, entry_date, report_date, description)
+VALUES (current_church_id(), '2026-12-03', '2026-12-10', 'a Thursday');               -- not a Saturday: must ERROR
+INSERT INTO sabbath_closures (church_id, report_date) VALUES (current_church_id(), '2026-11-21');   -- teller: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+DELETE FROM sabbath_closures;                                                         -- treasurer, still: must ERROR
+\set ON_ERROR_STOP 1
+
+\echo '--- reopening: only the latest closed Sabbath, with a reason'
+\set ON_ERROR_STOP 0
+SELECT reopen_sabbath('2026-12-05', ' ');                                             -- no reason: must ERROR
+SELECT reopen_sabbath('2026-11-28', 'wrong week');                                    -- not the latest: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT reopen_sabbath('2026-12-05', 'teller wants it');                               -- teller: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT reopen_sabbath('2026-12-05', 'Monday bank deposit of the Sabbath offering');
+
+\echo '--- choosing another Sabbath: Monday 7 Dec bank deposit of last Sabbath''s offering'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+INSERT INTO receipts (id, church_id, receipt_date, report_date, money_account_id, payer_type, payer_name, total_amount,
+                      payment_method, payment_reference)
+VALUES ('00000000-0000-0000-0000-000000005a04', current_church_id(), '2026-12-07', '2026-12-05', '00000000-0000-0000-0000-0000000000d3',
+        'external', 'Youth group, Sabbath 5 Dec', 4000, 'bank_transfer', 'DEP-5512');
+INSERT INTO receipt_lines (church_id, receipt_id, line_no, category_id, amount)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000005a04', 1, id, 4000 FROM giving_categories WHERE code = 'COMBINED';
+\set ON_ERROR_STOP 0
+SELECT post_receipt('00000000-0000-0000-0000-000000005a04');                          -- teller: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT post_receipt('00000000-0000-0000-0000-000000005a04');                          -- administrator, not treasurer: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT post_receipt('00000000-0000-0000-0000-000000005a04');                          -- no reason: must ERROR
+\set ON_ERROR_STOP 1
+UPDATE receipts SET report_date_reason = 'Deposited Monday; part of the Sabbath 5 Dec offering'
+ WHERE id = '00000000-0000-0000-0000-000000005a04';
+SELECT post_receipt('00000000-0000-0000-0000-000000005a04') IS NOT NULL AS deposit_receipt;
+SELECT r.receipt_date, r.report_date, e.report_date AS entry_report_date, r.report_date_reason,
+       u.username AS report_date_set_by
+FROM receipts r JOIN journal_entries e ON e.id = r.journal_entry_id JOIN users u ON u.id = r.report_date_set_by
+WHERE r.id = '00000000-0000-0000-0000-000000005a04';
+-- the treasurer issued that receipt, so the treasurer's day of 7 Dec closes first (part 16)
+SELECT close_teller_day('2026-12-07', p_counted_cash => money_account_balance('00000000-0000-0000-0000-0000000000d1')) AS released;
+SELECT close_sabbath('2026-12-05') AS closed_again;
+SELECT report_date, status, times_closed, reopen_reason, notes FROM sabbath_closures;
+
+\echo '--- a void after the close is reported on a later Sabbath; the closed report does not change'
+SELECT receipts_total AS dec_5_before FROM v_sabbath_reports WHERE report_date = '2026-12-05';
+SELECT request_receipt_void('00000000-0000-0000-0000-000000005a01', 'counted twice');
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_receipt_void('00000000-0000-0000-0000-000000005a01') IS NOT NULL AS voided;
+SELECT e.entry_date = church_today() AS void_dated_today,
+       e.report_date = default_report_date(current_church_id(), church_today()) AS void_on_coming_open_sabbath,
+       e.report_date > '2026-12-05' AS void_after_closed_sabbath
+FROM receipts r JOIN journal_entries e ON e.id = r.void_entry_id WHERE r.id = '00000000-0000-0000-0000-000000005a01';
+SELECT report_date, status, receipts_count, receipts_total, voids_total, net_total
+FROM v_sabbath_reports WHERE report_date <= '2026-12-05' ORDER BY report_date;
+
+\echo '--- a Wednesday 30 Dec gift: December''s accounting period, Sabbath 2 Jan 2027'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+INSERT INTO receipts (id, church_id, receipt_date, money_account_id, payer_type, person_id, total_amount)
+VALUES ('00000000-0000-0000-0000-000000005a05', current_church_id(), '2026-12-30', '00000000-0000-0000-0000-0000000000d5', 'person', '00000000-0000-0000-0000-000000000e01', 900);
+INSERT INTO receipt_lines (church_id, receipt_id, line_no, category_id, amount)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000005a05', 1, id, 900 FROM giving_categories WHERE code = 'TITHE';
+SELECT post_receipt('00000000-0000-0000-0000-000000005a05') IS NOT NULL AS dec_30_gift;
+SELECT r.receipt_date, r.report_date, fy.name AS fiscal_year, ap.period_no
+FROM receipts r JOIN journal_entries e ON e.id = r.journal_entry_id
+JOIN accounting_periods ap ON ap.id = e.period_id JOIN fiscal_years fy ON fy.id = ap.fiscal_year_id
+WHERE r.id = '00000000-0000-0000-0000-000000005a05';
+\echo '--- giving per Sabbath and category (v_giving by report_date)'
+SELECT report_date, category_code, sum(amount) AS total FROM v_giving
+WHERE report_date BETWEEN '2026-11-28' AND '2026-12-05' GROUP BY 1, 2 ORDER BY 1, 2;
+
+\echo '--- the treasurer moves an issued receipt to another open Sabbath; receipt and journal move together'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+\set ON_ERROR_STOP 0
+SELECT move_receipt_report_date('00000000-0000-0000-0000-000000005a03', '2026-12-19', 'pledge week');   -- teller: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT move_receipt_report_date('00000000-0000-0000-0000-000000005a03', '2026-12-19', 'pledge week');   -- administrator: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT move_receipt_report_date('00000000-0000-0000-0000-000000005a03', '2026-12-19', ' ');             -- no reason: must ERROR
+SELECT move_receipt_report_date('00000000-0000-0000-0000-000000005a03', '2026-12-17', 'pledge week');   -- Thursday: must ERROR
+SELECT move_receipt_report_date('00000000-0000-0000-0000-000000005a03', '2026-12-05', 'last week');     -- into a closed Sabbath: must ERROR
+SELECT move_receipt_report_date('00000000-0000-0000-0000-000000005a04', '2026-12-12', 'next week');     -- out of a closed Sabbath: must ERROR
+SELECT move_receipt_report_date('00000000-0000-0000-0000-000000005a01', '2026-12-19', 'next week');     -- voided: must ERROR
+UPDATE receipts SET report_date = '2026-12-19' WHERE id = '00000000-0000-0000-0000-000000005a03';       -- not recorded: must ERROR
+UPDATE receipts SET total_amount = 1, report_date = '2026-12-19' WHERE id = '00000000-0000-0000-0000-000000005a03';   -- must ERROR
+UPDATE journal_entries SET report_date = '2026-12-19'
+ WHERE id = (SELECT journal_entry_id FROM receipts WHERE id = '00000000-0000-0000-0000-000000005a03');   -- not recorded: must ERROR
+UPDATE journal_entries SET report_date = '2026-12-19' WHERE source_type = 'transfer';                  -- not a receipt: must ERROR
+\set ON_ERROR_STOP 1
+SELECT move_receipt_report_date('00000000-0000-0000-0000-000000005a03', '2026-12-19', 'Gift for the 19 Dec pledge drive');
+SELECT r.receipt_date, r.report_date, e.report_date AS entry_report_date, r.report_date_reason, u.username AS set_by
+FROM receipts r JOIN journal_entries e ON e.id = r.journal_entry_id JOIN users u ON u.id = r.report_date_set_by
+WHERE r.id = '00000000-0000-0000-0000-000000005a03';
+SELECT old_report_date, new_report_date, reason, u.username AS moved_by, moved_at IS NOT NULL AS has_time
+FROM receipt_report_date_moves m JOIN users u ON u.id = m.moved_by;
+\set ON_ERROR_STOP 0
+DELETE FROM receipt_report_date_moves;                                                -- must ERROR
+UPDATE receipt_report_date_moves SET reason = 'x';                                    -- must ERROR
+\set ON_ERROR_STOP 1
+
+\echo '--- other church sees none of the closures'
+SET app.current_church_id = '00000000-0000-0000-0000-00000000bbbb';
+SELECT (SELECT count(*) FROM sabbath_closures) closures, (SELECT count(*) FROM v_sabbath_reports) reports,
+       last_closed_sabbath() AS last_closed;                                          -- 0 0 null
+RESET ROLE;
+
+-- =============================================================================
+-- Part 12: moving money between funds, payer floats, voiding one payment line,
+-- fund statement, no negative fund balances
+-- =============================================================================
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+\echo '--- two department funds, a second vault holding only their money, and a payer drawer'
+INSERT INTO funds (id, church_id, code, name, fund_class, default_account_id)
+SELECT x.id::uuid, current_church_id(), x.code, x.name, 'local_restricted', a.id
+FROM (VALUES ('00000000-0000-0000-0000-000000001201', 'MAJENGO',  'Majengo (building)'),
+             ('00000000-0000-0000-0000-000000001202', 'MABENCHI', 'Mabenchi (benches)')) x(id, code, name)
+CROSS JOIN ledger_accounts a WHERE a.system_tag = 'income_departments';
+INSERT INTO money_accounts (id, church_id, name, kind, ledger_account_id)
+SELECT '00000000-0000-0000-0000-000000001207', current_church_id(), 'Vault 2', 'safe', id FROM ledger_accounts WHERE system_tag = 'cash';
+INSERT INTO money_accounts (id, church_id, name, kind, ledger_account_id, custodian_user_id)
+SELECT '00000000-0000-0000-0000-000000001206', current_church_id(), 'Payer 1', 'petty_cash', id, '00000000-0000-0000-0000-0000000000a1'
+FROM ledger_accounts WHERE system_tag = 'cash';
+-- 100,000 given to Majengo, kept in Vault 2 (a manual entry that raises a fund is never blocked)
+INSERT INTO journal_entries (id, church_id, entry_date, source_type, description)
+VALUES ('00000000-0000-0000-0000-000000001210', current_church_id(), church_today(), 'manual', 'Majengo harambee');
+INSERT INTO journal_lines (church_id, entry_id, line_no, account_id, fund_id, money_account_id, debit, credit)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000001210', 1, ledger_account_id, '00000000-0000-0000-0000-000000001201', id, 100000, 0
+FROM money_accounts WHERE id = '00000000-0000-0000-0000-000000001207';
+INSERT INTO journal_lines (church_id, entry_id, line_no, account_id, fund_id, debit, credit)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000001210', 2, id, '00000000-0000-0000-0000-000000001201', 0, 100000
+FROM ledger_accounts WHERE system_tag = 'income_departments';
+UPDATE journal_entries SET status = 'posted' WHERE id = '00000000-0000-0000-0000-000000001210';
+
+\echo '--- move 15,000 from Majengo to Mabenchi: asked by the treasurer, approved by the administrator'
+SELECT request_fund_transfer('00000000-0000-0000-0000-000000001207', '00000000-0000-0000-0000-000000001201',
+       '00000000-0000-0000-0000-000000001202', 15000, 'Benches for the new hall', church_today(), 'Board 2026/14') AS ft1 \gset
+\set ON_ERROR_STOP 0
+SELECT approve_fund_transfer(:'ft1');                                                   -- own request: must ERROR
+SELECT request_fund_transfer('00000000-0000-0000-0000-000000001207', id, '00000000-0000-0000-0000-000000001202', 100, 'x')
+FROM funds WHERE code = 'TITHE';                                                        -- tithe: must ERROR
+SELECT request_fund_transfer('00000000-0000-0000-0000-000000001207', '00000000-0000-0000-0000-000000001201',
+       '00000000-0000-0000-0000-000000001202', 500000, 'too much');                     -- more than Majengo has: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT approve_fund_transfer(:'ft1');                                                   -- teller: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_fund_transfer(:'ft1') AS fund_transfer_no;
+SELECT code, balance FROM v_fund_balances WHERE code IN ('MAJENGO', 'MABENCHI') ORDER BY code;   -- 85000, 15000
+SELECT f.code, c.balance FROM v_fund_cash c JOIN funds f ON f.id = c.fund_id
+WHERE c.money_account_id = '00000000-0000-0000-0000-000000001207' ORDER BY f.code;              -- same, in Vault 2
+\set ON_ERROR_STOP 0
+UPDATE fund_transfers SET amount = 1 WHERE id = :'ft1';                                 -- posted: must ERROR
+DELETE FROM fund_transfers WHERE id = :'ft1';                                           -- must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT request_fund_transfer('00000000-0000-0000-0000-000000001207', '00000000-0000-0000-0000-000000001201',
+       '00000000-0000-0000-0000-000000001202', 1000, 'Not voted yet') AS ft2 \gset
+SELECT request_fund_transfer('00000000-0000-0000-0000-000000001207', '00000000-0000-0000-0000-000000001201',
+       '00000000-0000-0000-0000-000000001202', 2000, 'Typed by mistake') AS ft3 \gset
+SELECT cancel_fund_transfer(:'ft3');
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT reject_fund_transfer(:'ft2', 'Needs a board vote');
+SELECT amount, status, rejection_reason FROM fund_transfers ORDER BY requested_at;
+SELECT action, comment FROM approval_actions WHERE document_type = 'fund_transfer' ORDER BY id;
+
+\echo '--- payer floats: 50,000 and 10,000 from Vault 2 to Payer 1'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+INSERT INTO money_transfers (id, church_id, transfer_date, kind, from_money_account_id, to_money_account_id, amount, description) VALUES
+ ('00000000-0000-0000-0000-000000001221', current_church_id(), church_today(), 'float_issue', '00000000-0000-0000-0000-000000001207', '00000000-0000-0000-0000-000000001206', 50000, 'Float A'),
+ ('00000000-0000-0000-0000-000000001222', current_church_id(), church_today(), 'float_issue', '00000000-0000-0000-0000-000000001207', '00000000-0000-0000-0000-000000001206', 10000, 'Float B');
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_money_transfer('00000000-0000-0000-0000-000000001221') IS NOT NULL AS float_a,
+       approve_money_transfer('00000000-0000-0000-0000-000000001222') IS NOT NULL AS float_b;
+
+\echo '--- one payment batch from float A across two departments (Majengo 44,000, Mabenchi 5,000)'
+-- float A carried only 42,500 of Majengo's money into Payer 1; a float is spent across departments,
+-- so Majengo can take more of it, as long as Majengo's fund balance stays at or above zero
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+INSERT INTO payments (id, church_id, payment_date, money_account_id, method, total_amount, description, float_transfer_id)
+VALUES ('00000000-0000-0000-0000-000000001231', current_church_id(), church_today(), '00000000-0000-0000-0000-000000001206', 'cash', 49000, 'Hall works', '00000000-0000-0000-0000-000000001221');
+INSERT INTO payment_lines (church_id, payment_id, line_no, account_id, fund_id, amount, description)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000001231', x.n, a.id, x.f::uuid, x.amt, x.d
+FROM (VALUES (1, '00000000-0000-0000-0000-000000001201', 44000, 'Cement'),
+             (2, '00000000-0000-0000-0000-000000001202', 5000,  'Bench timber')) x(n, f, amt, d)
+CROSS JOIN ledger_accounts a WHERE a.code = '5400';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_payment('00000000-0000-0000-0000-000000001231');
+SELECT post_payment('00000000-0000-0000-0000-000000001231') IS NOT NULL AS paid_from_float;
+SELECT transfer_number IS NOT NULL AS numbered, payer_money_account, payer_name, issued, paid_out, returned, outstanding, float_status
+FROM v_payer_floats ORDER BY issued DESC;                                               -- A: 49000 out, 1000 left
+SELECT f.code, c.balance FROM v_fund_cash c JOIN funds f ON f.id = c.fund_id
+WHERE c.money_account_id = '00000000-0000-0000-0000-000000001206' ORDER BY f.code;      -- Majengo 7000, Mabenchi 4000 (float B is in the same drawer)
+SELECT code, balance FROM v_fund_balances WHERE code IN ('MAJENGO', 'MABENCHI') ORDER BY code;   -- 41000, 10000: both at or above zero
+
+\echo '--- float limits'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+\set ON_ERROR_STOP 0
+INSERT INTO payments (church_id, payment_date, money_account_id, method, total_amount, description, float_transfer_id)
+VALUES (current_church_id(), church_today(), '00000000-0000-0000-0000-000000001207', 'cash', 100, 'Wrong drawer', '00000000-0000-0000-0000-000000001221');   -- must ERROR
+\set ON_ERROR_STOP 1
+INSERT INTO payments (id, church_id, payment_date, money_account_id, method, total_amount, description, float_transfer_id)
+VALUES ('00000000-0000-0000-0000-000000001232', current_church_id(), church_today(), '00000000-0000-0000-0000-000000001206', 'cash', 12000, 'Sand', '00000000-0000-0000-0000-000000001222');
+INSERT INTO payment_lines (church_id, payment_id, line_no, account_id, fund_id, amount)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000001232', 1, id, '00000000-0000-0000-0000-000000001201', 12000 FROM ledger_accounts WHERE code = '5400';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_payment('00000000-0000-0000-0000-000000001232');
+\set ON_ERROR_STOP 0
+SELECT post_payment('00000000-0000-0000-0000-000000001232');                            -- float B has 10,000: must ERROR
+\set ON_ERROR_STOP 1
+UPDATE payments SET status = 'draft', approved_by = NULL WHERE id = '00000000-0000-0000-0000-000000001232';
+DELETE FROM payments WHERE id = '00000000-0000-0000-0000-000000001232';
+-- a float with money left still cannot pay for a department whose fund is empty
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+INSERT INTO funds (id, church_id, code, name, fund_class, default_account_id)
+SELECT '00000000-0000-0000-0000-000000001203', current_church_id(), 'WAHITAJI', 'Wahitaji (the needy)', 'local_restricted', id
+FROM ledger_accounts WHERE system_tag = 'income_welfare';
+INSERT INTO payments (id, church_id, payment_date, money_account_id, method, total_amount, description, float_transfer_id)
+VALUES ('00000000-0000-0000-0000-000000001234', current_church_id(), church_today(), '00000000-0000-0000-0000-000000001206', 'cash', 1000, 'Food parcel', '00000000-0000-0000-0000-000000001222');
+INSERT INTO payment_lines (church_id, payment_id, line_no, account_id, fund_id, amount)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000001234', 1, id, '00000000-0000-0000-0000-000000001203', 1000 FROM ledger_accounts WHERE code = '5500';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+\set ON_ERROR_STOP 0
+SELECT approve_payment('00000000-0000-0000-0000-000000001234');                         -- Wahitaji has 0: must ERROR
+\set ON_ERROR_STOP 1
+DELETE FROM payments WHERE id = '00000000-0000-0000-0000-000000001234';
+
+\echo '--- void one line of the batch (the bench timber), then the rest: one person asks, another approves (part 17)'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+\set ON_ERROR_STOP 0
+SELECT request_payment_line_void(id, 'Not delivered') FROM payment_lines WHERE payment_id = '00000000-0000-0000-0000-000000001231' AND line_no = 2;   -- teller: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT request_payment_line_void(id, ' ') FROM payment_lines WHERE payment_id = '00000000-0000-0000-0000-000000001231' AND line_no = 2;              -- no reason: must ERROR
+SELECT void_payment_line(id, 'x') FROM payment_lines WHERE payment_id = '00000000-0000-0000-0000-000000001231' AND line_no = 2;                     -- the one-person function is gone: must ERROR
+\set ON_ERROR_STOP 1
+SELECT request_payment_line_void(id, 'Timber not delivered') AS vr_line
+FROM payment_lines WHERE payment_id = '00000000-0000-0000-0000-000000001231' AND line_no = 2 \gset
+SELECT document_type, document_number, payment_line_no, amount, status, requested_by_name FROM v_void_requests WHERE request_id = :'vr_line';
+\set ON_ERROR_STOP 0
+SELECT approve_void_request(:'vr_line');                                                -- the requester: must ERROR
+SELECT request_payment_void('00000000-0000-0000-0000-000000001231', 'second request');  -- one is already waiting: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT approve_void_request(:'vr_line');                                                -- teller, no permission: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT reject_void_request(:'vr_line', ' ');                                            -- refusal without a reason: must ERROR
+\set ON_ERROR_STOP 1
+SELECT reject_void_request(:'vr_line', 'Check with the supplier first');
+SELECT status, decision_note, decided_by_name FROM v_void_requests WHERE request_id = :'vr_line';   -- rejected
+SELECT is_voided FROM v_payment_lines WHERE payment_id = '00000000-0000-0000-0000-000000001231' AND line_no = 2;   -- f: nothing moved
+-- asked again, withdrawn by the requester, asked a third time and approved
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT request_payment_line_void(id, 'Timber not delivered') AS vr_line
+FROM payment_lines WHERE payment_id = '00000000-0000-0000-0000-000000001231' AND line_no = 2 \gset
+SELECT cancel_void_request(:'vr_line');
+SELECT request_payment_line_void(id, 'Timber not delivered, supplier confirmed') AS vr_line
+FROM payment_lines WHERE payment_id = '00000000-0000-0000-0000-000000001231' AND line_no = 2 \gset
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_void_request(:'vr_line') IS NOT NULL AS line_voided;
+SELECT status, count(*) FROM void_requests GROUP BY status ORDER BY status;             -- approved 1, cancelled 1, rejected 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+\set ON_ERROR_STOP 0
+SELECT request_payment_line_void(id, 'again') FROM payment_lines WHERE payment_id = '00000000-0000-0000-0000-000000001231' AND line_no = 2;          -- already: must ERROR
+INSERT INTO payment_line_voids (church_id, payment_id, payment_line_id, amount, reason, void_entry_id)
+SELECT church_id, payment_id, id, amount, 'forged', '00000000-0000-0000-0000-000000001210'
+FROM payment_lines WHERE payment_id = '00000000-0000-0000-0000-000000001231' AND line_no = 1;                                                -- direct write: must ERROR
+UPDATE void_requests SET status = 'approved' WHERE status = 'rejected';                 -- direct write: must ERROR
+\set ON_ERROR_STOP 1
+SELECT p.status, l.line_no, l.amount, l.is_voided, l.amount_standing
+FROM v_payment_lines l JOIN payments p ON p.id = l.payment_id
+WHERE l.payment_id = '00000000-0000-0000-0000-000000001231' ORDER BY l.line_no;          -- paid; line 2 voided
+SELECT code, balance FROM v_fund_balances WHERE code IN ('MAJENGO', 'MABENCHI') ORDER BY code;   -- 41000, 15000
+SELECT paid_out, outstanding FROM v_payer_floats WHERE float_id = '00000000-0000-0000-0000-000000001221';   -- 44000, 6000
+SELECT request_payment_void('00000000-0000-0000-0000-000000001231', 'Contractor cancelled') AS vr_pay \gset
+\set ON_ERROR_STOP 0
+UPDATE payments SET status = 'voided' WHERE id = '00000000-0000-0000-0000-000000001231';   -- direct write: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_void_request(:'vr_pay') IS NOT NULL AS rest_voided;
+SELECT p.status, (SELECT count(*) FROM payment_line_voids v WHERE v.payment_id = p.id) AS voided_lines,
+       (SELECT sum(l.debit - l.credit) FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
+         WHERE e.source_id = p.id AND l.money_account_id IS NOT NULL) AS net_cash_effect          -- 0
+FROM payments p WHERE p.id = '00000000-0000-0000-0000-000000001231';
+SELECT action, count(*) FROM approval_actions WHERE document_id = '00000000-0000-0000-0000-000000001231'
+ GROUP BY action ORDER BY action;                                                       -- the trail of asks and decisions
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+\set ON_ERROR_STOP 0
+SELECT request_payment_void('00000000-0000-0000-0000-000000001231', 'again');           -- already voided: must ERROR
+\set ON_ERROR_STOP 1
+
+\echo '--- return what is left of float A'
+\set ON_ERROR_STOP 0
+SELECT return_float('00000000-0000-0000-0000-000000001221', 60000);                    -- more than left: must ERROR
+\set ON_ERROR_STOP 1
+SELECT return_float('00000000-0000-0000-0000-000000001221') AS ret \gset
+\set ON_ERROR_STOP 0
+SELECT return_float('00000000-0000-0000-0000-000000001221', 1);                        -- all of it already asked back: must ERROR
+\set ON_ERROR_STOP 1
+SELECT outstanding, return_pending FROM v_payer_floats WHERE float_id = '00000000-0000-0000-0000-000000001221';   -- 50000 pending
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_money_transfer(:'ret') IS NOT NULL AS returned;
+\echo '--- a partial return while Majengo is below zero in the drawer, then the rest: nothing left per fund'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+INSERT INTO payments (id, church_id, payment_date, money_account_id, method, total_amount, description, float_transfer_id)
+VALUES ('00000000-0000-0000-0000-000000001235', current_church_id(), church_today(), '00000000-0000-0000-0000-000000001206', 'cash', 9000, 'Nails', '00000000-0000-0000-0000-000000001222');
+INSERT INTO payment_lines (church_id, payment_id, line_no, account_id, fund_id, amount)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000001235', 1, id, '00000000-0000-0000-0000-000000001201', 9000 FROM ledger_accounts WHERE code = '5400';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_payment('00000000-0000-0000-0000-000000001235');
+SELECT post_payment('00000000-0000-0000-0000-000000001235') IS NOT NULL AS paid_from_float_b;
+SELECT f.code, c.balance FROM v_fund_cash c JOIN funds f ON f.id = c.fund_id
+WHERE c.money_account_id = '00000000-0000-0000-0000-000000001206' ORDER BY f.code;      -- Majengo -500, Mabenchi 1500
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT return_float('00000000-0000-0000-0000-000000001222', 400) AS ret_b1 \gset
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_money_transfer(:'ret_b1') IS NOT NULL AS part_returned;
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT return_float('00000000-0000-0000-0000-000000001222') AS ret_b2 \gset
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_money_transfer(:'ret_b2') IS NOT NULL AS rest_returned;
+SELECT count(*) AS funds_left_in_drawer FROM v_fund_cash
+WHERE money_account_id = '00000000-0000-0000-0000-000000001206' AND balance <> 0;       -- 0
+SELECT payer_money_account, issued, paid_out, returned, outstanding, float_status
+FROM v_payer_floats ORDER BY issued DESC;                                               -- both settled
+
+\echo '--- no fund may go below zero'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+INSERT INTO payments (id, church_id, payment_date, money_account_id, method, total_amount, description)
+VALUES ('00000000-0000-0000-0000-000000001233', current_church_id(), church_today(), '00000000-0000-0000-0000-000000001207', 'cash', 20000, 'Benches');
+INSERT INTO payment_lines (church_id, payment_id, line_no, account_id, fund_id, amount)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000001233', 1, id, '00000000-0000-0000-0000-000000001202', 20000 FROM ledger_accounts WHERE code = '5400';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+-- the drawer check is switched off, but the fund balance still holds
+INSERT INTO church_settings (church_id, key, value) VALUES (current_church_id(), 'payments.allow_overdraft', 'true');
+\set ON_ERROR_STOP 0
+SELECT approve_payment('00000000-0000-0000-0000-000000001233');                         -- Mabenchi has 15,000: must ERROR
+-- posted straight to the journal, the check at COMMIT still stops it
+BEGIN;
+INSERT INTO journal_entries (id, church_id, entry_date, source_type, description)
+VALUES ('00000000-0000-0000-0000-000000001211', current_church_id(), church_today(), 'manual', 'Overspend');
+INSERT INTO journal_lines (church_id, entry_id, line_no, account_id, fund_id, money_account_id, debit, credit)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000001211', 1, ledger_account_id, '00000000-0000-0000-0000-000000001202', id, 0, 20000
+FROM money_accounts WHERE id = '00000000-0000-0000-0000-000000001207';
+INSERT INTO journal_lines (church_id, entry_id, line_no, account_id, fund_id, debit, credit)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000001211', 2, id, '00000000-0000-0000-0000-000000001202', 20000, 0
+FROM ledger_accounts WHERE code = '5400';
+UPDATE journal_entries SET status = 'posted' WHERE id = '00000000-0000-0000-0000-000000001211';
+COMMIT;                                                                                 -- must ERROR
+\set ON_ERROR_STOP 1
+UPDATE payment_lines SET amount = 10000 WHERE payment_id = '00000000-0000-0000-0000-000000001233';
+UPDATE payments SET total_amount = 10000 WHERE id = '00000000-0000-0000-0000-000000001233';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_payment('00000000-0000-0000-0000-000000001233');
+SELECT post_payment('00000000-0000-0000-0000-000000001233') IS NOT NULL AS paid_within_balance;
+\echo '--- a reversal is never blocked, even when it leaves a fund negative'
+\set ON_ERROR_STOP 0
+SELECT reverse_journal_entry(journal_entry_id, 'Board vote withdrawn') FROM fund_transfers WHERE id = :'ft1';   -- no longer callable: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT request_fund_transfer_reversal(:'ft1', 'Board vote withdrawn') AS vr_ft \gset
+\set ON_ERROR_STOP 0
+SELECT approve_void_request(:'vr_ft');                                                  -- the requester: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_void_request(:'vr_ft') IS NOT NULL AS transfer_reversed;
+SELECT status, reversal_entry_id IS NOT NULL AS has_reversal FROM fund_transfers WHERE id = :'ft1';   -- reversed, t
+SELECT code, balance FROM v_fund_balances WHERE code IN ('MAJENGO', 'MABENCHI') ORDER BY code;   -- 100000, -10000
+DELETE FROM church_settings WHERE key = 'payments.allow_overdraft';
+
+\echo '--- Majengo statement with running balance'
+SELECT entry_number IS NOT NULL AS has_no, source_type, document_number IS NOT NULL AS has_doc,
+       money_in, money_out, balance_before, balance_after
+FROM v_fund_statement WHERE fund_code = 'MAJENGO' ORDER BY balance_after IS NULL, entry_date, posted_at, entry_number;
+\echo '--- other church sees none of it'
+SET app.current_church_id = '00000000-0000-0000-0000-00000000bbbb';
+SELECT (SELECT count(*) FROM fund_transfers) ft, (SELECT count(*) FROM v_payer_floats) floats,
+       (SELECT count(*) FROM payment_line_voids) voids, (SELECT count(*) FROM v_fund_statement) statement_rows;   -- 0 0 0 0
+RESET ROLE;
+
+-- =============================================================================
+-- Part 13: individual (member) giving statement for a period
+-- =============================================================================
+\echo '--- part 13: John''s statement in the member app, by Sabbath (1 Nov - 12 Dec)'
+SET ROLE member_tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a7';
+SELECT my_statement('2026-11-01', '2026-12-12') AS st \gset
+SELECT :'st'::jsonb #>> '{header,name}' AS name, :'st'::jsonb #>> '{header,basis}' AS basis,
+       :'st'::jsonb #>> '{total,amount}' AS total, :'st'::jsonb #>> '{total,receipts}' AS receipts;   -- 21000.00, 3 (R16 is reported on 19 Dec)
+SELECT r ->> 'receipt_number' AS receipt, r ->> 'receipt_date' AS actual, r ->> 'sabbath' AS sabbath,
+       r ->> 'payment_method' AS method, r ->> 'payment_reference' AS reference, r ->> 'total' AS total,
+       jsonb_array_length(r -> 'lines') AS lines
+FROM jsonb_array_elements(:'st'::jsonb -> 'receipts') r;
+SELECT c ->> 'category' AS category, c ->> 'total' AS total, c ->> 'receipts' AS receipts
+FROM jsonb_array_elements(:'st'::jsonb -> 'by_category') c;
+SELECT :'st'::jsonb ? 'voided' AS has_voided_section, :'st'::text LIKE '%REC-2026-000002%' AS mentions_voided_r2;   -- f, f
+\echo '--- the same period by actual date includes R16 (paid 2 Dec) and leaves out R13 (paid 6 Dec)'
+SELECT (my_statement('2026-11-01', '2026-12-05', p_by_actual_date => true)) #>> '{total,amount}' AS total_by_actual_date;   -- 6800.00
+\set ON_ERROR_STOP 0
+SELECT my_statement('2026-12-31', '2026-01-01');                                     -- period backwards: must ERROR
+SELECT member_statement('00000000-0000-0000-0000-000000000e01', '2026-01-01', '2026-12-31');   -- someone else's: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a6';                  -- Grace's login is suspended
+\set ON_ERROR_STOP 0
+SELECT my_statement('2026-01-01', '2026-12-31');                                     -- must ERROR
+\set ON_ERROR_STOP 1
+RESET ROLE;
+
+\echo '--- the treasury office prints Grace''s statement for the year, with her pledge'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';                  -- a teller
+SELECT member_statement('00000000-0000-0000-0000-000000000e01', '2026-01-01', '2026-12-31') AS gs \gset
+SELECT :'gs'::jsonb #>> '{header,name}' AS name, :'gs'::jsonb #>> '{total,amount}' AS total,
+       :'gs'::jsonb #>> '{total,receipts}' AS receipts;
+SELECT pl ->> 'campaign' AS campaign, pl ->> 'pledged' AS pledged, pl ->> 'paid_in_period' AS paid_in_period,
+       pl ->> 'outstanding_at_period_end' AS outstanding
+FROM jsonb_array_elements(:'gs'::jsonb -> 'pledges') pl;
+-- the member and the office get the same figures
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';                  -- the treasurer
+SELECT member_statement('00000000-0000-0000-0000-000000000e03', '2026-11-01', '2026-12-12') -> 'total' AS john_total_office;   -- as John saw it
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';                  -- the elder has no role in this test
+\set ON_ERROR_STOP 0
+SELECT member_statement('00000000-0000-0000-0000-000000000e03', '2026-11-01', '2026-12-12');   -- must ERROR
+\set ON_ERROR_STOP 1
+\set ON_ERROR_STOP 0
+SET app.current_church_id = '00000000-0000-0000-0000-00000000bbbb';
+SELECT member_statement('00000000-0000-0000-0000-000000000e01', '2026-01-01', '2026-12-31');   -- from the other church: must ERROR
+\set ON_ERROR_STOP 1
+RESET ROLE;
+
+-- =============================================================================
+-- Part 14: members make pledges in the app; a pledge locks once confirmed or paid
+-- =============================================================================
+\echo '--- part 14: two open campaigns and one that has ended'
+INSERT INTO pledge_campaigns (id, church_id, name, category_id, goal_amount, start_date, end_date)
+SELECT '00000000-0000-0000-0000-00000000c0a2', church_id, 'Camp meeting 2027', id, 2000000, '2026-12-01', '2027-07-31'
+FROM giving_categories WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND code = 'CAMP';
+INSERT INTO pledge_campaigns (id, church_id, name, category_id, start_date, end_date)
+SELECT '00000000-0000-0000-0000-00000000c0a3', church_id, 'Ingathering 2025', id, '2025-01-01', '2025-12-31'
+FROM giving_categories WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND code = 'BUILDING';
+SET ROLE member_tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a7';                  -- John
+SELECT name, category_name, my_open_pledge_id IS NOT NULL AS pledged FROM v_my_campaigns ORDER BY name;   -- not Ingathering 2025
+SELECT make_my_pledge('00000000-0000-0000-0000-00000000c0a1', 50000, 'monthly', '2027-06-30', 'Paa la kanisa') AS john_roof \gset
+SELECT make_my_pledge('00000000-0000-0000-0000-00000000c0a2', 20000) AS john_camp \gset
+\set ON_ERROR_STOP 0
+SELECT make_my_pledge('00000000-0000-0000-0000-00000000c0a1', 1000);                -- second pledge to the same campaign: must ERROR
+SELECT make_my_pledge('00000000-0000-0000-0000-00000000c0a3', 1000);                -- campaign ended: must ERROR
+SELECT make_my_pledge('00000000-0000-0000-0000-00000000c0a2', 0);                   -- amount 0: must ERROR
+SELECT change_my_pledge('00000000-0000-0000-0000-00000000c0b1', 1);                 -- Grace's pledge: must ERROR
+\set ON_ERROR_STOP 1
+SELECT change_my_pledge(:'john_roof', 60000);                                        -- not locked yet: he can change it
+SELECT campaign, pledged, frequency, due_date, entered_via, locked FROM v_my_pledges ORDER BY campaign;
+RESET ROLE;
+
+\echo '--- the office sees member pledges; a teller confirms the roof pledge'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';                  -- no role
+\set ON_ERROR_STOP 0
+SELECT confirm_pledge(:'john_roof');                                                 -- must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';                  -- a teller
+SELECT member_name, campaign, amount, notes, awaiting_confirmation, locked FROM v_member_app_pledges ORDER BY campaign;
+SELECT confirm_pledge(:'john_roof');
+\echo '--- John pays towards the camp pledge at the desk: that locks it too'
+INSERT INTO receipts (id, church_id, money_account_id, payer_type, person_id, total_amount)
+VALUES ('00000000-0000-0000-0000-000000001401', current_church_id(), '00000000-0000-0000-0000-0000000000d5',
+        'person', '00000000-0000-0000-0000-000000000e03', 5000);
+INSERT INTO receipt_lines (church_id, receipt_id, line_no, category_id, amount, pledge_id)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000001401', 1, id, 5000, :'john_camp'
+FROM giving_categories WHERE code = 'CAMP';
+SELECT post_receipt('00000000-0000-0000-0000-000000001401') IS NOT NULL AS camp_payment;
+SELECT campaign, awaiting_confirmation, locked FROM v_member_app_pledges ORDER BY campaign;   -- camp: still unconfirmed, but locked
+-- an office pledge is locked from the start
+SELECT entered_via, pledge_is_locked(id) AS locked FROM pledges WHERE id = '00000000-0000-0000-0000-00000000c0b1';
+RESET ROLE;
+
+\echo '--- once locked, John cannot change or cancel either pledge in the app'
+SET ROLE member_tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a7';
+\set ON_ERROR_STOP 0
+SELECT change_my_pledge(:'john_roof', 1000);                                         -- confirmed: must ERROR
+SELECT change_my_pledge(:'john_camp', p_cancel => true);                             -- paid towards: must ERROR
+SELECT count(*) FROM pledges;                                                        -- no table access: must ERROR
+\set ON_ERROR_STOP 1
+SELECT campaign, pledged, paid, outstanding, locked, confirmed_at IS NOT NULL AS confirmed FROM v_my_pledges ORDER BY campaign;
+RESET ROLE;
+
+-- =============================================================================
+-- Parts 15 to 18: the process flow review's defects and answered decisions
+-- =============================================================================
+\echo '=== parts 15-18: process flow defects and decisions'
+INSERT INTO users (id, username, full_name) VALUES
+ ('00000000-0000-0000-0000-0000000000b8', 'asst',    'Assistant Treasurer H'),
+ ('00000000-0000-0000-0000-0000000000b9', 'teller3', 'Teller Three');
+INSERT INTO church_users (church_id, user_id) VALUES
+ ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-0000000000b8'),
+ ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-0000000000b9');
+INSERT INTO church_user_roles (church_id, user_id, role_id)
+SELECT church_id, x.u::uuid, id FROM roles
+JOIN (VALUES ('00000000-0000-0000-0000-0000000000b8', 'Assistant Treasurer'),
+             ('00000000-0000-0000-0000-0000000000b9', 'Receiver / Teller')) x(u, role) ON x.role = roles.name
+WHERE church_id = '00000000-0000-0000-0000-00000000aaaa';
+\echo '--- dates default to the church''s own day: only the platform''s subscription start still uses the server date'
+SELECT table_name, column_name FROM information_schema.columns
+ WHERE table_schema = 'public' AND column_default ILIKE '%current_date%' ORDER BY 1, 2;   -- church_subscriptions.starts_on only
+
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';
+
+\echo '--- defect 1: a void is decided only by someone with the approve permission, and a refusal is recorded'
+INSERT INTO receipts (id, church_id, receipt_date, money_account_id, payer_type, person_id, total_amount)
+VALUES ('00000000-0000-0000-0000-000000007a01', current_church_id(), church_today(), '00000000-0000-0000-0000-0000000000d5', 'person', '00000000-0000-0000-0000-000000000e01', 900);
+INSERT INTO receipt_lines (church_id, receipt_id, line_no, category_id, amount)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000007a01', 1, id, 900 FROM giving_categories WHERE code = 'TITHE';
+SELECT post_receipt('00000000-0000-0000-0000-000000007a01') IS NOT NULL AS r_900;
+SELECT request_receipt_void('00000000-0000-0000-0000-000000007a01', 'giver changed her mind');
+\set ON_ERROR_STOP 0
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000b9';
+SELECT approve_receipt_void('00000000-0000-0000-0000-000000007a01');                  -- another teller: must ERROR
+SELECT reject_receipt_void('00000000-0000-0000-0000-000000007a01', 'no');             -- another teller: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a2';
+SELECT approve_receipt_void('00000000-0000-0000-0000-000000007a01');                  -- a user with no role: must ERROR
+UPDATE receipts SET status = 'voided' WHERE id = '00000000-0000-0000-0000-000000007a01';   -- direct write: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+UPDATE receipts SET status = 'voided' WHERE id = '00000000-0000-0000-0000-000000007a01';   -- treasurer, direct write without the void entry: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT reject_receipt_void('00000000-0000-0000-0000-000000007a01', ' ');              -- refusal without a reason: must ERROR
+\set ON_ERROR_STOP 1
+SELECT reject_receipt_void('00000000-0000-0000-0000-000000007a01', 'She gave the tithe after all');
+SELECT r.status, r.void_rejection_reason, u.username AS rejected_by FROM receipts r JOIN users u ON u.id = r.void_rejected_by
+ WHERE r.id = '00000000-0000-0000-0000-000000007a01';                                  -- issued again
+SELECT a.action, u.username, a.comment FROM approval_actions a JOIN users u ON u.id = a.user_id
+ WHERE a.document_id = '00000000-0000-0000-0000-000000007a01' ORDER BY a.id;           -- submitted by teller2, rejected by admin
+
+\echo '--- defect 2: a posted entry is reversed only through its document; a manual entry through reverse_manual_entry'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+INSERT INTO journal_entries (id, church_id, entry_date, description)
+VALUES ('00000000-0000-0000-0000-000000007e01', current_church_id(), church_today(), 'Sundry income, entered by hand');
+INSERT INTO journal_lines (church_id, entry_id, line_no, account_id, fund_id, money_account_id, debit, credit)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000007e01', n, a.id, f.id,
+       CASE WHEN n = 1 THEN '00000000-0000-0000-0000-0000000000d2'::uuid END, CASE WHEN n = 1 THEN 10 ELSE 0 END, CASE WHEN n = 2 THEN 10 ELSE 0 END
+FROM (VALUES (1, '1100'), (2, '4900')) x(n, code) JOIN ledger_accounts a ON a.code = x.code JOIN funds f ON f.code = 'LOCAL';
+\set ON_ERROR_STOP 0
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+UPDATE journal_entries SET status = 'posted' WHERE id = '00000000-0000-0000-0000-000000007e01';   -- teller cannot post to the ledger: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+UPDATE journal_entries SET status = 'posted' WHERE id = '00000000-0000-0000-0000-000000007e01';
+\set ON_ERROR_STOP 0
+SELECT reverse_journal_entry('00000000-0000-0000-0000-000000007e01', 'direct');        -- not callable any more: must ERROR
+SELECT reverse_manual_entry(journal_entry_id, 'undo a receipt behind its back') FROM receipts
+ WHERE id = '00000000-0000-0000-0000-000000007a01';                                    -- a receipt's entry: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT reverse_manual_entry('00000000-0000-0000-0000-000000007e01', 'teller');         -- no permission: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT reverse_manual_entry('00000000-0000-0000-0000-000000007e01', 'Entered twice') IS NOT NULL AS manual_entry_reversed;
+
+\echo '--- defect 3: decided documents cannot be changed by a direct write'
+\set ON_ERROR_STOP 0
+UPDATE money_transfers SET amount = 1 WHERE status = 'posted';                         -- posted transfer: must ERROR
+DELETE FROM money_transfers WHERE status = 'posted';                                   -- must ERROR
+UPDATE collection_batches SET status = 'open' WHERE id = '00000000-0000-0000-0000-0000000000b9';   -- counted batch: must ERROR
+UPDATE budget_lines SET amount = 1 WHERE budget_id = '00000000-0000-0000-0000-0000000000bd';       -- approved budget: must ERROR
+UPDATE expense_requests SET total_amount = 1 WHERE id = '00000000-0000-0000-0000-0000000000e9';    -- decided request: must ERROR
+INSERT INTO expense_requests (id, church_id, fund_id, description, total_amount, status)
+SELECT '00000000-0000-0000-0000-000000007e09', current_church_id(), id, 'Cleaning', 100, 'submitted' FROM funds WHERE code = 'LOCAL';
+\set ON_ERROR_STOP 1
+SELECT count(*) AS request_made FROM expense_requests WHERE id = '00000000-0000-0000-0000-000000007e09';   -- 1
+\set ON_ERROR_STOP 0
+UPDATE expense_requests SET status = 'approved' WHERE id = '00000000-0000-0000-0000-000000007e09';   -- the requester: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+UPDATE expense_requests SET status = 'approved' WHERE id = '00000000-0000-0000-0000-000000007e09';   -- teller, no permission: must ERROR
+UPDATE accounting_periods SET status = 'closed' WHERE period_no = 1;                   -- teller: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+UPDATE expense_requests SET status = 'rejected', decision_note = 'Not this month' WHERE id = '00000000-0000-0000-0000-000000007e09';
+SELECT e.status, u.username AS decided_by FROM expense_requests e JOIN users u ON u.id = e.decided_by
+ WHERE e.id = '00000000-0000-0000-0000-000000007e09';                                  -- rejected, admin (filled in by the guard)
+
+\echo '--- defect 7: a cash receipt in a batch sits in the batch''s drawer'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+\set ON_ERROR_STOP 0
+BEGIN;
+INSERT INTO collection_batches (id, church_id, batch_date, label, money_account_id)
+VALUES ('00000000-0000-0000-0000-0000000070b1', current_church_id(), church_today(), 'Prayer meeting', '00000000-0000-0000-0000-0000000000d5');
+INSERT INTO receipts (church_id, receipt_date, batch_id, money_account_id, payer_type, payer_name, total_amount)
+VALUES (current_church_id(), church_today(), '00000000-0000-0000-0000-0000000070b1', '00000000-0000-0000-0000-0000000000d1', 'anonymous', 'Plate', 100);   -- another drawer: must ERROR
+ROLLBACK;
+\set ON_ERROR_STOP 1
+
+\echo '--- defect 4: the member login stops when the person is transferred out'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+BEGIN;
+INSERT INTO membership_events (church_id, person_id, event_type, event_date, other_church_name)
+VALUES (current_church_id(), '00000000-0000-0000-0000-000000000e03', 'transfer_out', church_today(), 'Arusha Central');   -- the event sets the status (part 20)
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a7';
+SELECT my_person_id() IS NULL AS john_login_stopped, (SELECT count(*) FROM member_churches()) AS john_churches;   -- t, 0
+ROLLBACK;
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a7';
+SELECT my_person_id() IS NOT NULL AS john_login_works;                                 -- t
+
+\echo '--- decision 3: a teller hands over from their own drawer only; someone else approves'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT money_account_balance('00000000-0000-0000-0000-0000000000d5') AS teller2_drawer \gset
+\set ON_ERROR_STOP 0
+INSERT INTO money_transfers (church_id, kind, from_money_account_id, to_money_account_id, amount)
+VALUES (current_church_id(), 'teller_close', '00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000d2', 100);   -- someone else's drawer: must ERROR
+INSERT INTO money_transfers (church_id, kind, from_money_account_id, to_money_account_id, amount)
+VALUES (current_church_id(), 'bank_deposit', '00000000-0000-0000-0000-0000000000d5', '00000000-0000-0000-0000-0000000000d3', 100);   -- a teller only hands over: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000b9';
+SELECT request_cash_handover('00000000-0000-0000-0000-0000000000d2');                  -- Teller Three has no drawer: must ERROR
+SELECT request_cash_handover('00000000-0000-0000-0000-0000000000d2', 100, '00000000-0000-0000-0000-0000000000d5');   -- not their drawer: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT request_cash_handover('00000000-0000-0000-0000-0000000000d2') AS handover \gset
+SELECT kind, amount = :teller2_drawer AS whole_drawer, status FROM money_transfers WHERE id = :'handover';
+\set ON_ERROR_STOP 0
+SELECT approve_money_transfer(:'handover');                                            -- the teller who asked: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000b9';
+SELECT approve_money_transfer(:'handover');                                            -- another teller: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000b8';
+SELECT approve_money_transfer(:'handover') IS NOT NULL AS approved_by_assistant_treasurer;
+
+\echo '--- decision 2: the day close carries the cash count; a difference needs a note and is recorded'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+\set ON_ERROR_STOP 0
+SELECT close_teller_day(church_today(), p_money_transfer_id => :'handover');           -- took cash today, no count: must ERROR
+SELECT close_teller_day(church_today(), p_money_transfer_id => :'handover', p_counted_cash => 50);   -- 50 over, no note: must ERROR
+\set ON_ERROR_STOP 1
+SELECT close_teller_day(church_today(), p_money_transfer_id => :'handover', p_counted_cash => 50,
+                        p_difference_note => 'A 50 coin left in the drawer', p_denominations => '{"50": 1}') IS NOT NULL AS day_closed;
+SELECT counted_cash, expected_cash, cash_difference, difference_note, denominations, money_transfer_id = :'handover' AS handover_linked
+FROM teller_day_closures WHERE teller_user_id = current_app_user_id() AND business_date = church_today();   -- 50, 0, 50
+
+\echo '--- decision 4: a transfer between money accounts is reversed by request and a second person'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT request_money_transfer_reversal(:'handover', 'Went to the wrong safe') AS vr_mt \gset
+\set ON_ERROR_STOP 0
+SELECT approve_void_request(:'vr_mt');                                                 -- the requester: must ERROR
+UPDATE money_transfers SET status = 'reversed' WHERE id = :'handover';                 -- direct write: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT approve_void_request(:'vr_mt');                                                 -- teller: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000b8';
+SELECT approve_void_request(:'vr_mt') IS NOT NULL AS reversed_by_assistant_treasurer;
+SELECT status, reversal_entry_id IS NOT NULL AS has_reversal,
+       money_account_balance('00000000-0000-0000-0000-0000000000d5') = :teller2_drawer AS cash_back_in_drawer
+FROM money_transfers WHERE id = :'handover';                                           -- reversed, t, t
+SELECT document_type, status, requested_by_name, decided_by_name FROM v_void_requests ORDER BY requested_at;
+
+\echo '--- decision 1: a month closes in order, after its last Sabbath; reopening is the latest month only, with a reason'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT id AS p_oct FROM accounting_periods WHERE start_date = '2026-10-01' \gset
+SELECT id AS p_nov FROM accounting_periods WHERE start_date = '2026-11-01' \gset
+SELECT id AS p_dec FROM accounting_periods WHERE start_date = '2026-12-01' \gset
+\set ON_ERROR_STOP 0
+SELECT close_accounting_period(:'p_nov');                                              -- October is still open: must ERROR
+SELECT close_accounting_period(:'p_dec');                                              -- December has not ended: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT close_accounting_period(:'p_oct');                                              -- teller: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+DO $$ DECLARE r record; BEGIN
+    FOR r IN SELECT id FROM accounting_periods WHERE end_date < '2026-11-01' ORDER BY start_date LOOP
+        PERFORM close_accounting_period(r.id);
+    END LOOP;
+END $$;
+-- November's last Sabbath (28 Nov) is closed, so the month closes; what is not reconciled is a warning, not a block
+SELECT close_accounting_period(:'p_nov', 'November books') AS november_close;
+SELECT count(*) FILTER (WHERE status = 'closed') AS closed_months, count(*) FILTER (WHERE status = 'open') AS open_months
+FROM accounting_periods;                                                               -- 11, 1
+\set ON_ERROR_STOP 0
+SELECT reopen_accounting_period(:'p_oct', 'wrong month');                              -- not the latest: must ERROR
+SELECT reopen_accounting_period(:'p_nov', ' ');                                        -- no reason: must ERROR
+UPDATE accounting_periods SET status = 'open' WHERE id = :'p_nov';                     -- direct write without a reason: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT reopen_accounting_period(:'p_nov', 'teller wants it');                          -- teller: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT reopen_accounting_period(:'p_nov', 'A late November invoice');
+SELECT status, times_closed, reopen_reason FROM accounting_periods WHERE id = :'p_nov';   -- open, 1
+SELECT close_accounting_period(:'p_nov') ->> 'status' AS closed_again;
+SELECT status, times_closed, reopen_reason FROM accounting_periods WHERE id = :'p_nov';   -- closed, 2, cleared
+
+\echo '--- decision 7: 14 days after a lapse the church can finish what is open, and start nothing new'
+-- open work before the lapse: a held message, a void waiting, a payment void waiting, an uncounted batch, a reopened Sabbath
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+INSERT INTO collection_batches (id, church_id, batch_date, label, money_account_id)
+VALUES ('00000000-0000-0000-0000-0000000070b2', current_church_id(), church_today(), 'Midweek meeting', '00000000-0000-0000-0000-0000000000d5');
+INSERT INTO receipts (id, church_id, receipt_date, batch_id, money_account_id, payer_type, person_id, payer_name, total_amount) VALUES
+ ('00000000-0000-0000-0000-000000007a02', current_church_id(), church_today(), NULL, '00000000-0000-0000-0000-0000000000d5', 'person', '00000000-0000-0000-0000-000000000e01', NULL, 400),
+ ('00000000-0000-0000-0000-000000007a03', current_church_id(), church_today(), NULL, '00000000-0000-0000-0000-0000000000d5', 'person', '00000000-0000-0000-0000-000000000e03', NULL, 300),
+ ('00000000-0000-0000-0000-000000007a04', current_church_id(), church_today(), '00000000-0000-0000-0000-0000000070b2', '00000000-0000-0000-0000-0000000000d5', 'anonymous', NULL, 'Plate', 600);
+INSERT INTO receipt_lines (church_id, receipt_id, line_no, category_id, amount)
+SELECT current_church_id(), r.id, 1, c.id, r.total_amount FROM receipts r, giving_categories c
+ WHERE r.id IN ('00000000-0000-0000-0000-000000007a02', '00000000-0000-0000-0000-000000007a03', '00000000-0000-0000-0000-000000007a04') AND c.code = 'COMBINED';
+SELECT count(post_receipt(id)) AS posted FROM receipts
+ WHERE id IN ('00000000-0000-0000-0000-000000007a02', '00000000-0000-0000-0000-000000007a03', '00000000-0000-0000-0000-000000007a04');
+SELECT request_receipt_void('00000000-0000-0000-0000-000000007a03', 'wrong amount');
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT request_payment_void('00000000-0000-0000-0000-000000001233', 'Paid twice') AS vr_lapse \gset
+SELECT reopen_sabbath('2026-12-05', 'One more deposit expected');
+RESET ROLE;
+UPDATE church_subscriptions SET starts_on = church_today(church_id) - 40, ends_on = church_today(church_id) - 3
+ WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND service_code = 'platform';
+SET ROLE tester;
+SELECT church_access() AS three_days_after_the_end;                                    -- finish_only
+\set ON_ERROR_STOP 0
+INSERT INTO people (church_id, first_name, last_name) VALUES (current_church_id(), 'New', 'Person');   -- new work: must ERROR
+SELECT request_payment_void('00000000-0000-0000-0000-0000000000e8', 'new request');     -- new work: must ERROR
+SELECT close_accounting_period(:'p_dec');                                              -- not a finishing step: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+INSERT INTO receipts (church_id, receipt_date, money_account_id, payer_type, payer_name, total_amount)
+VALUES (current_church_id(), church_today(), '00000000-0000-0000-0000-0000000000d5', 'anonymous', 'x', 1);   -- new receipt: must ERROR
+INSERT INTO collection_batches (church_id, batch_date, label, money_account_id)
+VALUES (current_church_id(), church_today(), 'New batch', '00000000-0000-0000-0000-0000000000d5');           -- new batch: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_receipt_void('00000000-0000-0000-0000-000000007a03') IS NOT NULL AS open_void_decided;
+SELECT reject_void_request(:'vr_lapse', 'Decide after renewal');
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT close_collection_batch('00000000-0000-0000-0000-0000000070b2', 600, '00000000-0000-0000-0000-0000000000a5') IS NOT NULL AS batch_counted;
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT close_teller_day(church_today(), p_counted_cash => money_account_balance('00000000-0000-0000-0000-0000000000d5')) > 0 AS held_messages_sent;
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT close_sabbath('2026-12-05') IS NOT NULL AS sabbath_closed_in_grace;
+\set ON_ERROR_STOP 0
+SELECT reopen_sabbath('2026-12-05', 'again');                                          -- reopening is not finishing: must ERROR
+\set ON_ERROR_STOP 1
+\echo '--- after the grace (here: grace set to 0 days) the church is read-only as before'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
+SELECT set_lapse_grace_days(0);
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT church_access() AS after_the_grace, (SELECT count(*) > 0 FROM receipts) AS can_still_read;   -- read_only, t
+\set ON_ERROR_STOP 0
+SELECT close_teller_day(church_today(), p_counted_cash => money_account_balance('00000000-0000-0000-0000-0000000000d5'));   -- read-only: must ERROR
+SELECT set_lapse_grace_days(14);                                                       -- not a platform admin: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
+SELECT set_lapse_grace_days(14);
+RESET ROLE;
+UPDATE church_subscriptions SET starts_on = church_today(church_id) - 20, ends_on = church_today(church_id) - 15
+ WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND service_code = 'platform';
+SET ROLE tester;
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT church_access() AS fifteen_days_after_the_end;                                  -- read_only
+RESET ROLE;
+UPDATE church_subscriptions SET ends_on = church_today(church_id) + 20
+ WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND service_code = 'platform';
+SET ROLE tester;
+SELECT church_access() AS renewed;                                                     -- full
+RESET ROLE;
+-- =============================================================================
+-- Part 19: a member's pledge is open for a period fixed when it is made
+-- =============================================================================
+\echo '--- part 19: the church sets 3 days; one campaign allows no changes at all (0 days)'
+INSERT INTO pledge_campaigns (id, church_id, name, category_id, start_date, member_edit_days)
+SELECT '00000000-0000-0000-0000-00000000c0a4', church_id, 'Harvest 2027', id, '2026-12-01', 0
+FROM giving_categories WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND code = 'BUILDING';
+INSERT INTO pledge_campaigns (id, church_id, name, category_id, start_date)
+SELECT '00000000-0000-0000-0000-00000000c0a5', church_id, 'Church bus', id, '2026-12-01'
+FROM giving_categories WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND code = 'BUILDING';
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a3';
+INSERT INTO church_settings (church_id, key, value) VALUES (current_church_id(), 'pledges.member_edit_days', '3');
+RESET ROLE;
+SET ROLE member_tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a8';                  -- Baraka
+SELECT name, pledge_open_days FROM v_my_campaigns ORDER BY name;                     -- Church bus 3, Harvest 0, the others 3
+SELECT make_my_pledge('00000000-0000-0000-0000-00000000c0a5', 3000) AS baraka_bus \gset
+SELECT make_my_pledge('00000000-0000-0000-0000-00000000c0a4', 2000) AS baraka_harvest \gset
+SELECT campaign, pledged, locked, round(extract(epoch FROM open_until - now()) / 86400) AS days_open
+FROM v_my_pledges ORDER BY campaign;                                                 -- bus: open 3 days; harvest: locked at once
+SELECT change_my_pledge(:'baraka_bus', 3500);                                        -- inside the period
+\set ON_ERROR_STOP 0
+SELECT change_my_pledge(:'baraka_harvest', 2500);                                    -- period over: must ERROR
+SELECT change_my_pledge(:'baraka_harvest', p_cancel => true);                        -- must ERROR
+\set ON_ERROR_STOP 1
+RESET ROLE;
+\echo '--- the period is fixed when the pledge is made: nobody moves it, and a new setting only affects new pledges'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a3';
+\set ON_ERROR_STOP 0
+UPDATE pledges SET open_until = now() + interval '30 days' WHERE id = :'baraka_harvest';   -- must ERROR
+\set ON_ERROR_STOP 1
+UPDATE church_settings SET value = '10' WHERE key = 'pledges.member_edit_days';
+SELECT campaign, amount, locked, awaiting_confirmation, round(extract(epoch FROM open_until - now()) / 86400) AS days_open
+FROM v_member_app_pledges WHERE member_name = 'Baraka Otieno' ORDER BY campaign;     -- bus still 3 days
+-- an office pledge has no open period and stays locked
+SELECT entered_via, open_until IS NULL AS no_period, pledge_is_locked(id) AS locked FROM pledges
+WHERE id = '00000000-0000-0000-0000-00000000c0b1';
+RESET ROLE;
+
+-- =============================================================================
+-- Parts 20 to 23: the review's recommendations that needed no decision
+-- =============================================================================
+\echo '=== parts 20-23: supervise tellers, active person, pledge fulfilled, year end, church setup, expense requests, reconciliation'
+-- two small roles, to show the two permissions apart
+INSERT INTO roles (id, church_id, name) VALUES
+ ('00000000-0000-0000-0000-000000008001', '00000000-0000-0000-0000-00000000aaaa', 'Head teller'),
+ ('00000000-0000-0000-0000-000000008002', '00000000-0000-0000-0000-00000000aaaa', 'Void approver');
+INSERT INTO role_permissions (church_id, role_id, permission_code) VALUES
+ ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-000000008001', 'tellers.supervise'),
+ ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-000000008002', 'receipts.void.approve');
+INSERT INTO church_user_roles (church_id, user_id, role_id) VALUES
+ ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-0000000000b9', '00000000-0000-0000-0000-000000008001'),
+ ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-000000008002');
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+
+\echo '--- finding 5: supervising tellers and approving voids are two permissions'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT has_permission('tellers.supervise') AS treasurer_supervises, has_permission('receipts.void.approve') AS treasurer_approves_voids;   -- t, t
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000b9';   -- Teller Three, now also Head teller
+SELECT has_permission('tellers.supervise') AS head_teller_supervises, has_permission('receipts.void.approve') AS head_teller_approves_voids;   -- t, f
+SELECT receipts_count >= 0 AS sees_teller_two_position
+FROM teller_closing_position(church_today(), '00000000-0000-0000-0000-0000000000a5');
+\set ON_ERROR_STOP 0
+SELECT approve_receipt_void('00000000-0000-0000-0000-000000007a01');                  -- supervises, but may not approve voids: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a2';   -- the elder, now Void approver
+SELECT * FROM teller_closing_position(church_today(), '00000000-0000-0000-0000-0000000000a5');   -- approves voids, but does not supervise: must ERROR
+SELECT close_teller_day(church_today(), '00000000-0000-0000-0000-0000000000a5', p_counted_cash => 0);   -- the same: must ERROR
+\set ON_ERROR_STOP 1
+
+\echo '--- finding 13: one rule for an active person, and a membership event sets the status'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+\set ON_ERROR_STOP 0
+UPDATE people SET membership_status = 'removed' WHERE id = '00000000-0000-0000-0000-000000000e05';   -- typed in directly: must ERROR
+\set ON_ERROR_STOP 1
+INSERT INTO membership_events (church_id, person_id, event_type, event_date, reason)
+VALUES (current_church_id(), '00000000-0000-0000-0000-000000000e05', 'removal', church_today() - 1, 'At his own request');
+SELECT membership_status, is_active FROM people WHERE id = '00000000-0000-0000-0000-000000000e05';   -- removed, f
+SELECT (SELECT count(*) FROM search_people('mwakalinga')) AS found_by_default,
+       (SELECT count(*) FROM search_people('mwakalinga', 10, true)) AS found_with_inactive;           -- 0, 1
+\set ON_ERROR_STOP 0
+SELECT grant_member_login('00000000-0000-0000-0000-000000000e05', '00000000-0000-0000-0000-0000000000a7');   -- not active: must ERROR
+\set ON_ERROR_STOP 1
+INSERT INTO membership_events (church_id, person_id, event_type, event_date)
+VALUES (current_church_id(), '00000000-0000-0000-0000-000000000e05', 'reinstatement', church_today());
+-- an older event typed in late does not move the status
+INSERT INTO membership_events (church_id, person_id, event_type, event_date, place)
+VALUES (current_church_id(), '00000000-0000-0000-0000-000000000e05', 'baptism', '2001-08-12', 'Temeke');
+SELECT membership_status, is_active, (SELECT count(*) FROM membership_events e WHERE e.person_id = p.id) AS events
+FROM people p WHERE id = '00000000-0000-0000-0000-000000000e05';                       -- member, t, 3
+INSERT INTO membership_events (church_id, person_id, event_type, event_date)
+VALUES (current_church_id(), '00000000-0000-0000-0000-000000000e06', 'death', church_today() - 2);
+SELECT membership_status, date_of_death = church_today() - 2 AS date_of_death_filled, is_active
+FROM people WHERE id = '00000000-0000-0000-0000-000000000e06';                         -- deceased, t, f
+-- a date of death alone (status not changed yet) already makes a person inactive
+UPDATE people SET date_of_death = church_today() WHERE id = '00000000-0000-0000-0000-000000000e22';
+SELECT membership_status, is_active FROM people WHERE id = '00000000-0000-0000-0000-000000000e22';   -- member, f
+UPDATE people SET date_of_death = NULL WHERE id = '00000000-0000-0000-0000-000000000e22';
+\set ON_ERROR_STOP 0
+SELECT correct_membership_status('00000000-0000-0000-0000-000000000e02', 'member', ' ');   -- no reason: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT correct_membership_status('00000000-0000-0000-0000-000000000e02', 'member', 'x');   -- teller: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT correct_membership_status('00000000-0000-0000-0000-000000000e02', 'member', 'Entered as an attender by mistake');
+SELECT membership_status FROM people WHERE id = '00000000-0000-0000-0000-000000000e02';   -- member
+SELECT correct_membership_status('00000000-0000-0000-0000-000000000e02', 'non_member', 'He is a child, not baptized yet');
+
+\echo '--- finding 15: a pledge is fulfilled when paid in full, and active again after a void'
+INSERT INTO pledges (id, church_id, campaign_id, person_id, amount)
+VALUES ('00000000-0000-0000-0000-0000000080c1', current_church_id(), '00000000-0000-0000-0000-00000000c0a5',
+        '00000000-0000-0000-0000-000000000e02', 1000);
+INSERT INTO receipts (id, church_id, receipt_date, money_account_id, payer_type, person_id, total_amount) VALUES
+ ('00000000-0000-0000-0000-000000008a01', current_church_id(), church_today(), '00000000-0000-0000-0000-0000000000d1', 'person', '00000000-0000-0000-0000-000000000e02', 600),
+ ('00000000-0000-0000-0000-000000008a02', current_church_id(), church_today(), '00000000-0000-0000-0000-0000000000d1', 'person', '00000000-0000-0000-0000-000000000e02', 400);
+INSERT INTO receipt_lines (church_id, receipt_id, line_no, category_id, amount, pledge_id)
+SELECT r.church_id, r.id, 1, c.category_id, r.total_amount, '00000000-0000-0000-0000-0000000080c1'
+FROM receipts r, pledge_campaigns c
+WHERE r.id IN ('00000000-0000-0000-0000-000000008a01', '00000000-0000-0000-0000-000000008a02')
+  AND c.id = '00000000-0000-0000-0000-00000000c0a5';
+SELECT post_receipt('00000000-0000-0000-0000-000000008a01') IS NOT NULL AS first_600;
+SELECT pl.status, pp.paid, pp.outstanding FROM pledges pl JOIN v_pledge_progress pp ON pp.pledge_id = pl.id
+ WHERE pl.id = '00000000-0000-0000-0000-0000000080c1';                                 -- active, 600, 400
+\set ON_ERROR_STOP 0
+UPDATE pledges SET status = 'fulfilled' WHERE id = '00000000-0000-0000-0000-0000000080c1';   -- by hand: must ERROR
+\set ON_ERROR_STOP 1
+SELECT post_receipt('00000000-0000-0000-0000-000000008a02') IS NOT NULL AS then_400;
+SELECT status FROM pledges WHERE id = '00000000-0000-0000-0000-0000000080c1';           -- fulfilled
+SELECT request_receipt_void('00000000-0000-0000-0000-000000008a02', 'Entered twice');
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_receipt_void('00000000-0000-0000-0000-000000008a02') IS NOT NULL AS voided;
+SELECT status FROM pledges WHERE id = '00000000-0000-0000-0000-0000000080c1';           -- active again
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+UPDATE pledges SET amount = 600 WHERE id = '00000000-0000-0000-0000-0000000080c1';     -- the pledge is lowered to what was paid
+SELECT status FROM pledges WHERE id = '00000000-0000-0000-0000-0000000080c1';           -- fulfilled
+
+\echo '--- finding 12: expense request steps; a voucher pays only an approved request, and not more than it'
+INSERT INTO expense_requests (id, church_id, fund_id, description, total_amount)
+SELECT '00000000-0000-0000-0000-000000008e01', current_church_id(), id, 'Generator fuel', 1000 FROM funds WHERE code = 'LOCAL';
+INSERT INTO expense_request_lines (church_id, request_id, line_no, category_id, quantity, unit_amount)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000008e01', 1, id, 2, 500 FROM expense_categories WHERE name = 'Electricity and water';
+SELECT submit_expense_request('00000000-0000-0000-0000-000000008e01') IS NOT NULL AS numbered;
+-- voucher 1 pays 600 of it, voucher 2 would pay 500 more
+INSERT INTO payments (id, church_id, money_account_id, method, total_amount, description) VALUES
+ ('00000000-0000-0000-0000-000000008f01', current_church_id(), '00000000-0000-0000-0000-0000000000d5', 'cash', 600, 'Fuel, first drum'),
+ ('00000000-0000-0000-0000-000000008f02', current_church_id(), '00000000-0000-0000-0000-0000000000d5', 'cash', 500, 'Fuel, second drum');
+INSERT INTO payment_lines (church_id, payment_id, line_no, account_id, fund_id, amount, expense_request_id)
+SELECT p.church_id, p.id, 1, a.id, f.id, p.total_amount, '00000000-0000-0000-0000-000000008e01'
+FROM payments p, ledger_accounts a, funds f
+WHERE p.id IN ('00000000-0000-0000-0000-000000008f01', '00000000-0000-0000-0000-000000008f02') AND a.code = '5100' AND f.code = 'LOCAL';
+\set ON_ERROR_STOP 0
+SELECT approve_expense_request('00000000-0000-0000-0000-000000008e01');                 -- the requester: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT approve_expense_request('00000000-0000-0000-0000-000000008e01');                 -- teller: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_payment('00000000-0000-0000-0000-000000008f01');                         -- the request is not approved yet: must ERROR
+SELECT reject_expense_request('00000000-0000-0000-0000-000000008e01', ' ');             -- no reason: must ERROR
+\set ON_ERROR_STOP 1
+SELECT approve_expense_request('00000000-0000-0000-0000-000000008e01', 'Board minute 14') IS NOT NULL AS approved;
+SELECT approve_payment('00000000-0000-0000-0000-000000008f01');
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT post_payment('00000000-0000-0000-0000-000000008f01') IS NOT NULL AS first_voucher_paid;
+SELECT status, paid, left_to_pay, decided_by_name FROM v_expense_requests WHERE request_id = '00000000-0000-0000-0000-000000008e01';   -- approved, 600, 400
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+\set ON_ERROR_STOP 0
+SELECT approve_payment('00000000-0000-0000-0000-000000008f02');                         -- 600 + 500 is more than 1,000: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+UPDATE payment_lines SET amount = 400 WHERE payment_id = '00000000-0000-0000-0000-000000008f02';
+UPDATE payments SET total_amount = 400 WHERE id = '00000000-0000-0000-0000-000000008f02';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_payment('00000000-0000-0000-0000-000000008f02');
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT post_payment('00000000-0000-0000-0000-000000008f02') IS NOT NULL AS second_voucher_paid;
+SELECT status, paid, left_to_pay FROM v_expense_requests WHERE request_id = '00000000-0000-0000-0000-000000008e01';   -- paid, 1000, 0
+-- the second voucher is voided: the request is approved again, with 400 left
+SELECT request_payment_void('00000000-0000-0000-0000-000000008f02', 'Second drum not delivered') AS vr_fuel \gset
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_void_request(:'vr_fuel') IS NOT NULL AS second_voucher_voided;
+SELECT status, paid, left_to_pay FROM v_expense_requests WHERE request_id = '00000000-0000-0000-0000-000000008e01';   -- approved, 600, 400
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+\set ON_ERROR_STOP 0
+SELECT cancel_expense_request('00000000-0000-0000-0000-000000008e01', 'no longer needed');   -- partly paid: must ERROR
+UPDATE expense_requests SET status = 'paid' WHERE id = '00000000-0000-0000-0000-000000008e01' RETURNING status;   -- stays approved: not paid in full
+\set ON_ERROR_STOP 1
+-- a request that is refused
+INSERT INTO expense_requests (id, church_id, fund_id, description, total_amount)
+SELECT '00000000-0000-0000-0000-000000008e02', current_church_id(), id, 'New curtains', 900 FROM funds WHERE code = 'LOCAL';
+SELECT submit_expense_request('00000000-0000-0000-0000-000000008e02') IS NOT NULL AS submitted;
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT reject_expense_request('00000000-0000-0000-0000-000000008e02', 'Not in this year''s budget');
+SELECT a.action, u.username, a.comment FROM approval_actions a JOIN users u ON u.id = a.user_id
+ WHERE a.document_id = '00000000-0000-0000-0000-000000008e02' ORDER BY a.id;             -- submitted by treasurer, rejected by admin
+
+\echo '--- finding 11: deposits and non-cash payments carry a reference and are matched; bank charges; batch deposited'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+INSERT INTO money_transfers (id, church_id, kind, from_money_account_id, to_money_account_id, amount, description) VALUES
+ ('00000000-0000-0000-0000-000000008d01', current_church_id(), 'bank_deposit', '00000000-0000-0000-0000-0000000000d5', '00000000-0000-0000-0000-0000000000d3', 2000, 'Banking the afternoon plate'),
+ ('00000000-0000-0000-0000-000000008d02', current_church_id(), 'bank_deposit', '00000000-0000-0000-0000-0000000000d5', '00000000-0000-0000-0000-0000000000d3', 600,  'Banking the midweek meeting');
+SELECT link_batches_to_deposit('00000000-0000-0000-0000-000000008d01', ARRAY['00000000-0000-0000-0000-0000000000b9'::uuid]) AS linked_1,
+       link_batches_to_deposit('00000000-0000-0000-0000-000000008d02', ARRAY['00000000-0000-0000-0000-0000000070b2'::uuid]) AS linked_2;
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000b8';
+\set ON_ERROR_STOP 0
+SELECT approve_money_transfer('00000000-0000-0000-0000-000000008d01');                  -- a bank deposit without its slip number: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+UPDATE money_transfers SET reference = 'DEP 44-01' WHERE id = '00000000-0000-0000-0000-000000008d01';
+\set ON_ERROR_STOP 0
+UPDATE money_transfers SET reference = 'dep4401' WHERE id = '00000000-0000-0000-0000-000000008d02';   -- the same slip twice: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000b8';
+SELECT approve_money_transfer('00000000-0000-0000-0000-000000008d01') IS NOT NULL AS deposit_approved;
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+UPDATE money_transfers SET status = 'cancelled' WHERE id = '00000000-0000-0000-0000-000000008d02';   -- the second deposit is not made after all
+SELECT label, batch_status, transfer_number IS NOT NULL AS has_deposit, transfer_status, deposit_reference, deposited_to_name
+FROM v_batch_deposits ORDER BY batch_date, label;                                       -- afternoon: deposited; midweek: counted, set free
+-- a voucher paid by bank transfer needs its reference before it is paid
+INSERT INTO payments (id, church_id, money_account_id, method, total_amount, description)
+VALUES ('00000000-0000-0000-0000-000000008f03', current_church_id(), '00000000-0000-0000-0000-0000000000d3', 'bank_transfer', 700, 'Water bill');
+INSERT INTO payment_lines (church_id, payment_id, line_no, account_id, fund_id, amount)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000008f03', 1, a.id, f.id, 700 FROM ledger_accounts a, funds f WHERE a.code = '5100' AND f.code = 'LOCAL';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_payment('00000000-0000-0000-0000-000000008f03');
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+\set ON_ERROR_STOP 0
+SELECT post_payment('00000000-0000-0000-0000-000000008f03');                            -- no reference: must ERROR
+UPDATE payments SET total_amount = 800 WHERE id = '00000000-0000-0000-0000-000000008f03';   -- an approved voucher is still frozen: must ERROR
+\set ON_ERROR_STOP 1
+UPDATE payments SET reference = 'FT-9001' WHERE id = '00000000-0000-0000-0000-000000008f03';   -- filled in once
+\set ON_ERROR_STOP 0
+UPDATE payments SET reference = 'FT-9002' WHERE id = '00000000-0000-0000-0000-000000008f03';   -- not a second time: must ERROR
+\set ON_ERROR_STOP 1
+SELECT post_payment('00000000-0000-0000-0000-000000008f03') IS NOT NULL AS paid_by_bank;
+-- the bank statement: the deposit, the payment and a charge
+INSERT INTO statement_lines (id, church_id, money_account_id, statement_date, description, reference, amount) VALUES
+ ('00000000-0000-0000-0000-000000008c01', current_church_id(), '00000000-0000-0000-0000-0000000000d3', church_today(), 'Cash deposit',  'DEP4401', 2000),
+ ('00000000-0000-0000-0000-000000008c02', current_church_id(), '00000000-0000-0000-0000-0000000000d3', church_today(), 'Transfer out',  'ft 9001', -700),
+ ('00000000-0000-0000-0000-000000008c03', current_church_id(), '00000000-0000-0000-0000-0000000000d3', church_today(), 'Monthly fee',   'CHG-12',  -15);
+SELECT document_type, reference, amount, statement_amount, match_status FROM v_document_reconciliation
+ WHERE document_id IN ('00000000-0000-0000-0000-000000008d01', '00000000-0000-0000-0000-000000008f03') ORDER BY document_type;   -- both matched
+SELECT match_statement_references('00000000-0000-0000-0000-0000000000d3') AS marked;    -- 2
+SELECT document_type, match_status FROM v_document_reconciliation
+ WHERE document_id IN ('00000000-0000-0000-0000-000000008d01', '00000000-0000-0000-0000-000000008f03') ORDER BY document_type;   -- both reconciled
+SELECT reference, amount, direction, same_reference_on FROM v_statement_lines_unmatched
+ WHERE money_account_id = '00000000-0000-0000-0000-0000000000d3' ORDER BY amount;       -- the fee, and the old slip 77 (a receipt, amount differs)
+SELECT money_account_balance('00000000-0000-0000-0000-0000000000d3') AS bank_before_charge \gset
+\set ON_ERROR_STOP 0
+SELECT record_bank_charge('00000000-0000-0000-0000-000000008c02');                      -- already reconciled: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000b8';
+SELECT record_bank_charge('00000000-0000-0000-0000-000000008c03');                      -- may not reconcile: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT record_bank_charge('00000000-0000-0000-0000-000000008c03') IS NOT NULL AS charge_recorded;
+SELECT :bank_before_charge - money_account_balance('00000000-0000-0000-0000-0000000000d3') AS taken_from_bank,
+       (SELECT matched_entry_id IS NOT NULL FROM statement_lines WHERE id = '00000000-0000-0000-0000-000000008c03') AS line_reconciled;   -- 15, t
+
+\echo '--- finding 8: the next fiscal year is there before it is needed'
+SELECT name, status, (SELECT count(*) FROM accounting_periods p WHERE p.fiscal_year_id = f.id) AS months
+FROM fiscal_years f ORDER BY start_date;                                               -- 2026 and 2027 (made when a month was closed)
+SELECT ensure_next_fiscal_year() AS made_another;                                      -- f: 2027 is enough for now
+-- nobody made the new year: the first posting dated in it makes it
+DELETE FROM fiscal_years WHERE name = '2027';
+INSERT INTO journal_entries (id, church_id, entry_date, description)
+VALUES ('00000000-0000-0000-0000-000000008e11', current_church_id(), '2027-01-02', 'First entry of the new year');
+INSERT INTO journal_lines (church_id, entry_id, line_no, account_id, fund_id, money_account_id, debit, credit)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000008e11', n, a.id, f.id,
+       CASE WHEN n = 1 THEN '00000000-0000-0000-0000-0000000000d2'::uuid END, CASE WHEN n = 1 THEN 10 ELSE 0 END, CASE WHEN n = 2 THEN 10 ELSE 0 END
+FROM (VALUES (1, '1100'), (2, '4900')) x(n, code) JOIN ledger_accounts a ON a.code = x.code JOIN funds f ON f.code = 'LOCAL';
+UPDATE journal_entries SET status = 'posted' WHERE id = '00000000-0000-0000-0000-000000008e11';
+SELECT fy.name AS posted_in_year FROM journal_entries e JOIN accounting_periods p ON p.id = e.period_id
+JOIN fiscal_years fy ON fy.id = p.fiscal_year_id WHERE e.id = '00000000-0000-0000-0000-000000008e11';   -- 2027
+\set ON_ERROR_STOP 0
+INSERT INTO journal_entries (church_id, entry_date, description, status)
+VALUES (current_church_id(), '2029-03-01', 'far ahead', 'posted');                     -- beyond the window, no year is made: must ERROR
+SELECT close_fiscal_year();                                                            -- no year has ended yet: must ERROR
+SELECT create_due_fiscal_years();                                                      -- platform admin only: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
+SELECT create_due_fiscal_years() AS churches_given_a_year;                             -- 0: nothing is due
+RESET ROLE;
+
+\echo '--- finding 9: a new church is set up ready for its first receipt'
+INSERT INTO churches (id, name, code, conference_id, currency_code, default_language) VALUES
+ ('00000000-0000-0000-0000-00000000eeee', 'Mikocheni SDA', 'mikocheni', '00000000-0000-0000-0000-0000000000c1', 'TZS', 'sw');
+INSERT INTO users (id, username, full_name) VALUES ('00000000-0000-0000-0000-0000000000ad', 'mikocheni.admin', 'Mikocheni Administrator');
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000eeee';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a4';
+SELECT s ->> 'ready_for_first_receipt' AS ready, jsonb_array_length(s -> 'missing') AS things_missing
+FROM church_setup_status('00000000-0000-0000-0000-00000000eeee') s;                     -- false, 8 (only the subscription is there)
+\set ON_ERROR_STOP 0
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT onboard_church('00000000-0000-0000-0000-00000000eeee', '00000000-0000-0000-0000-0000000000ad');   -- not a platform admin: must ERROR
+SELECT church_setup_status('00000000-0000-0000-0000-00000000eeee');                     -- not their church: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
+-- the first fiscal year is 2025 here, so that a year end can be shown below
+SELECT s ->> 'ready_for_first_receipt' AS ready, s -> 'missing' AS missing, s ->> 'money_accounts' AS money_accounts
+FROM onboard_church('00000000-0000-0000-0000-00000000eeee', '00000000-0000-0000-0000-0000000000ad', '2025-01-01') s;   -- true, [], 2
+-- running it again changes nothing; a bank account is added with the church's details
+SELECT s ->> 'money_accounts' AS money_accounts, s ->> 'bank_or_mobile_money_account' AS has_bank
+FROM onboard_church('00000000-0000-0000-0000-00000000eeee', '00000000-0000-0000-0000-0000000000ad', NULL,
+       '[{"name": "CRDB current", "kind": "bank", "institution_name": "CRDB", "account_number": "0150-1"}]') s;      -- 3, true
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000ad';
+SELECT has_permission('users.manage') AS first_administrator, church_setup_status() ->> 'ready_for_first_receipt' AS ready;
+SELECT name, kind, custodian_user_id = current_app_user_id() AS in_admins_name FROM money_accounts ORDER BY name;
+SELECT name, status FROM fiscal_years ORDER BY start_date;                             -- 2025 and 2026: carried forward to today
+INSERT INTO receipts (id, church_id, money_account_id, payer_type, payer_name, total_amount)
+SELECT '00000000-0000-0000-0000-000000008a11', current_church_id(), id, 'anonymous', 'First offering', 5000
+FROM money_accounts WHERE name = 'Cash drawer 1';
+INSERT INTO receipt_lines (church_id, receipt_id, line_no, category_id, amount)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000008a11', 1, id, 5000 FROM giving_categories WHERE code = 'COMBINED';
+SELECT post_receipt('00000000-0000-0000-0000-000000008a11') IS NOT NULL AS first_receipt_on_day_one;
+
+\echo '--- finding 8: the year-end step (Mikocheni''s year 2025)'
+INSERT INTO journal_entries (id, church_id, entry_date, description) VALUES
+ ('00000000-0000-0000-0000-000000008e21', current_church_id(), '2025-06-15', 'Offerings 2025'),
+ ('00000000-0000-0000-0000-000000008e22', current_church_id(), '2025-09-01', 'Electricity 2025');
+INSERT INTO journal_lines (church_id, entry_id, line_no, account_id, fund_id, money_account_id, debit, credit)
+SELECT current_church_id(), x.e::uuid, x.n, a.id, f.id, CASE WHEN a.code = '1100' THEN m.id END, x.dr, x.cr
+FROM (VALUES ('00000000-0000-0000-0000-000000008e21', 1, '1100', 10000, 0),
+             ('00000000-0000-0000-0000-000000008e21', 2, '4100', 0, 10000),
+             ('00000000-0000-0000-0000-000000008e22', 1, '5100', 3000, 0),
+             ('00000000-0000-0000-0000-000000008e22', 2, '1100', 0, 3000)) x(e, n, code, dr, cr)
+JOIN ledger_accounts a ON a.code = x.code JOIN funds f ON f.code = 'LOCAL' JOIN money_accounts m ON m.name = 'Cash drawer 1';
+UPDATE journal_entries SET status = 'posted' WHERE id = '00000000-0000-0000-0000-000000008e21';
+UPDATE journal_entries SET status = 'posted' WHERE id = '00000000-0000-0000-0000-000000008e22';
+SELECT id AS fy25 FROM fiscal_years WHERE name = '2025' \gset
+\set ON_ERROR_STOP 0
+SELECT close_fiscal_year(:'fy25');                                                     -- its months are still open: must ERROR
+\set ON_ERROR_STOP 1
+SELECT close_sabbath('2025-12-27') IS NOT NULL AS sabbaths_of_2025_closed;
+DO $$ DECLARE r record; BEGIN
+    FOR r IN SELECT id FROM accounting_periods WHERE end_date <= '2025-12-31' ORDER BY start_date LOOP
+        PERFORM close_accounting_period(r.id);
+    END LOOP;
+END $$;
+SELECT balance AS local_fund_before FROM v_fund_balances WHERE code = 'LOCAL';         -- 9100 (7,000 from 2025 and 2,100 of today's offering)
+SELECT c ->> 'fiscal_year' AS year, c ->> 'income' AS income, c ->> 'expenses' AS expenses, c ->> 'result' AS result,
+       c ->> 'year_end_entry' IS NOT NULL AS entry_posted
+FROM close_fiscal_year() c;                                                            -- 2025, 10000, 3000, 7000, t
+SELECT account_code, account_name, balance FROM v_trial_balance WHERE account_code IN ('3100', '4100', '5100') ORDER BY 1;   -- 7000, 2100 (this year's), 0
+SELECT balance AS local_fund_after FROM v_fund_balances WHERE code = 'LOCAL';          -- 9100: unchanged
+SELECT name, status, times_closed, year_end_entry_id IS NOT NULL AS has_entry FROM fiscal_years ORDER BY start_date;   -- 2025 closed; 2026 and 2027 open
+\set ON_ERROR_STOP 0
+UPDATE fiscal_years SET status = 'open' WHERE id = :'fy25';                            -- only through the step: must ERROR
+INSERT INTO journal_entries (church_id, entry_date, source_type, description, status)
+VALUES (current_church_id(), '2025-12-31', 'year_end', 'by hand', 'posted');           -- only through the step: must ERROR
+SELECT reopen_accounting_period(id, 'late invoice') FROM accounting_periods WHERE end_date = '2025-12-31';   -- the year is closed: must ERROR
+SELECT reopen_fiscal_year(:'fy25', ' ');                                               -- no reason: must ERROR
+\set ON_ERROR_STOP 1
+SELECT reopen_fiscal_year(:'fy25', 'A December invoice was missed');
+SELECT account_code, balance FROM v_trial_balance WHERE account_code IN ('3100', '4100', '5100') ORDER BY 1;   -- 0, 12100, 3000
+SELECT close_fiscal_year(:'fy25', 'Closed again') ->> 'result' AS result_again;        -- 7000
+SELECT status, times_closed, reopen_reason IS NULL AS reopen_cleared FROM fiscal_years WHERE id = :'fy25';   -- closed, 2, t
+RESET ROLE;
+\echo '=== smoke test finished'

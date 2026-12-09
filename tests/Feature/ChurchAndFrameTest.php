@@ -1,0 +1,108 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Livewire\Auth\ChooseChurch;
+use Database\Seeders\DatabaseSeeder as Demo;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class ChurchAndFrameTest extends TestCase
+{
+    public function test_a_user_with_one_church_goes_straight_into_it(): void
+    {
+        $this->signedIn('teller1', null)->get('/')->assertRedirect('/');
+        $this->get('/')->assertOk()->assertSee('Mikocheni SDA (demo)')->assertSee('Receiver / Teller');
+    }
+
+    public function test_a_user_with_several_churches_chooses_one(): void
+    {
+        $this->signedIn('pastor', null)->get('/')->assertRedirect(route('church.choose'));
+        $this->get('/church')->assertOk()->assertSee('Mikocheni SDA (demo)')->assertSee('Second Church (demo)');
+
+        Livewire::actingAs($this->user('pastor'))->test(ChooseChurch::class)
+            ->call('choose', Demo::CHURCH_B)
+            ->assertRedirect(route('home'));
+
+        $this->assertSame(Demo::CHURCH_B, session('church_id'));
+        $this->get('/')->assertOk()->assertSee('Second Church (demo)');
+    }
+
+    public function test_a_user_cannot_enter_a_church_they_do_not_belong_to(): void
+    {
+        Livewire::actingAs($this->user('teller1'))->test(ChooseChurch::class)
+            ->call('choose', Demo::CHURCH_B)
+            ->assertForbidden();
+
+        // a forged session is dropped too: the database is asked on every request
+        $this->signedIn('teller1', Demo::CHURCH_B)->get('/')->assertRedirect('/');
+        $this->assertSame(Demo::CHURCH_A, session('church_id'));
+    }
+
+    public function test_a_user_with_no_church_is_told_so(): void
+    {
+        $this->signedIn('nochurch', null)->get('/')->assertRedirect(route('church.choose'));
+        $this->get('/church')->assertOk()->assertSee('not linked to any church');
+    }
+
+    public function test_a_platform_admin_gets_the_frame_without_a_church(): void
+    {
+        $this->signedIn('platform', null)->get('/')->assertOk()
+            ->assertSee('Churches and subscriptions')
+            ->assertDontSee('Issue a receipt');
+    }
+
+    public function test_the_menu_shows_only_what_the_role_allows(): void
+    {
+        $this->signedIn('teller1')->get('/')->assertOk()
+            ->assertSee('Issue a receipt')
+            ->assertSee('Teller day close')
+            ->assertDontSee('Users and roles')
+            ->assertDontSee('Sabbath close')
+            ->assertDontSee('Payment vouchers')
+            ->assertDontSee('Churches and subscriptions');
+
+        $this->signedIn('clerk')->get('/')->assertOk()
+            ->assertSee('People')
+            ->assertDontSee('Issue a receipt')
+            ->assertDontSee('Users and roles');
+
+        $this->signedIn('admin')->get('/')->assertOk()
+            ->assertSee('Users and roles')
+            ->assertSee('Church settings');
+
+        $this->signedIn('treasurer')->get('/')->assertOk()
+            ->assertSee('Sabbath close')
+            ->assertDontSee('Users and roles');
+    }
+
+    public function test_the_gate_asks_the_database(): void
+    {
+        $this->asUser('teller1', function () {
+            $this->assertTrue($this->user('teller1')->can('receipts.create'));
+            $this->assertFalse($this->user('teller1')->can('receipts.void.approve'));
+        });
+    }
+
+    public function test_a_lapsed_subscription_shows_the_banner(): void
+    {
+        $this->signedIn('teller1')->get('/')->assertOk()
+            ->assertDontSee('data-test="banner-read-only"', false)
+            ->assertDontSee('data-test="banner-finish-only"', false);
+
+        $this->owner()->beginTransaction();   // undone at the end of the test
+
+        try {
+            // ended 5 days ago: inside the 14 days of grace
+            $this->owner()->update("update church_subscriptions set starts_on = current_date - 40, ends_on = current_date - 5 where church_id = ? and service_code = 'platform'", [Demo::CHURCH_A]);
+            $this->owner()->commit();
+            $this->signedIn('teller1')->get('/')->assertOk()->assertSee('data-test="banner-finish-only"', false);
+
+            // ended 60 days ago: read only
+            $this->owner()->update("update church_subscriptions set starts_on = current_date - 90, ends_on = current_date - 60 where church_id = ? and service_code = 'platform'", [Demo::CHURCH_A]);
+            $this->signedIn('teller1')->get('/')->assertOk()->assertSee('data-test="banner-read-only"', false);
+        } finally {
+            $this->owner()->update("update church_subscriptions set starts_on = current_date, ends_on = current_date + 30 where church_id = ? and service_code = 'platform'", [Demo::CHURCH_A]);
+        }
+    }
+}

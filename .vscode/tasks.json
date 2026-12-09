@@ -1,0 +1,11 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        { "label": "Ghala: run the app (http://localhost:8000)", "type": "shell", "command": "php artisan serve", "isBackground": true, "problemMatcher": [] },
+        { "label": "Ghala: watch styles (npm run dev)", "type": "shell", "command": "npm run dev", "isBackground": true, "problemMatcher": [] },
+        { "label": "Ghala: run the tests", "type": "shell", "command": "php artisan test", "group": { "kind": "test", "isDefault": true }, "problemMatcher": [] },
+        { "label": "Ghala: install new SQL parts (migrate)", "type": "shell", "command": "php artisan migrate", "problemMatcher": [] },
+        { "label": "Ghala: rebuild the database with demo data", "type": "shell", "command": "php artisan schema:rebuild --seed", "problemMatcher": [] },
+        { "label": "Ghala: run the message sender once", "type": "shell", "command": "php artisan notifications:work --once", "problemMatcher": [] }
+    ]
+}
