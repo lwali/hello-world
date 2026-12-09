@@ -1,0 +1,39 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Messaging\Sender;
+use Illuminate\Console\Command;
+
+class NotificationsWork extends Command
+{
+    protected $signature = 'notifications:work
+        {--once : Send what is waiting now, then stop}
+        {--limit=50 : Messages claimed per round}
+        {--sleep=5 : Seconds to wait when nothing is waiting}';
+
+    protected $description = 'Send the messages waiting in the database outbox (the message sender)';
+
+    public function handle(Sender $sender): int
+    {
+        $stop = false;
+
+        if (! $this->option('once') && extension_loaded('pcntl')) {
+            $this->trap([SIGTERM, SIGINT], function () use (&$stop) {
+                $stop = true;
+            });
+        }
+
+        do {
+            $count = $sender->sendBatch((int) $this->option('limit'));
+
+            if ($count['sent'] + $count['failed'] > 0) {
+                $this->info(now()->toDateTimeString()."  sent {$count['sent']}, failed {$count['failed']}");
+            } elseif (! $this->option('once')) {
+                sleep(max(1, (int) $this->option('sleep')));
+            }
+        } while (! $this->option('once') && ! $stop);
+
+        return self::SUCCESS;
+    }
+}
