@@ -6,6 +6,7 @@ use App\Livewire\Auth\ChooseChurch;
 use App\Livewire\Auth\ForgotPassword;
 use App\Livewire\Auth\Login;
 use App\Livewire\Auth\SetPassword;
+use App\Livewire\Banking;
 use App\Livewire\Collections;
 use App\Livewire\Groups;
 use App\Livewire\Home;
@@ -73,6 +74,11 @@ Route::middleware('auth')->group(function () {
         Route::get('/sabbaths', Collections\Sabbaths::class)->name('sabbaths');
         Route::get('/pledges', Collections\Pledges::class)->name('pledges');
         Route::get('/settings/messages', Settings\Messages::class)->name('settings.messages');
+
+        // Phase 3: money between the safe and the bank under two-person control,
+        // and the statement of each money account.
+        Route::get('/transfers', Banking\Transfers::class)->name('transfers');
+        Route::get('/statements', Banking\Statement::class)->name('statements');
 
         // Phase 1: the church's own setup
         Route::get('/users', Users\Index::class)->name('users.index');

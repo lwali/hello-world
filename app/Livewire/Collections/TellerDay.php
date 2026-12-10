@@ -115,8 +115,7 @@ class TellerDay extends Component
 
     public function withdrawHandover(string $transferId): void
     {
-        $this->attempt(fn () => $this->db()->table('money_transfers')->where('id', $transferId)
-            ->where('status', 'pending_approval')->update(['status' => 'cancelled']), 'The hand-over request was withdrawn.');
+        $this->step('cancel_money_transfer', [$transferId], 'The hand-over request was withdrawn.');
     }
 
     public function close(): void

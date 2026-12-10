@@ -1,4 +1,4 @@
--- Smoke test: run on a fresh database after 001-027 as a superuser.
+-- Smoke test: run on a fresh database after 001-028 as a superuser.
 -- Sabbath report dates are tested at the end; that part expects to run after Saturday 5 December 2026.
 -- Creates roles "tester", "worker" and "member_tester". Lines marked must ERROR are expected to fail.
 \set ON_ERROR_STOP 1
@@ -2470,5 +2470,122 @@ UPDATE pledges SET amount = 1 WHERE id = '00000000-0000-0000-0000-000000002712';
 DELETE FROM pledge_campaigns WHERE id = '00000000-0000-0000-0000-000000002711';            -- must ERROR
 \set ON_ERROR_STOP 1
 SELECT amount FROM pledges WHERE id = '00000000-0000-0000-0000-000000002712';              -- 5000.00
+RESET ROLE;
+\echo '--- part 28: deposits and withdrawals with a second person, refusing and withdrawing on record, a reversed deposit frees its batch, account statements'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+-- the elder gets the system Pastor / Elder role: a second person on transfers, who does not ask
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a3';
+INSERT INTO church_user_roles (church_id, user_id, role_id)
+SELECT church_id, '00000000-0000-0000-0000-0000000000a2', id FROM roles
+ WHERE church_id = current_church_id() AND name = 'Pastor / Elder';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';
+SELECT has_permission('transfers.approve') AS elder_approves, has_permission('transfers.create') AS elder_asks;   -- t, f
+-- the Assistant Treasurer asks to bank 20,000 from Vault 2, carrying the counted midweek batch
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000b8';
+SELECT money_account_balance('00000000-0000-0000-0000-000000001207') AS vault_before,
+       money_account_balance('00000000-0000-0000-0000-0000000000d3') AS bank_before \gset
+SELECT request_money_transfer('bank_deposit', '00000000-0000-0000-0000-000000001207', '00000000-0000-0000-0000-0000000000d3',
+                              20000, NULL, 'Banking the week', NULL,
+                              ARRAY['00000000-0000-0000-0000-0000000070b2'::uuid]) AS dep \gset
+SELECT status, requested_by = current_app_user_id() AS by_the_assistant, batches FROM v_money_transfers WHERE id = :'dep';   -- pending_approval, t, 1
+\set ON_ERROR_STOP 0
+SELECT request_money_transfer('bank_deposit', '00000000-0000-0000-0000-000000001207', '00000000-0000-0000-0000-0000000000d3',
+                              :vault_before - 19999);                   -- with what is waiting, more than the vault holds: must ERROR
+SELECT request_money_transfer('bank_deposit', '00000000-0000-0000-0000-0000000000d3', '00000000-0000-0000-0000-000000001207', 100);   -- a deposit out of the bank: must ERROR
+SELECT request_money_transfer('bank_withdrawal', '00000000-0000-0000-0000-000000001207', '00000000-0000-0000-0000-0000000000d2', 100);   -- a withdrawal from a safe: must ERROR
+SELECT request_money_transfer('bank_deposit', '00000000-0000-0000-0000-000000001207', '00000000-0000-0000-0000-0000000000d3', 0);     -- nothing: must ERROR
+SELECT request_money_transfer('bank_withdrawal', '00000000-0000-0000-0000-0000000000d3', '00000000-0000-0000-0000-0000000000d2',
+                              100, 'CHQ 1', NULL, NULL, ARRAY['00000000-0000-0000-0000-0000000000b1'::uuid]);   -- a withdrawal carries no batch: must ERROR
+SELECT approve_money_transfer(:'dep');                                  -- own request: must ERROR
+SELECT reject_money_transfer(:'dep', 'Changed my mind');                -- own request is withdrawn, not refused: must ERROR
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a3';     -- church admin C: only the Administrator role counts below
+DELETE FROM church_user_roles WHERE user_id = '00000000-0000-0000-0000-0000000000a3'
+   AND role_id IN (SELECT id FROM roles WHERE name IN ('Assistant Treasurer', 'Pastor / Elder'));
+SELECT request_money_transfer('bank_deposit', '00000000-0000-0000-0000-000000001207', '00000000-0000-0000-0000-0000000000d3', 100);   -- the Administrator does not ask: must ERROR
+SELECT approve_money_transfer(:'dep');                                  -- nor approve: must ERROR
+SELECT reject_money_transfer(:'dep', 'No');                             -- nor refuse: must ERROR
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';     -- the elder
+SELECT request_money_transfer('bank_deposit', '00000000-0000-0000-0000-000000001207', '00000000-0000-0000-0000-0000000000d3', 100);   -- an elder does not ask: must ERROR
+SELECT approve_money_transfer(:'dep');                                  -- no slip number yet: must ERROR
+SELECT reject_money_transfer(:'dep', '  ');                             -- no reason: must ERROR
+UPDATE money_transfers SET status = 'rejected' WHERE id = :'dep';       -- nor by a direct write: must ERROR
+SELECT set_money_transfer_reference(:'dep', 'SLIP 28-1');               -- only who may ask fills it in: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000b8';
+SELECT set_money_transfer_reference(:'dep', 'SLIP 28-1');
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';
+SELECT approve_money_transfer(:'dep') IS NOT NULL AS approved_by_the_elder;                 -- t
+SELECT status, approved_by_name FROM v_money_transfers WHERE id = :'dep';                   -- posted, Elder B
+SELECT status FROM collection_batches WHERE id = '00000000-0000-0000-0000-0000000070b2';    -- deposited
+SELECT money_account_balance('00000000-0000-0000-0000-000000001207') = :vault_before - 20000 AS vault_down,
+       money_account_balance('00000000-0000-0000-0000-0000000000d3') = :bank_before + 20000 AS bank_up;   -- t, t
+
+-- a second deposit is refused with a reason; a third is withdrawn by the one who asked
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000b8';
+SELECT request_money_transfer('bank_deposit', '00000000-0000-0000-0000-000000001207', '00000000-0000-0000-0000-0000000000d3',
+                              5000, 'SLIP 28-2') AS dep2 \gset
+SELECT request_money_transfer('bank_deposit', '00000000-0000-0000-0000-000000001207', '00000000-0000-0000-0000-0000000000d3',
+                              700, 'SLIP 28-3') AS dep3 \gset
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT reject_money_transfer(:'dep2', 'The slip shows 4,500');
+\set ON_ERROR_STOP 0
+SELECT cancel_money_transfer(:'dep3');                                  -- only the one who asked: must ERROR
+SELECT approve_money_transfer(:'dep2');                                 -- already refused: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000b8';
+SELECT cancel_money_transfer(:'dep3', 'Entered twice');
+SELECT status, decided_by_name, decision_note FROM v_money_transfers WHERE id IN (:'dep2', :'dep3') ORDER BY amount DESC;
+                                                                        -- rejected, Treasurer A, the slip ...; cancelled, the assistant, Entered twice
+SELECT action, comment FROM approval_actions WHERE document_type = 'money_transfer' AND document_id = :'dep2';   -- rejected, with the reason
+SELECT money_account_waiting_out('00000000-0000-0000-0000-000000001207') AS nothing_waiting;   -- 0
+
+-- the Treasurer withdraws 3,000 from the bank to the main safe; the Assistant Treasurer approves
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT request_money_transfer('bank_withdrawal', '00000000-0000-0000-0000-0000000000d3', '00000000-0000-0000-0000-0000000000d2',
+                              3000, 'CHQ 000281', 'Cash for the week') AS wd \gset
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000b8';
+SELECT approve_money_transfer(:'wd') IS NOT NULL AS withdrawn;          -- t
+
+-- the first deposit was a mistake: the Treasurer asks to reverse it and the elder approves; its batch is free again
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT request_money_transfer_reversal(:'dep', 'Banked into the wrong account') AS rev \gset
+SELECT reversal_status, reversal_requested_by_name FROM v_money_transfers WHERE id = :'dep';   -- pending, Treasurer A
+\set ON_ERROR_STOP 0
+SELECT approve_void_request(:'rev');                                    -- own request: must ERROR
+UPDATE collection_batches SET status = 'counted', deposit_transfer_id = NULL
+ WHERE id = '00000000-0000-0000-0000-0000000070b2';                     -- its deposit still stands: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';
+SELECT approve_void_request(:'rev') IS NOT NULL AS reversed_by_the_elder;                   -- t
+SELECT status, reversal_status FROM v_money_transfers WHERE id = :'dep';                    -- reversed, approved
+SELECT status, deposit_transfer_id IS NULL AS free FROM collection_batches
+ WHERE id = '00000000-0000-0000-0000-0000000070b2';                     -- counted, t
+SELECT money_account_balance('00000000-0000-0000-0000-000000001207') = :vault_before AS vault_back;   -- t
+-- the batch goes on the deposit that is really made
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000b8';
+SELECT request_money_transfer('bank_deposit', '00000000-0000-0000-0000-000000001207', '00000000-0000-0000-0000-0000000000d6',
+                              20000, 'MP28XYZ', 'Banking the week', NULL,
+                              ARRAY['00000000-0000-0000-0000-0000000070b2'::uuid]) AS dep4 \gset
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT approve_money_transfer(:'dep4') IS NOT NULL AS banked_again;     -- t
+SELECT batch_status, deposited_to_name FROM v_batch_deposits WHERE batch_id = '00000000-0000-0000-0000-0000000070b2';   -- deposited, M-Pesa till
+
+-- the vault's statement for today: out 20,000, back in 20,000, out 20,000, with the other account and the slip
+SELECT what, document_number IS NOT NULL AS numbered, reference, other_account, money_in, money_out,
+       balance_after = :vault_before - CASE WHEN money_in IS NULL THEN 20000 ELSE 0 END AS balance_right
+FROM money_account_statement('00000000-0000-0000-0000-000000001207', church_today(), church_today())
+ORDER BY posted_at DESC, entry_number DESC LIMIT 3;
+SELECT money_account_balance_on('00000000-0000-0000-0000-000000001207', church_today()) = :vault_before - 20000 AS closing,
+       money_account_balance_on('00000000-0000-0000-0000-000000001207', DATE '2020-01-01') AS before_anything;   -- t, 0
+-- a teller reads their own drawer and no other account
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';
+SELECT may_see_money_account('00000000-0000-0000-0000-0000000000d5') AS own_drawer,
+       may_see_money_account('00000000-0000-0000-0000-000000001207') AS the_vault;          -- t, f
+SELECT count(*) > 0 AS own_statement FROM money_account_statement('00000000-0000-0000-0000-0000000000d5');   -- t
+\set ON_ERROR_STOP 0
+SELECT * FROM money_account_statement('00000000-0000-0000-0000-000000001207');              -- must ERROR
+SELECT money_account_balance_on('00000000-0000-0000-0000-0000000000d3', church_today());    -- must ERROR
+\set ON_ERROR_STOP 1
 RESET ROLE;
 \echo '=== smoke test finished'

@@ -48,6 +48,8 @@ Phase 2 is collections, from the teller's desk to the Sabbath close. Every money
 | Administrator | Message wording: the church's own wording for receipt messages, with a preview and the SMS units it costs. |
 | Anyone with "view receipts" | Receipts: by day, by Sabbath, by teller or by status, with totals; each receipt with its messages, paper copies and history. |
 
+Phase 3 so far is money between the safe and the bank, in `app/Livewire/Banking`: **Transfers and banking** (the Treasurer or Assistant Treasurer asks for a deposit or a withdrawal; the Treasurer, the Assistant Treasurer or an Elder approves or refuses it, never the person who asked; a posted transfer is undone by a reversal that a second person approves; a batch is marked banked when its deposit is approved) and **Account statements** (each drawer, safe and bank account with its running balance; a teller sees only their own drawer). Loading bank and mobile money statements, matching receipts to them and real SMS delivery follow in January, once the providers are chosen. The database side is part 28.
+
 A receipt goes only into a money account its teller may receive into: their own drawer, one the Administrator allowed them under Money accounts, or a bank or mobile money account for a gift that is not cash (part 27). Paper receipts print from the browser on an 80 mm roll (`resources/views/layouts/print.blade.php`).
 
 **The members spreadsheet.** One template serves every church (People > Load from a spreadsheet > Download the template; the columns are in `app/People/MemberSheet.php`). One row is one person; a household name, and the father, mother and husband or wife named by member number or full name, make the families; groups are listed by name. The file is checked first and nothing is loaded unless every row is right. A person already on record is left as they are, so a sheet can be loaded again after adding rows.
@@ -113,4 +115,4 @@ GitHub runs the smoke test and the Laravel tests on every pull request (`.github
 - Receipts in the name of a household or a group, a cash count by denomination, and the queue of gifts members start in the member app (Phase 7): the database holds them, the screens do not yet.
 - Real SMS to phones: messages are produced, shown on each receipt and handed to the stand-in sender until an SMS provider is chosen.
 - Moving a member's details to another church on a transfer (Phase 8), and the member app's logins for members (Phase 7).
-- Every screen from Phase 3 on: see the phases in the project's implementation plan.
+- Reconciliation (the rest of Phase 3) and every screen from Phase 4 on: see the phases in the project's implementation plan.

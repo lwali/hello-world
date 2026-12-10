@@ -24,10 +24,19 @@
                                 @else
                                     <button type="button" class="btn" wire:click="approveHandover('{{ $handover->id }}')"
                                             wire:confirm="You counted and received {{ $currency }} {{ Labels::money($handover->amount) }} from {{ $handover->teller_name }}?">I have received the cash</button>
-                                    <button type="button" class="btn-light" wire:click="refuseHandover('{{ $handover->id }}')">Refuse</button>
+                                    <button type="button" class="btn-light" wire:click="startRefusal('{{ $handover->id }}')">Refuse</button>
                                 @endif
                             </td>
                         </tr>
+                        @if ($refusing === $handover->id)
+                            <tr wire:key="hr-{{ $handover->id }}" class="bg-slate-50"><td colspan="6">
+                                <form wire:submit="refuseHandover" class="flex flex-wrap items-end gap-3 py-2">
+                                    <x-input label="Why it is refused" name="refuseReason" class="min-w-72 flex-1" />
+                                    <button type="submit" class="btn">Refuse the hand-over</button>
+                                    <button type="button" class="btn-light" wire:click="startRefusal('{{ $handover->id }}')">Not now</button>
+                                </form>
+                            </td></tr>
+                        @endif
                     @empty
                         <tr><td colspan="6" class="text-slate-600">No hand-over is waiting.</td></tr>
                     @endforelse
