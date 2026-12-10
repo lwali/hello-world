@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Database\DatabaseFunction;
+use App\Exceptions\DatabaseRefusal;
 use App\Livewire\Groups;
 use App\Livewire\Households;
 use App\Livewire\People;
@@ -206,5 +208,48 @@ class PeopleScreensTest extends TestCase
         $this->assertFalse((bool) $this->owner()->table('people')->where('id', self::GRACE)->value('is_archived'));
         $this->assertSame(0, $this->owner()->table('membership_events')->count());
         $this->assertSame(0, $this->owner()->table('households')->count());
+    }
+
+    public function test_a_teller_adds_a_new_giver_who_is_a_visitor_until_the_clerk_confirms(): void
+    {
+        $owner = $this->owner();
+
+        // the desk screen comes in Phase 2; the database step it will call is here already (part 25)
+        $visitor = $this->asUser('teller1', fn () => DatabaseFunction::value('add_giver', ['Mgeni', 'Mpya', '+255755123456']));
+
+        $row = $owner->table('people')->where('id', $visitor)->first();
+        $this->assertTrue((bool) $row->is_provisional);
+        $this->assertSame('non_member', $row->membership_status);
+        $this->assertSame($this->userId('teller1'), $row->provisional_by);
+
+        // the same phone again: the teller is pointed to the person already there
+        try {
+            $this->asUser('teller2', fn () => DatabaseFunction::call('add_giver', ['Mgeni', 'Tena', '0755 123 456']));
+            $this->fail('The same phone number was added twice.');
+        } catch (DatabaseRefusal $e) {
+            $this->assertStringContainsString('Mgeni Mpya is already on record', $e->getMessage());
+        }
+
+        // a user who can neither issue receipts nor manage members is refused
+        try {
+            $this->asUser('pastor', fn () => DatabaseFunction::call('add_giver', ['Not', 'Allowed']));
+            $this->fail('A user who cannot issue receipts added a giver.');
+        } catch (DatabaseRefusal) {
+        }
+
+        // the teller finds the visitor at once and sees the mark, but cannot confirm
+        $this->signedIn('teller1')->get('/people?q=mgeni')->assertOk()->assertSee('Mgeni Mpya')->assertSee('Visitor, to confirm');
+        $this->get('/people/'.$visitor)->assertOk()->assertSee('Added at the teller')->assertDontSee('Confirm this person');
+
+        // the Clerk is told, opens the list, and confirms
+        $this->signedIn('clerk')->get('/people')->assertOk()->assertSee('1 person was added at the teller');
+        $this->get('/people?desk=1')->assertOk()->assertSee('Mgeni Mpya')->assertDontSee('Grace Mushi');
+        $this->get('/people/'.$visitor)->assertOk()->assertSee('by Tatu Teller')->assertSee('Confirm this person');
+
+        $this->onScreen('clerk', fn () => Livewire::test(People\Show::class, ['person' => $visitor])
+            ->call('confirm')->assertHasNoErrors()->assertDontSee('Confirm this person'));
+
+        $this->assertFalse((bool) $owner->table('people')->where('id', $visitor)->value('is_provisional'));
+        $this->signedIn('clerk')->get('/people')->assertOk()->assertDontSee('added at the teller');
     }
 }

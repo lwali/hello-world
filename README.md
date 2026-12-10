@@ -96,6 +96,6 @@ GitHub runs the smoke test and the Laravel tests on every pull request (`.github
 
 - Hosting, the test and live copies, and backups: waiting for the choice of hosting.
 - Delivery reports from providers: the schema has `notification_outbox.delivered_at` but no function yet for the sender to set it. It needs a numbered SQL part before a real provider is plugged in (Phase 3).
-- A teller adding a new giver at the desk: adding a person needs "manage members", which tellers do not have. Phase 2 has to settle it (a database step for it, or the permission).
+- The desk screen on which a teller adds a new giver (Phase 2). The database step for it, `add_giver`, is in part 25, and the Clerk's side is built: people added at the desk show as "Visitor, to confirm" on the People screens until the Clerk confirms them.
 - Moving a member's details to another church on a transfer (Phase 8), and the member app's logins for members (Phase 7).
 - Every screen from Phase 2 on: see the phases in the project's implementation plan.

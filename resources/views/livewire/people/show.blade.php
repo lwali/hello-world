@@ -11,6 +11,7 @@
             <p class="mt-1 flex flex-wrap items-center gap-2 text-sm">
                 <span class="{{ $person->is_active ? 'badge-green' : 'badge-amber' }}" data-test="status">{{ Labels::MEMBERSHIP_STATUS_SHORT[$person->membership_status] }}</span>
                 @if ($person->is_archived) <span class="badge">Archived</span> @endif
+                @if ($person->is_provisional) <span class="badge-amber">Visitor, to confirm</span> @endif
                 @if ($person->member_number) <span>Member no. {{ $person->member_number }}</span> @endif
             </p>
         </div>
@@ -28,6 +29,16 @@
     </div>
 
     <x-notice :notice="$notice" />
+
+    @if ($person->is_provisional)
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900" data-test="provisional">
+            <p>Added at the teller's desk as a visitor{{ $addedBy ? ' by '.$addedBy : '' }} on {{ Carbon::parse($person->provisional_at)->format('j M Y') }}.
+                @if ($canManage) Check the details, complete them, then confirm. If this person was already on record under another entry, archive this one. @endif</p>
+            @if ($canManage)
+                <button type="button" class="btn" wire:click="confirm">Confirm this person</button>
+            @endif
+        </div>
+    @endif
 
     <div class="grid gap-4 lg:grid-cols-2">
         {{-- details --}}

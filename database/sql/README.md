@@ -30,6 +30,7 @@ Extensions used (all standard contrib, available on RDS, Azure, Cloud SQL and Su
 | `022_expense_request_steps.sql` | Submit, approve, reject and cancel steps for expense requests; a voucher pays only an approved request and never more than it; voiding the payment sets the request back |
 | `023_reconcile_deposits_payments_charges.sql` | Bank deposits and payments by bank or mobile money carry a reference and are matched to the statement like receipts; bank charges are recorded from the statement; a batch is marked deposited when its deposit is approved |
 | `024_church_setup_users_members_steps.sql` | What the Phase 1 screens need: a permission check in the database on members, users, roles, settings and money accounts; guarded logins and invitation links; a church always keeps an Administrator; `save_church`, `save_organization` and `church_administrators` for the platform admin |
+| `025_teller_adds_giver.sql` | A teller adds a new giver at the desk (`add_giver`); the person is a visitor marked `is_provisional` until the Clerk confirms them (`confirm_person`, `v_people_to_confirm`) |
 | `tests/smoke_test.sql` | End-to-end test: two churches, people search, receipts, voids, deposit, remittance, expense, budget, notifications held until the teller closes the day, subscriptions and the SMS rule, SMS credit, teller position, bulk printing, reconciliation by reference, member logins, member collections, the members' chat and self sign-up, Sabbath report dates and closing a Sabbath, fund transfers, payer floats, voiding one payment line, the fund statement, no negative fund balances, the member statement, member pledges and their lock, the process flow defects and decisions of parts 15 to 18 (permissions on every money step, closes in order, the cash count, the teller's hand-over, two-person voids and reversals, the grace after a lapse), the review's other recommendations of parts 20 to 23 (supervising tellers, the active person rule, fulfilled pledges, the fiscal year roll-over and year end, church setup, expense request steps, reconciliation of deposits, payments and charges), and the checks that must fail |
 
 Run the files in order on an empty database. They create three database roles without login: `app_user` (the staff web app), `notification_worker` (the message sender) and `member_app` (the future member app). Give each deployed login role membership in the one it needs. Then, for each new church:
@@ -495,7 +496,7 @@ Until part 24 only the money steps checked a permission (part 15); any signed-in
 
 The check applies to a direct write by the staff app for a signed-in user (`app_is_acting()`). It does not apply to a platform admin, to the platform operator (no `app.current_user_id`: migrations, imports, seeders), or inside the database's own `SECURITY DEFINER` steps such as `onboard_church` and the member app's functions, which carry their own checks. A refusal raises SQLSTATE 42501 with the wording of part 15: *You do not have permission to add or change people (members.manage)*.
 
-Two things follow for the screens of later phases. Money accounts are set up by a user with `settings.manage` (the Administrator), no longer by the Treasurer. And a teller cannot add a person: if tellers are to add a new giver at the desk in Phase 2, that needs its own step in a later part.
+Two things follow. Money accounts are set up by a user with `settings.manage` (the Administrator), no longer by the Treasurer. And a teller cannot add or change a person with a direct write; part 25 gives tellers one step for a new giver at the desk.
 
 ### Logins and invitation links
 
@@ -515,6 +516,17 @@ A role that comes with the system (`is_system`) cannot be renamed or deleted, an
 - **The church's own Administrator** (`settings.manage`) changes its name, address, contact details and language with a plain update of `churches`. Its code, type, conference, currency, time zone and active state are the platform admin's.
 - **`church_administrators(church)`** lists who runs a church, whether each has set a password and when they last signed in, so the invitation can be sent again.
 - A platform admin can read every church's row in `church_sms_sender_ids`, to answer requests with `review_sms_sender_id`.
+
+
+## A teller adds a new giver at the desk (part 25)
+
+Decided 10 December 2026: a teller can issue a receipt to someone who is not on record yet, and anyone a teller adds is noted as a visitor until the Clerk has looked at them.
+
+- **`add_giver(first_name, last_name [, phone_mobile, gender, note])`** needs `receipts.create` (or `members.manage`) and returns the new person's id, ready for the receipt. The person has the status `non_member` and `people.is_provisional` is true, with `provisional_by` and `provisional_at` saying who added them and when. They are active, so `search_people` finds them and receipts and messages work as for anyone. Nothing else about people is opened to tellers.
+- **No doubles at the desk.** A mobile phone number that an active person already has is refused, and the message names that person, so the teller chooses them instead.
+- **`confirm_person(person)`** is the Clerk's step (`members.manage`): after checking and completing the details it clears the mark. Who added the person stays on record. If the visitor was already on record under another entry, the Clerk archives the new entry; a receipt already issued stays as it is.
+- **`v_people_to_confirm`** is the Clerk's list: each person waiting, who added them, and how many receipts they have had since.
+- The mark is set only by `add_giver`; it cannot be set by a direct write.
 
 
 ## Reports to build at the reporting stage

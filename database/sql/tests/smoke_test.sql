@@ -1,4 +1,4 @@
--- Smoke test: run on a fresh database after 001-024 as a superuser.
+-- Smoke test: run on a fresh database after 001-025 as a superuser.
 -- Sabbath report dates are tested at the end; that part expects to run after Saturday 5 December 2026.
 -- Creates roles "tester", "worker" and "member_tester". Lines marked must ERROR are expected to fail.
 \set ON_ERROR_STOP 1
@@ -2366,5 +2366,35 @@ SELECT save_church('{"currency_code": "USD"}', '00000000-0000-0000-0000-00000000
 \set ON_ERROR_STOP 1
 SELECT username, has_password, is_active FROM church_administrators('00000000-0000-0000-0000-00000000aaaa');
 SELECT count(*) > 0 AS sees_sender_id_requests FROM church_sms_sender_ids;
+RESET ROLE;
+
+\echo '--- part 25: a teller adds a new giver at the desk, marked as a visitor for the Clerk to confirm'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';     -- the teller
+SELECT add_giver('Mgeni', 'Mpya', '0755 123 456') AS visitor \gset
+SELECT first_name, membership_status, is_active, is_provisional, provisional_by = current_app_user_id() AS by_the_teller
+FROM people WHERE id = :'visitor';                                      -- Mgeni, non_member, t, t, t
+SELECT full_name, match_kind FROM search_people('mgeni');               -- found at once, for the receipt
+\set ON_ERROR_STOP 0
+SELECT add_giver('Mgeni', 'Tena', '+255 755 123 456');                  -- that phone is on record: must ERROR
+SELECT add_giver(' ', 'Mpya');                                          -- no first name: must ERROR
+UPDATE people SET last_name = 'Changed' WHERE id = :'visitor';          -- a teller changes nobody: must ERROR
+SELECT confirm_person(:'visitor');                                      -- the Clerk's step: must ERROR
+INSERT INTO people (church_id, first_name, last_name, is_provisional)
+VALUES (current_church_id(), 'By', 'Hand', true);                       -- must ERROR
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';     -- the elder has no role in this church
+SELECT add_giver('Not', 'Allowed');                                     -- must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';     -- holds members.manage
+SELECT first_name, last_name, added_by_name, receipts FROM v_people_to_confirm;   -- Mgeni Mpya, by the teller, 0
+UPDATE people SET middle_name = 'J', date_of_birth = '1992-04-04' WHERE id = :'visitor';
+SELECT confirm_person(:'visitor');
+SELECT is_provisional, provisional_by IS NOT NULL AS still_says_who FROM people WHERE id = :'visitor';   -- f, t
+\set ON_ERROR_STOP 0
+SELECT confirm_person(:'visitor');                                      -- not waiting any more: must ERROR
+UPDATE people SET is_provisional = true WHERE id = :'visitor';          -- only add_giver marks: must ERROR
+\set ON_ERROR_STOP 1
+SELECT count(*) AS waiting FROM v_people_to_confirm;                    -- 0
 RESET ROLE;
 \echo '=== smoke test finished'

@@ -312,6 +312,12 @@ class Show extends Component
         }
     }
 
+    /** A visitor a teller added at the desk has been checked: the database's confirm_person (part 25). */
+    public function confirm(): void
+    {
+        $this->step('confirm_person', [$this->personId], 'The person was confirmed.');
+    }
+
     public function archive(bool $archived): void
     {
         $this->attempt(fn () => $this->db()->table('people')->where('id', $this->personId)
@@ -330,6 +336,7 @@ class Show extends Component
         return view('livewire.people.show', [
             'person' => $person,
             'canManage' => $this->allowed('members.manage'),
+            'addedBy' => $person->is_provisional ? $db->table('users')->where('id', $person->provisional_by)->value('full_name') : null,
             'parents' => $db->table('parent_child as pc')->join('people as o', 'o.id', '=', 'pc.parent_id')
                 ->where('pc.child_id', $id)->selectRaw("o.id, {$name}, pc.relationship_type")->orderBy('o.date_of_birth')->get(),
             'children' => $db->table('parent_child as pc')->join('people as o', 'o.id', '=', 'pc.child_id')

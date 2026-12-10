@@ -13,12 +13,24 @@
         @endif
     </div>
 
+    @if ($counts->to_confirm > 0 || $toConfirm)
+        <p class="mb-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900" data-test="to-confirm">
+            @if ($toConfirm)
+                These people were added at the teller's desk as visitors. @if ($canManage) Open each one, complete the details and confirm them. @endif
+                <button type="button" class="link" wire:click="$set('toConfirm', false)">Show everyone</button>
+            @else
+                {{ $counts->to_confirm }} {{ $counts->to_confirm == 1 ? 'person was' : 'people were' }} added at the teller's desk and {{ $counts->to_confirm == 1 ? 'is' : 'are' }} waiting to be confirmed.
+                <button type="button" class="link" wire:click="$set('toConfirm', true)">Show them</button>
+            @endif
+        </p>
+    @endif
+
     <div class="card">
         <div class="flex flex-wrap items-end gap-3">
             <div class="min-w-64 flex-1">
                 <label for="people-search" class="label">Find a person</label>
                 <input id="people-search" type="search" class="field" wire:model.live.debounce.300ms="query"
-                       placeholder="Part of a name, a phone number or a member number" autofocus autocomplete="off">
+                       placeholder="Part of a name, a phone number or a member number" autofocus autocomplete="off" @disabled($toConfirm)>
             </div>
             <div>
                 <label for="people-status" class="label">Status</label>
@@ -44,7 +56,8 @@
                         @forelse ($found as $person)
                             <tr wire:key="p-{{ $person->person_id }}">
                                 <td><a class="link" href="{{ route('people.show', $person->person_id) }}">{{ $person->full_name }}</a>
-                                    @if ($person->preferred_name) <span class="text-slate-500">({{ $person->preferred_name }})</span> @endif</td>
+                                    @if ($person->preferred_name) <span class="text-slate-500">({{ $person->preferred_name }})</span> @endif
+                                    @if (isset($provisional[$person->person_id])) <span class="badge-amber">Visitor, to confirm</span> @endif</td>
                                 <td>{{ $person->member_number }}</td>
                                 <td>{{ Labels::MEMBERSHIP_STATUS_SHORT[$person->membership_status] }}</td>
                                 <td>{{ $person->phone_mobile }}</td>
@@ -58,7 +71,8 @@
                         @forelse ($list as $person)
                             <tr wire:key="p-{{ $person->id }}">
                                 <td><a class="link" href="{{ route('people.show', $person->id) }}">{{ Labels::name($person) }}</a>
-                                    @if ($person->is_archived) <span class="badge">Archived</span> @endif</td>
+                                    @if ($person->is_archived) <span class="badge">Archived</span> @endif
+                                    @if ($person->is_provisional) <span class="badge-amber">Visitor, to confirm</span> @endif</td>
                                 <td>{{ $person->member_number }}</td>
                                 <td>{{ Labels::MEMBERSHIP_STATUS_SHORT[$person->membership_status] }}</td>
                                 <td>{{ $person->phone_mobile }}</td>
