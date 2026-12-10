@@ -124,6 +124,35 @@ class Labels
         'opening_balance' => 'Opening balance', 'manual' => 'Journal entry', 'year_end' => 'Year end',
     ];
 
+    /** One word per idea: an expense request and a voucher wait, are approved, are paid. */
+    public const REQUEST_STATUS = [
+        'draft' => 'Draft', 'submitted' => 'Waiting for approval', 'approved' => 'Approved', 'rejected' => 'Refused',
+        'paid' => 'Paid', 'cancelled' => 'Withdrawn',
+    ];
+
+    public const PAYMENT_STATUS = [
+        'draft' => 'Sent back', 'pending_approval' => 'Waiting for approval', 'approved' => 'Approved, not yet paid',
+        'paid' => 'Paid', 'voided' => 'Voided',
+    ];
+
+    public const PAYMENT_KIND = [
+        'expense' => 'Expense', 'remittance' => 'Remittance', 'advance' => 'Advance', 'refund' => 'Refund', 'other' => 'Other',
+    ];
+
+    public const PAYEE_KIND = [
+        'supplier' => 'Supplier', 'person' => 'Person', 'organization' => 'Organization', 'employee' => 'Church worker', 'other' => 'Other',
+    ];
+
+    public const FUND_CLASS = [
+        'conference' => 'Held for the conference', 'local_unrestricted' => 'Church budget', 'local_restricted' => 'Set aside for a purpose',
+    ];
+
+    /** A step in a document's approval trail. */
+    public const TRAIL_ACTION = [
+        'submitted' => 'Sent for approval', 'approved' => 'Approved', 'rejected' => 'Refused', 'returned' => 'Sent back',
+        'commented' => 'Note', 'paid' => 'Paid', 'voided' => 'Voided', 'cancelled' => 'Withdrawn', 'reversed' => 'Voided',
+    ];
+
     public const MESSAGE_STATUS = [
         'held' => 'Held until the day is closed', 'queued' => 'Waiting to be sent', 'sending' => 'Being sent', 'sent' => 'Sent',
         'delivered' => 'Delivered', 'failed' => 'Failed', 'cancelled' => 'Cancelled',
@@ -168,6 +197,23 @@ class Labels
         }
 
         return self::of('STATEMENT_SOURCE', $line->what) ?? ucfirst(str_replace('_', ' ', $line->what));
+    }
+
+    /** A name with the church's own name for it, where it has written one: "Tithe / Zaka". */
+    public static function local(?string $name, ?string $local): string
+    {
+        return $local !== null && $local !== '' && $local !== $name ? "{$name} / {$local}" : (string) $name;
+    }
+
+    /**
+     * What a voucher is for. A remittance the database described itself (part 30 writes
+     * "Remittance to the conference, <period>" in English) is named in the user's language;
+     * the period is shown beside it. Anything a person wrote is shown as written.
+     */
+    public static function voucherTitle(object $voucher): string
+    {
+        return $voucher->kind === 'remittance' && str_starts_with((string) $voucher->description, 'Remittance to the conference, ')
+            ? __('Remittance to the conference') : (string) $voucher->description;
     }
 
     public static function money(mixed $amount): string
