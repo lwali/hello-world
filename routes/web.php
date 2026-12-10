@@ -6,6 +6,7 @@ use App\Livewire\Auth\ChooseChurch;
 use App\Livewire\Auth\ForgotPassword;
 use App\Livewire\Auth\Login;
 use App\Livewire\Auth\SetPassword;
+use App\Livewire\Collections;
 use App\Livewire\Groups;
 use App\Livewire\Home;
 use App\Livewire\Households;
@@ -59,6 +60,19 @@ Route::middleware('auth')->group(function () {
         Route::get('/households/{household}', Households\Show::class)->name('households.show');
         Route::get('/groups', Groups\Index::class)->name('groups.index');
         Route::get('/groups/{group}', Groups\Show::class)->name('groups.show');
+
+        // Phase 2: collections, from the teller's desk to the Sabbath close.
+        // Every money step on these screens is a database function.
+        Route::get('/receipts', Collections\Receipts::class)->name('receipts.index');
+        Route::get('/receipts/new', Collections\Desk::class)->name('receipts.create');
+        Route::get('/receipts/print/{run}', Collections\PrintRun::class)->name('receipts.print');
+        Route::get('/receipts/{receipt}', Collections\Receipt::class)->name('receipts.show');
+        Route::get('/batches', Collections\Batches::class)->name('batches.index');
+        Route::get('/teller-day', Collections\TellerDay::class)->name('teller-day');
+        Route::get('/approvals', Collections\Approvals::class)->name('approvals');
+        Route::get('/sabbaths', Collections\Sabbaths::class)->name('sabbaths');
+        Route::get('/pledges', Collections\Pledges::class)->name('pledges');
+        Route::get('/settings/messages', Settings\Messages::class)->name('settings.messages');
 
         // Phase 1: the church's own setup
         Route::get('/users', Users\Index::class)->name('users.index');

@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use Illuminate\Support\Carbon;
+
 /** The words the screens use for the database's fixed lists. */
 class Labels
 {
@@ -82,6 +84,66 @@ class Labels
         'administrator' => 'An active Administrator',
         'platform_subscription' => 'A current platform subscription',
     ];
+
+    public const PAYMENT_METHOD = [
+        'cash' => 'Cash', 'mobile_money' => 'Mobile money', 'bank_transfer' => 'Bank transfer or deposit',
+        'cheque' => 'Cheque', 'card' => 'Card', 'other' => 'Other',
+    ];
+
+    /** One word per idea (the glossary in the database README). */
+    public const RECEIPT_STATUS = [
+        'draft' => 'Draft', 'issued' => 'Issued', 'void_requested' => 'Waiting for approval', 'voided' => 'Voided',
+    ];
+
+    public const BATCH_STATUS = ['open' => 'Open', 'counted' => 'Counted', 'posted' => 'Counted', 'deposited' => 'Banked'];
+
+    public const TRANSFER_STATUS = [
+        'pending_approval' => 'Waiting for approval', 'posted' => 'Done', 'rejected' => 'Refused',
+        'cancelled' => 'Withdrawn', 'reversed' => 'Voided',
+    ];
+
+    public const MESSAGE_STATUS = [
+        'held' => 'Held until the day is closed', 'queued' => 'Waiting to be sent', 'sending' => 'Being sent', 'sent' => 'Sent',
+        'delivered' => 'Delivered', 'failed' => 'Failed', 'cancelled' => 'Cancelled',
+    ];
+
+    public const CHANNEL = ['sms' => 'SMS', 'email' => 'Email', 'whatsapp' => 'WhatsApp'];
+
+    public const PLEDGE_FREQUENCY = [
+        'once' => 'Once', 'weekly' => 'Weekly', 'monthly' => 'Monthly', 'quarterly' => 'Quarterly', 'yearly' => 'Yearly',
+    ];
+
+    public const PLEDGE_STATUS = ['active' => 'Active', 'fulfilled' => 'Fulfilled', 'cancelled' => 'Withdrawn'];
+
+    public const MESSAGE_EVENT = ['receipt_issued' => 'A receipt is issued', 'receipt_voided' => 'A receipt is voided after its message went out'];
+
+    public const MESSAGE_AUDIENCE = ['giver' => 'The giver', 'contact' => 'A parent, guardian or other contact'];
+
+    public static function money(mixed $amount): string
+    {
+        return number_format((float) $amount, 2);
+    }
+
+    /** Who gave, for a receipt row that carries the person's names. */
+    public static function giver(object $receipt): string
+    {
+        return match ($receipt->payer_type) {
+            'person' => self::name($receipt).(($receipt->member_number ?? null) ? " ({$receipt->member_number})" : ''),
+            'anonymous' => $receipt->payer_name ?: 'No name (loose offering)',
+            default => (string) ($receipt->payer_name ?: ucfirst($receipt->payer_type)),
+        };
+    }
+
+    /** A moment, shown in the church's own time zone. */
+    public static function time(?string $moment, string $timezone, string $format = 'j M Y H:i'): string
+    {
+        return $moment ? Carbon::parse($moment)->timezone($timezone)->format($format) : '';
+    }
+
+    public static function date(?string $date): string
+    {
+        return $date ? date('D j M Y', strtotime($date)) : '';
+    }
 
     public static function name(object $person): string
     {

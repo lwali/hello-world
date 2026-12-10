@@ -1,0 +1,383 @@
+<?php
+
+namespace App\Livewire\Collections;
+
+use App\Livewire\Concerns\PicksPeople;
+use App\Livewire\Concerns\PrintsReceipts;
+use App\Livewire\Concerns\StaffScreen;
+use App\Support\Labels;
+use App\Support\Phone;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Livewire\Attributes\Layout;
+use Livewire\Attributes\Title;
+use Livewire\Component;
+
+/**
+ * The teller's desk: find the giver (or add one who is not on record), enter
+ * what they gave, and issue the receipt. The receipt is written as a draft and
+ * issued by the database's post_receipt in the same step, so nothing half-done
+ * is ever left behind; the database numbers it, splits it by fund and posts it.
+ */
+#[Layout('layouts.app')]
+#[Title('Issue a receipt')]
+class Desk extends Component
+{
+    use PicksPeople, PrintsReceipts, StaffScreen;
+
+    public const PERMISSION = 'receipts.create';
+
+    /** person, anonymous (loose offering, no name) or external (a name that is not a person on record) */
+    public string $payerType = 'person';
+
+    public string $payerName = '';
+
+    // a giver who is not on record yet (part 25)
+    public bool $adding = false;
+
+    public string $g_first = '';
+
+    public string $g_last = '';
+
+    public string $g_phone = '';
+
+    public string $g_gender = '';
+
+    public string $batchId = '';
+
+    public string $method = 'cash';
+
+    public string $accountId = '';
+
+    public string $reference = '';
+
+    public string $referenceDate = '';
+
+    public string $receiptDate = '';
+
+    /** @var list<array{category: string, amount: string, pledge: string}> */
+    public array $lines = [];
+
+    /** Systematic giving: one amount, half to tithe and half to the combined offering. */
+    public string $systematic = '';
+
+    // the Treasurer may report a receipt on another open Sabbath, with a reason
+    public string $reportDate = '';
+
+    public string $reportReason = '';
+
+    public string $notes = '';
+
+    /** The receipt just issued: id, number, total, giver, messages held. */
+    public ?array $last = null;
+
+    public function mount(): void
+    {
+        $this->receiptDate = $this->today();
+        $this->lines = [$this->blankLine()];
+
+        // "Issue the corrected receipt" on a voided receipt starts from what it said
+        if ($from = request()->query('from')) {
+            $this->startFrom((string) $from);
+        }
+
+        $this->chooseAccount();
+    }
+
+    private function blankLine(): array
+    {
+        return ['category' => '', 'amount' => '', 'pledge' => ''];
+    }
+
+    private function startFrom(string $receiptId): void
+    {
+        if (! Str::isUuid($receiptId)) {
+            return;
+        }
+
+        $old = $this->db()->table('receipts')->where('id', $receiptId)->first();
+
+        if ($old === null) {
+            return;
+        }
+
+        $this->payerType = in_array($old->payer_type, ['person', 'anonymous', 'external'], true) ? $old->payer_type : 'external';
+        $this->payerName = (string) $old->payer_name;
+        if ($old->person_id) {
+            $this->pick($old->person_id);
+        }
+        $this->method = $old->payment_method;
+        $this->accountId = $old->money_account_id;
+        $this->reference = (string) $old->payment_reference;
+        $this->referenceDate = (string) $old->payment_reference_date;
+        $this->lines = $this->db()->table('receipt_lines')->where('receipt_id', $old->id)->orderBy('line_no')->get()
+            ->map(fn ($line) => ['category' => $line->category_id, 'amount' => (string) (float) $line->amount, 'pledge' => (string) $line->pledge_id])
+            ->all() ?: [$this->blankLine()];
+    }
+
+    /** The money accounts this user may record a receipt of this kind into: the database's own answer. */
+    private function accounts(): array
+    {
+        return $this->db()->select(
+            "select m.id, m.name, m.kind from money_accounts m
+              where m.is_active and may_receive_into(m.id, ?::payment_method_type) is null
+              order by (m.custodian_user_id is not distinct from current_app_user_id()) desc,
+                       array_position(array['cash_drawer','safe','petty_cash','mobile_money','bank'], m.kind::text), m.name",
+            [$this->method]
+        );
+    }
+
+    /** Keep the chosen account when it is still allowed; otherwise take the first that is. */
+    private function chooseAccount(): void
+    {
+        $batch = $this->batch();
+
+        if ($batch && $this->method === 'cash') {
+            $this->accountId = $batch->money_account_id;       // a cash receipt in a batch goes into the batch's drawer
+
+            return;
+        }
+
+        $ids = array_column($this->accounts(), 'id');
+
+        if (! in_array($this->accountId, $ids, true)) {
+            $this->accountId = $ids[0] ?? '';
+        }
+    }
+
+    private function batch(): ?object
+    {
+        return $this->batchId === '' ? null
+            : $this->db()->table('collection_batches')->where('id', $this->batchId)->where('status', 'open')->first();
+    }
+
+    public function updatedMethod(): void
+    {
+        $this->chooseAccount();
+    }
+
+    public function updatedBatchId(): void
+    {
+        $this->chooseAccount();
+    }
+
+    public function updatedPayerType(): void
+    {
+        $this->unpick();
+        $this->adding = false;
+    }
+
+    public function addLine(): void
+    {
+        $this->lines[] = $this->blankLine();
+    }
+
+    public function removeLine(int $index): void
+    {
+        unset($this->lines[$index]);
+        $this->lines = array_values($this->lines) ?: [$this->blankLine()];
+    }
+
+    /** Systematic giving is done by the entry screen: it writes the two lines. */
+    public function split(): void
+    {
+        $this->resetErrorBag();
+        $amount = round((float) str_replace(',', '', $this->systematic), 2);
+        $categories = $this->db()->table('giving_categories')->whereIn('code', ['TITHE', 'COMBINED'])->where('is_active', true)->pluck('id', 'code');
+
+        if ($amount <= 0) {
+            $this->addError('systematic', 'Enter the amount of systematic giving.');
+
+            return;
+        }
+
+        if (count($categories) < 2) {
+            $this->addError('systematic', 'This church has no active Tithe and Combined offering categories to split between.');
+
+            return;
+        }
+
+        $tithe = round($amount / 2, 2);
+        $this->lines = [
+            ['category' => $categories['TITHE'], 'amount' => (string) $tithe, 'pledge' => ''],
+            ['category' => $categories['COMBINED'], 'amount' => (string) round($amount - $tithe, 2), 'pledge' => ''],
+        ];
+        $this->systematic = '';
+    }
+
+    public function startAdding(): void
+    {
+        $this->adding = true;
+        $parts = preg_split('/\s+/', trim($this->find), 2);
+        $looksLikeAName = ! preg_match('/\d/', $this->find);
+        $this->g_first = $looksLikeAName ? ($parts[0] ?? '') : '';
+        $this->g_last = $looksLikeAName ? ($parts[1] ?? '') : '';
+        $this->g_phone = $looksLikeAName ? '' : trim($this->find);
+        $this->g_gender = '';
+    }
+
+    /** A giver who is not on record: saved as a visitor, to be confirmed by the Clerk (add_giver). */
+    public function addGiver(): void
+    {
+        $this->validate([
+            'g_first' => 'required|string|max:80', 'g_last' => 'required|string|max:80',
+            'g_gender' => ['nullable', Rule::in(array_keys(Labels::GENDER))],
+        ], attributes: ['g_first' => 'first name', 'g_last' => 'last name']);
+
+        $country = $this->db()->table('churches')->where('id', $this->churchId())->value('country_code');
+        $id = $this->step('add_giver', [
+            $this->g_first, $this->g_last, Phone::normalize($this->g_phone, $country), $this->g_gender ?: null,
+        ], 'The giver was added as a visitor. The Clerk will confirm their details later.');
+
+        if ($id !== null) {
+            $this->pick((string) $id);
+            $this->adding = false;
+            $this->reset('g_first', 'g_last', 'g_phone', 'g_gender');
+        }
+    }
+
+    public function total(): float
+    {
+        return round(array_sum(array_map(fn ($line) => (float) str_replace(',', '', (string) $line['amount']), $this->lines)), 2);
+    }
+
+    public function issue(): void
+    {
+        $this->last = null;
+        $lines = array_values(array_filter($this->lines, fn ($line) => $line['category'] !== '' || trim((string) $line['amount']) !== ''));
+
+        // quick feedback only; the database's answer is final
+        $this->lines = $lines ?: [$this->blankLine()];
+        $this->validate([
+            'payerType' => [Rule::in(['person', 'anonymous', 'external'])],
+            'pickedId' => [Rule::requiredIf($this->payerType === 'person')],
+            'payerName' => [Rule::requiredIf($this->payerType === 'external'), 'nullable', 'string', 'max:120'],
+            'method' => [Rule::in(array_keys(Labels::PAYMENT_METHOD))],
+            'accountId' => 'required|uuid',
+            'receiptDate' => 'required|date',
+            'referenceDate' => 'nullable|date',
+            'reportDate' => 'nullable|date',
+            'lines' => 'required|array|min:1',
+            'lines.*.category' => 'required|uuid',
+            'lines.*.amount' => ['required', 'regex:/^\d[\d,]*(\.\d{1,2})?$/'],
+            'lines.*.pledge' => 'nullable|uuid',
+        ], [
+            'pickedId.required' => 'Choose the giver, or say the gift has no name.',
+            'payerName.required' => 'Write the name to put on the receipt.',
+            'accountId.required' => 'There is no money account you may receive this into.',
+            'lines.*.category.required' => 'Choose what the amount is for.',
+            'lines.*.amount.required' => 'Enter the amount.',
+            'lines.*.amount.regex' => 'Write the amount as a number, such as 5000 or 5,000.50.',
+        ]);
+
+        $id = (string) Str::uuid();
+        $number = null;
+        $values = $this->clean([
+            'id' => $id,
+            'church_id' => $this->churchId(),
+            'receipt_date' => $this->receiptDate,
+            'batch_id' => $this->batchId,
+            'money_account_id' => $this->accountId,
+            'payer_type' => $this->payerType,
+            'person_id' => $this->payerType === 'person' ? $this->pickedId : null,
+            'payer_name' => $this->payerType === 'person' ? null : $this->payerName,
+            'payment_method' => $this->method,
+            'payment_reference' => $this->method === 'cash' ? null : $this->reference,
+            'payment_reference_date' => $this->method === 'cash' ? null : $this->referenceDate,
+            'total_amount' => $this->total(),
+            'notes' => $this->notes,
+            'report_date' => $this->reportDate,
+            'report_date_reason' => $this->reportDate === '' ? null : $this->reportReason,
+        ]);
+
+        $done = $this->attempt(function () use ($values, $lines, $id, &$number) {
+            $db = $this->db();
+            $db->table('receipts')->insert($values);
+
+            foreach ($lines as $i => $line) {
+                $db->table('receipt_lines')->insert([
+                    'church_id' => $this->churchId(), 'receipt_id' => $id, 'line_no' => $i + 1,
+                    'category_id' => $line['category'], 'amount' => (float) str_replace(',', '', $line['amount']),
+                    'pledge_id' => $line['pledge'] ?: null,
+                ]);
+            }
+
+            $number = $db->scalar('select post_receipt(?)', [$id]);
+        });
+
+        if (! $done) {
+            return;
+        }
+
+        $this->last = [
+            'id' => $id,
+            'number' => $number,
+            'total' => $values['total_amount'],
+            'giver' => $this->payerType === 'person' ? $this->pickedName : ($this->payerName ?: 'No name (loose offering)'),
+            'held' => (int) $this->db()->table('notification_outbox')->where('receipt_id', $id)->where('status', 'held')->count(),
+        ];
+
+        // ready for the next giver: the batch, the method and the account stay
+        $this->unpick();
+        $this->reset('payerName', 'reference', 'referenceDate', 'systematic', 'reportDate', 'reportReason', 'notes', 'adding');
+        $this->lines = [$this->blankLine()];
+    }
+
+    /** The giver wants the message before leaving: send this receipt's messages now. */
+    public function sendNow(): void
+    {
+        if ($this->last === null) {
+            return;
+        }
+
+        $sent = $this->step('release_held_notifications', [$this->last['id']]);
+
+        if ($sent !== null) {
+            $this->notice = ((int) $sent).' '.((int) $sent === 1 ? 'message was' : 'messages were').' handed to the sender.';
+            $this->last['held'] = 0;
+        }
+    }
+
+    /** Record the paper copy (print_receipt) and offer the page to print. */
+    public function printLast(): void
+    {
+        if ($this->last !== null && ($url = $this->printOne($this->last['id'])) !== null) {
+            $this->last['print'] = $url;
+        }
+    }
+
+    public function render()
+    {
+        $db = $this->db();
+        $batch = $this->batch();
+
+        return view('livewire.collections.desk', [
+            'accounts' => $batch && $this->method === 'cash'
+                ? $db->table('money_accounts')->where('id', $batch->money_account_id)->get(['id', 'name', 'kind'])->all()
+                : $this->accounts(),
+            'batches' => $db->select(
+                "select b.id, coalesce(b.label, 'Batch of '||to_char(b.batch_date, 'DD Mon')) as label, b.batch_date, m.name as drawer
+                   from collection_batches b join money_accounts m on m.id = b.money_account_id
+                  where b.status = 'open' and may_receive_into(b.money_account_id, 'cash') is null
+                  order by b.batch_date desc, b.created_at desc"
+            ),
+            'categories' => $db->table('giving_categories')->where('is_active', true)->orderBy('sort_order')->orderBy('name')
+                ->get(['id', 'code', 'name', 'name_local', 'requires_giver']),
+            'pledges' => $this->pickedId === null ? collect() : $db->table('pledges as p')
+                ->join('pledge_campaigns as c', 'c.id', '=', 'p.campaign_id')
+                ->join('v_pledge_progress as v', 'v.pledge_id', '=', 'p.id')
+                ->where('p.person_id', $this->pickedId)->where('p.status', 'active')
+                ->orderBy('c.name')->get(['p.id', 'c.name', 'c.category_id', 'v.outstanding']),
+            'picked' => $this->pickedId === null ? null : $db->table('people')->where('id', $this->pickedId)
+                ->first(['id', 'is_provisional', 'phone_mobile', 'membership_status']),
+            'today' => $this->today(),
+            'currency' => $this->currency(),
+            'total' => $this->total(),
+            'canChooseSabbath' => $this->allowed('receipts.report_date'),
+            'comingSabbath' => $db->scalar('select default_report_date(current_church_id(), ?::date)', [
+                preg_match('/^\d{4}-\d{2}-\d{2}$/', $this->receiptDate) && strtotime($this->receiptDate) ? $this->receiptDate : $this->today(),
+            ]),
+            'canPrint' => $this->allowed('receipts.print'),
+        ]);
+    }
+}

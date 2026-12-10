@@ -18,7 +18,8 @@ class Menu
             }
 
             if (isset($item['permission'])) {
-                return $hasChurch && $this->permissions->has($item['permission']);
+                // "a|b": either permission shows the entry
+                return $hasChurch && array_filter(explode('|', $item['permission']), fn ($code) => $this->permissions->has($code)) !== [];
             }
 
             return true;

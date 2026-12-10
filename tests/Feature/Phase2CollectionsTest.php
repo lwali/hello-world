@@ -1,0 +1,562 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Livewire\Collections;
+use App\Livewire\Settings;
+use Database\Seeders\DatabaseSeeder as Demo;
+use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+/**
+ * Phase 2: collections from the teller's desk to the Sabbath close, on screens.
+ * Every money step is the database's; these tests drive the screens and then
+ * look at what the database recorded.
+ *
+ * Posted money cannot be deleted, so the tests leave their receipts behind and
+ * never count on an empty church. (The file's name keeps it after the Phase 1
+ * tests, which put the demo people back as the seeder left them.)
+ */
+class Phase2CollectionsTest extends TestCase
+{
+    private const GRACE = '00000000-0000-4000-8000-000000000e01';
+
+    private const BARAKA = '00000000-0000-4000-8000-000000000e02';
+
+    private function category(string $code): string
+    {
+        return $this->owner()->table('giving_categories')->where('church_id', Demo::CHURCH_A)->where('code', $code)->value('id');
+    }
+
+    private function account(string $name): string
+    {
+        return $this->owner()->table('money_accounts')->where('church_id', Demo::CHURCH_A)->where('name', $name)->value('id');
+    }
+
+    private function receipt(string $id): object
+    {
+        return $this->owner()->table('receipts')->where('id', $id)->first();
+    }
+
+    private function today(): string
+    {
+        return $this->owner()->scalar('select church_today(?)', [Demo::CHURCH_A]);
+    }
+
+    /** What the ledger says the teller's first drawer holds. */
+    private function drawerBalance(): float
+    {
+        return (float) $this->owner()->scalar(
+            "select coalesce(sum(l.debit - l.credit), 0) from journal_lines l join journal_entries e on e.id = l.entry_id and e.status = 'posted'
+              where l.money_account_id = ?", [$this->account('Cash drawer 1')]
+        );
+    }
+
+    /** A teller issues a receipt at the desk, as on the screen. Returns its id. */
+    private function issue(string $user = 'teller1', array $lines = [['TITHE', '3000']], string $person = self::GRACE, array $set = []): string
+    {
+        return $this->onScreen($user, function () use ($lines, $person, $set) {
+            $desk = Livewire::test(Collections\Desk::class);
+
+            foreach ($set as $name => $value) {
+                $desk->set($name, $value);
+            }
+
+            $desk->call('pick', $person);
+
+            foreach ($lines as $i => [$code, $amount]) {
+                if ($i > 0) {
+                    $desk->call('addLine');
+                }
+                $desk->set("lines.$i.category", $this->category($code))->set("lines.$i.amount", $amount);
+            }
+
+            $desk->call('issue')->assertHasNoErrors();
+
+            return $desk->get('last')['id'];
+        });
+    }
+
+    /** The child's aunt is told by email when he gives (email needs no SMS subscription). */
+    private function auntIsTold(): void
+    {
+        $this->owner()->delete('delete from notification_contacts where subject_person_id = ?', [self::BARAKA]);
+        $this->asUser('clerk', fn () => DB::connection('staff')->insert(
+            "insert into notification_contacts (church_id, subject_person_id, recipient_name, relationship, channel, address, events)
+             values (current_church_id(), ?, 'Aunt Rehema', 'guardian', 'email', 'rehema@example.org', '{receipt_issued}')",
+            [self::BARAKA]
+        ));
+    }
+
+    public function test_screens_open_by_permission(): void
+    {
+        $this->signedIn('teller1')->get('/receipts/new')->assertOk()->assertSee('Issue the receipt')->assertSee('Cash drawer 1');
+        $this->get('/receipts')->assertOk();
+        $this->get('/batches')->assertOk()->assertSee('Open a batch');
+        $this->get('/teller-day')->assertOk()->assertSee('Count the drawer and close the day');
+        $this->get('/pledges')->assertOk()->assertDontSee('Add a campaign');
+        $this->get('/sabbaths')->assertForbidden();
+        $this->get('/approvals')->assertForbidden();
+        $this->get('/settings/messages')->assertForbidden();
+
+        $this->signedIn('treasurer')->get('/sabbaths')->assertOk()->assertSee('What each fund holds now');
+        $this->get('/approvals')->assertOk()->assertSee('Cash hand-overs to receive')->assertSee('Receipt voids to decide');
+        $this->get('/pledges')->assertOk()->assertSee('Add a campaign');
+        $this->get('/settings/messages')->assertForbidden();
+
+        // the Administrator has no posting rights (part 26): reads, and words the messages
+        $this->signedIn('admin')->get('/receipts')->assertOk()->assertDontSee('Issue a receipt');
+        $this->get('/receipts/new')->assertForbidden();
+        $this->get('/batches')->assertForbidden();
+        $this->get('/teller-day')->assertForbidden();
+        $this->get('/approvals')->assertForbidden();
+        $this->get('/pledges')->assertForbidden();
+        $this->get('/sabbaths')->assertForbidden();
+        $this->get('/settings/messages')->assertOk()->assertSee('Built-in');
+
+        // an Elder is a second person on voids, and nothing more at the desk
+        $this->signedIn('pastor')->get('/approvals')->assertOk()->assertSee('Receipt voids to decide')->assertDontSee('Cash hand-overs to receive');
+        $this->get('/receipts/new')->assertForbidden();
+
+        $this->signedIn('clerk')->get('/receipts')->assertForbidden();
+    }
+
+    public function test_a_teller_issues_a_receipt_at_the_desk(): void
+    {
+        $id = $this->issue('teller1', [['TITHE', '5,000'], ['BUILDING', '2500.50']]);
+        $receipt = $this->receipt($id);
+
+        $this->assertSame('issued', $receipt->status);
+        $this->assertNotNull($receipt->receipt_number);
+        $this->assertSame('7500.50', $receipt->total_amount);
+        $this->assertSame($this->userId('teller1'), $receipt->issued_by);
+        $this->assertSame($this->account('Cash drawer 1'), $receipt->money_account_id);
+        $this->assertSame($this->today(), $receipt->receipt_date);
+        $this->assertSame('6', date('N', strtotime($receipt->report_date)));      // reported on a Sabbath
+        $this->assertSame('posted', $this->owner()->table('journal_entries')->where('id', $receipt->journal_entry_id)->value('status'));
+        $this->assertSame(2, $this->owner()->table('receipt_lines')->where('receipt_id', $id)->count());
+
+        // it is on the list and opens
+        $this->signedIn('teller1')->get('/receipts')->assertOk()->assertSee($receipt->receipt_number)->assertSee('Grace Mushi');
+        $this->get('/receipts/'.$id)->assertOk()->assertSee($receipt->receipt_number)->assertSee('7,500.50')->assertSee('Ask for a void');
+        $this->get('/receipts/00000000-0000-4000-8000-00000000dead')->assertNotFound();
+
+        // nothing is issued without a giver or an amount, and no draft is left behind
+        $drafts = fn () => $this->owner()->table('receipts')->where('status', 'draft')->count();
+        $this->onScreen('teller1', function () {
+            Livewire::test(Collections\Desk::class)->call('issue')->assertHasErrors(['pickedId', 'lines.0.category', 'lines.0.amount']);
+            // tithe must name its giver: the database's own refusal is shown
+            Livewire::test(Collections\Desk::class)->set('payerType', 'anonymous')
+                ->set('lines.0.category', $this->category('TITHE'))->set('lines.0.amount', '1000')
+                ->call('issue')->assertHasErrors('database')->assertSee('must name the giver');
+            // a loose offering needs no name
+            Livewire::test(Collections\Desk::class)->set('payerType', 'anonymous')->set('payerName', 'Sabbath School plate')
+                ->set('lines.0.category', $this->category('SS'))->set('lines.0.amount', '12000')
+                ->call('issue')->assertHasNoErrors()->assertSee('was issued to Sabbath School plate');
+        });
+        $this->assertSame(0, $drafts());
+    }
+
+    public function test_systematic_giving_is_split_half_to_tithe_and_half_to_the_combined_offering(): void
+    {
+        $id = $this->onScreen('teller1', function () {
+            $desk = Livewire::test(Collections\Desk::class)->call('pick', self::GRACE)
+                ->set('systematic', '10,001')->call('split')
+                ->assertSet('lines.0.amount', '5000.5')->assertSet('lines.1.amount', '5000.5')
+                ->call('issue')->assertHasNoErrors();
+
+            return $desk->get('last')['id'];
+        });
+
+        $lines = $this->owner()->table('receipt_lines as l')->join('giving_categories as c', 'c.id', '=', 'l.category_id')
+            ->where('l.receipt_id', $id)->orderBy('l.line_no')->pluck('l.amount', 'c.code')->all();
+
+        $this->assertSame(['TITHE' => '5000.50', 'COMBINED' => '5000.50'], $lines);
+        $this->assertSame('10001.00', $this->receipt($id)->total_amount);
+    }
+
+    public function test_a_teller_adds_a_giver_who_is_not_on_record_and_issues_to_them(): void
+    {
+        $id = $this->onScreen('teller1', function () {
+            $desk = Livewire::test(Collections\Desk::class)
+                ->set('find', 'Mgeni Mpya')->assertSee('Add them as a new giver')
+                ->call('startAdding')->assertSet('g_first', 'Mgeni')->assertSet('g_last', 'Mpya')
+                ->set('g_phone', '0755 123 456')
+                ->call('addGiver')->assertHasNoErrors()
+                ->assertSee('Mgeni Mpya')->assertSee('Visitor, to confirm')
+                ->set('lines.0.category', $this->category('TITHE'))->set('lines.0.amount', '2000')
+                ->call('issue')->assertHasNoErrors();
+
+            // the same phone again: the database names the person already on record
+            Livewire::test(Collections\Desk::class)->set('adding', true)
+                ->set('g_first', 'Mgeni')->set('g_last', 'Tena')->set('g_phone', '+255 755 123 456')
+                ->call('addGiver')->assertHasErrors('database')->assertSee('already on record');
+
+            return $desk->get('last')['id'];
+        });
+
+        $visitor = $this->owner()->table('people')->where('id', $this->receipt($id)->person_id)->first();
+        $this->assertSame('Mpya', $visitor->last_name);
+        $this->assertSame('+255755123456', $visitor->phone_mobile);
+        $this->assertSame('non_member', $visitor->membership_status);
+        $this->assertTrue($visitor->is_provisional);
+        $this->assertSame($this->userId('teller1'), $visitor->provisional_by);
+
+        // the Clerk finds them waiting
+        $this->signedIn('clerk')->get('/people?desk=1')->assertOk()->assertSee('Mgeni')->assertSee('Visitor, to confirm');
+    }
+
+    public function test_money_goes_only_into_an_account_the_teller_may_receive_into(): void
+    {
+        // the Assistant Treasurer may issue receipts but has no drawer: cash has nowhere to go
+        $this->onScreen('assistant', function () {
+            Livewire::test(Collections\Desk::class)->assertSet('accountId', '')->assertSee('You have no cash drawer in your name')
+                ->call('pick', self::GRACE)->set('lines.0.category', $this->category('TITHE'))->set('lines.0.amount', '1000')
+                ->call('issue')->assertHasErrors('accountId');
+
+            // and naming another teller's drawer by hand is refused by the database
+            Livewire::test(Collections\Desk::class)->call('pick', self::GRACE)
+                ->set('accountId', $this->account('Cash drawer 1'))
+                ->set('lines.0.category', $this->category('TITHE'))->set('lines.0.amount', '1000')
+                ->call('issue')->assertHasErrors('database')->assertSee('You may not receive money into Cash drawer 1');
+
+            Livewire::test(Collections\Desk::class)->call('pick', self::GRACE)
+                ->set('accountId', $this->account('Main safe'))
+                ->set('lines.0.category', $this->category('TITHE'))->set('lines.0.amount', '1000')
+                ->call('issue')->assertHasErrors('database')->assertSee('You may not receive money into Main safe');
+        });
+
+        // mobile money: into the church's till, with the transaction code
+        $this->asUser('admin', fn () => DB::connection('staff')->insert(
+            "insert into money_accounts (church_id, name, kind, ledger_account_id, institution_name, account_number)
+             select current_church_id(), 'P2 M-Pesa till', 'mobile_money', id, 'Vodacom', '555111' from ledger_accounts where system_tag = 'mobile_money'
+             on conflict do nothing"
+        ));
+        $code = 'QK'.random_int(10000000, 99999999);
+
+        $this->onScreen('assistant', function () use ($code) {
+            $fill = fn () => Livewire::test(Collections\Desk::class)->set('method', 'mobile_money')
+                ->assertSet('accountId', $this->account('P2 M-Pesa till'))
+                ->call('pick', self::GRACE)->set('lines.0.category', $this->category('BUILDING'))->set('lines.0.amount', '40000');
+
+            $fill()->call('issue')->assertHasErrors('database');                         // no reference: refused
+            $fill()->set('reference', $code)->call('issue')->assertHasNoErrors();
+            $fill()->set('reference', strtolower(substr($code, 0, 2)).' '.substr($code, 2))->call('issue')->assertHasErrors('database');   // the same code again
+        });
+
+        $receipt = $this->owner()->table('receipts')->where('payment_reference', $code)->first();
+        $this->assertSame('issued', $receipt->status);
+        $this->assertSame('mobile_money', $receipt->payment_method);
+        $this->assertSame(1, $this->owner()->table('receipts')->where('payment_reference_key', $code)->where('status', 'issued')->count());
+    }
+
+    public function test_a_void_is_asked_for_by_one_person_and_decided_by_another(): void
+    {
+        $wrong = $this->issue('teller1', [['TITHE', '9000']]);
+        $kept = $this->issue('teller1', [['TITHE', '800']]);
+
+        $this->onScreen('teller1', function () use ($wrong, $kept) {
+            Livewire::test(Collections\Receipt::class, ['receipt' => $wrong])
+                ->call('requestVoid')->assertHasErrors('voidReason')
+                ->set('voidReason', 'Typed 9,000 instead of 900')->call('requestVoid')->assertHasNoErrors()
+                ->assertSee('Waiting for approval')->assertSee('You asked for this void')->assertDontSee('Approve the void')
+                ->call('approveVoid')->assertHasErrors('database');      // the database: not one's own, and not a teller's to approve
+
+            Livewire::test(Collections\Receipt::class, ['receipt' => $kept])
+                ->set('voidReason', 'Wrong giver')->call('requestVoid')->assertHasNoErrors();
+        });
+        $this->assertSame('void_requested', $this->receipt($wrong)->status);
+
+        // the list tells the second person, and an Elder approves
+        $this->signedIn('pastor')->get('/receipts')->assertOk()->assertSee('waiting for a second person to decide a void');
+        $this->get('/approvals')->assertOk()->assertSee($this->receipt($wrong)->receipt_number)->assertSee('Typed 9,000 instead of 900');
+
+        $this->onScreen('pastor', fn () => Livewire::test(Collections\Receipt::class, ['receipt' => $wrong])
+            ->assertSee('Approve the void')->call('approveVoid')->assertHasNoErrors()->assertSee('Voided'));
+
+        $voided = $this->receipt($wrong);
+        $this->assertSame('voided', $voided->status);
+        $this->assertSame($this->userId('pastor'), $voided->voided_by);
+        $this->assertNotNull($voided->void_entry_id);
+
+        // the Assistant Treasurer refuses the other, with a reason
+        $this->onScreen('assistant', fn () => Livewire::test(Collections\Receipt::class, ['receipt' => $kept])
+            ->call('rejectVoid')->assertHasErrors('rejectReason')
+            ->set('rejectReason', 'The giver is right')->call('rejectVoid')->assertHasNoErrors());
+
+        $this->assertSame('issued', $this->receipt($kept)->status);
+        $this->assertSame('The giver is right', $this->receipt($kept)->void_rejection_reason);
+
+        // the corrected receipt starts from what the voided one said
+        $this->signedIn('teller1')->get('/receipts/'.$wrong)->assertOk()->assertSee('Issue the corrected receipt');
+        $this->onScreen('teller1', function () use ($wrong) {
+            Livewire::withQueryParams(['from' => $wrong])->test(Collections\Desk::class)
+                ->assertSet('pickedId', self::GRACE)->assertSet('lines.0.amount', '9000')
+                ->set('lines.0.amount', '900')->call('issue')->assertHasNoErrors();
+        });
+    }
+
+    public function test_a_batch_is_counted_by_two_people_against_its_cash_receipts(): void
+    {
+        $batch = $this->onScreen('teller1', function () {
+            Livewire::test(Collections\Batches::class)->call('open')->assertHasErrors('label')
+                ->set('label', 'P2 divine service')->call('open')->assertHasNoErrors()->assertSee('P2 divine service');
+
+            return DB::connection('staff')->table('collection_batches')->where('label', 'P2 divine service')->where('status', 'open')->value('id');
+        });
+
+        $this->issue('teller1', [['TITHE', '6000']], self::GRACE, ['batchId' => $batch]);
+        $this->issue('teller1', [['COMBINED', '4000']], self::BARAKA, ['batchId' => $batch]);
+
+        $this->onScreen('teller1', function () use ($batch) {
+            Livewire::test(Collections\Batches::class)->assertSee('10,000.00')
+                ->call('count', $batch)
+                ->set('counted', '9000')->set('counter2', $this->userId('teller2'))
+                ->call('close')->assertHasErrors('database')->assertSee('does not match')        // the count must equal the cash receipts
+                ->set('counted', '10,000')->set('counter2', '')
+                ->call('close')->assertHasErrors('counter2')                                     // two people
+                ->set('counter2', $this->userId('teller2'))
+                ->call('close')->assertHasNoErrors()->assertSee('Counted');
+        });
+
+        $row = $this->owner()->table('collection_batches')->where('id', $batch)->first();
+        $this->assertSame('counted', $row->status);
+        $this->assertSame('10000.00', $row->counted_total);
+        $this->assertSame($this->userId('teller1'), $row->counted_by_1);
+        $this->assertSame($this->userId('teller2'), $row->counted_by_2);
+        $this->assertNotNull($row->batch_number);
+
+        // a counted batch is no longer offered at the desk, and the database refuses it
+        $this->onScreen('teller1', fn () => Livewire::test(Collections\Desk::class)->assertDontSee('P2 divine service')
+            ->call('pick', self::GRACE)->set('batchId', $batch)
+            ->set('lines.0.category', $this->category('TITHE'))->set('lines.0.amount', '500')
+            ->call('issue')->assertHasErrors('database')->assertSee('already closed'));
+    }
+
+    public function test_the_teller_hands_over_the_cash_and_closes_the_day_which_sends_the_messages(): void
+    {
+        $this->auntIsTold();
+        $receipt = $this->issue('teller1', [['COMBINED', '1500']], self::BARAKA);
+        $this->assertSame('held', $this->owner()->table('notification_outbox')->where('receipt_id', $receipt)->value('status'));
+
+        $held = $this->drawerBalance();
+        $this->assertGreaterThan(0, $held);
+
+        // the closing position, and a hand-over of everything to the safe
+        $this->onScreen('teller1', fn () => Livewire::test(Collections\TellerDay::class)
+            ->assertSee(number_format($held, 2))
+            ->call('close')->assertHasErrors('database')->assertSee('Count the cash')              // no count: refused
+            ->set('counted', (string) ($held - 500))->call('close')->assertHasErrors('database')   // a difference needs a note
+            ->call('handOver')->assertHasErrors('handTo')
+            ->set('handTo', $this->account('Main safe'))->call('handOver')->assertHasNoErrors()
+            ->assertSee('Waiting for approval'));
+
+        $handover = $this->owner()->table('money_transfers')->where('kind', 'teller_close')->where('status', 'pending_approval')
+            ->where('requested_by', $this->userId('teller1'))->first();
+        $this->assertSame(number_format($held, 2, '.', ''), $handover->amount);
+
+        // the day is closed with the cash counted; the held message goes to the sender
+        $this->onScreen('teller1', fn () => Livewire::test(Collections\TellerDay::class)
+            ->set('counted', number_format($held, 2))->call('close')->assertHasNoErrors()->assertSee('The day is closed'));
+
+        $closure = $this->owner()->table('teller_day_closures')->where('teller_user_id', $this->userId('teller1'))
+            ->where('business_date', $this->today())->first();
+        $this->assertSame(number_format($held, 2, '.', ''), $closure->counted_cash);
+        $this->assertSame('0.00', $closure->cash_difference);
+        $this->assertSame($handover->id, $closure->money_transfer_id);
+        $this->assertSame('queued', $this->owner()->table('notification_outbox')->where('receipt_id', $receipt)->value('status'));
+
+        // the teller cannot receive their own hand-over; the Assistant Treasurer does
+        $this->signedIn('teller1')->get('/approvals')->assertForbidden();
+        $this->onScreen('assistant', fn () => Livewire::test(Collections\Approvals::class)
+            ->assertSee('Tatu Teller')->assertSee(number_format($held, 2))
+            ->call('approveHandover', $handover->id)->assertHasNoErrors()->assertSee('received and posted'));
+
+        $this->assertSame('posted', $this->owner()->table('money_transfers')->where('id', $handover->id)->value('status'));
+        $this->assertSame(0.0, $this->drawerBalance());
+
+        // the day's paper receipts, in one run
+        $url = $this->onScreen('teller1', fn () => Livewire::test(Collections\TellerDay::class)
+            ->call('printDay', $closure->id)->assertHasNoErrors()->get('printUrl'));
+        $this->assertNotNull($url);
+        $number = $this->receipt($receipt)->receipt_number;
+        $this->signedIn('teller1')->get($url)->assertOk()->assertSee($number)->assertSee('Mikocheni SDA (demo)')->assertDontSee('NAKALA');
+        $this->signedIn('teller2')->get($url)->assertForbidden();           // another teller's run
+
+        // a second copy at the desk needs a reason and says COPY
+        $copy = $this->onScreen('teller1', fn () => Livewire::test(Collections\Receipt::class, ['receipt' => $receipt])
+            ->call('printCopy')->assertHasErrors('database')
+            ->set('printReason', 'Lost on the way home')->call('printCopy')->assertHasNoErrors()->get('printUrl'));
+        $this->signedIn('teller1')->get($copy)->assertOk()->assertSee('COPY / NAKALA 2');
+    }
+
+    public function test_a_message_is_sent_early_and_resent_to_a_corrected_address(): void
+    {
+        $this->auntIsTold();
+
+        $receipt = $this->onScreen('teller1', function () {
+            $desk = Livewire::test(Collections\Desk::class)->call('pick', self::BARAKA)
+                ->set('lines.0.category', $this->category('COMBINED'))->set('lines.0.amount', '700')
+                ->call('issue')->assertHasNoErrors()->assertSee('1 message is held until you close your day')
+                ->call('sendNow')->assertHasNoErrors()->assertSee('1 message was handed to the sender');
+
+            return $desk->get('last')['id'];
+        });
+
+        $this->artisan('notifications:work', ['--once' => true])->assertSuccessful();
+        $message = $this->owner()->table('notification_outbox')->where('receipt_id', $receipt)->first();
+        $this->assertSame('sent', $message->status);
+
+        // another teller cannot resend it; the one who issued it can, to a corrected address
+        $this->onScreen('teller2', fn () => Livewire::test(Collections\Receipt::class, ['receipt' => $receipt])
+            ->assertDontSee('Send again')
+            ->set('resending', $message->id)->set('resendAddress', 'x@example.org')->call('resend')->assertHasErrors('database'));
+
+        $this->onScreen('teller1', fn () => Livewire::test(Collections\Receipt::class, ['receipt' => $receipt])
+            ->assertSee('Aunt Rehema')->assertSee('Sent')
+            ->call('startResend', $message->id)->assertSet('resendAddress', 'rehema@example.org')
+            ->set('resendAddress', 'rehema.new@example.org')->call('resend')->assertHasNoErrors());
+
+        $copy = $this->owner()->table('notification_outbox')->where('resend_of', $message->id)->first();
+        $this->assertSame('rehema.new@example.org', $copy->recipient_address);
+        $this->assertSame($message->rendered_body, $copy->rendered_body);
+        $this->assertSame('queued', $copy->status);
+    }
+
+    public function test_the_treasurer_closes_a_sabbath_once_the_batches_and_the_tellers_days_are_closed(): void
+    {
+        // the latest Sabbath that has come; today's receipts belong to the coming one
+        $sabbath = $this->owner()->scalar('select coalesce(last_closed_sabbath(?) + 7, last_sabbath_on_or_before(church_today(?)))', [Demo::CHURCH_A, Demo::CHURCH_A]);
+        if ($sabbath > $this->today()) {
+            $this->markTestSkipped('The latest Sabbath is already closed in this test database.');
+        }
+
+        $receipt = $this->issue('teller1', [['TITHE', '2000']], self::GRACE, ['receiptDate' => $sabbath]);
+        $this->assertSame($sabbath, $this->receipt($receipt)->report_date);
+
+        // a teller's day is open: the Sabbath shows what is in the way and cannot be closed
+        $this->onScreen('treasurer', fn () => Livewire::test(Collections\Sabbaths::class)
+            ->call('show', $sabbath)->assertSee("teller's day")->assertSee('In the way of closing')
+            ->call('close', $sabbath)->assertHasErrors('database')->assertSee('is not closed'));
+
+        // the supervisor closes that day for the teller (the cash is counted as the ledger has it)
+        $this->onScreen('treasurer', fn () => Livewire::test(Collections\TellerDay::class)
+            ->set('teller', $this->userId('teller1'))->set('date', $sabbath)
+            ->assertSee("Tatu Teller's day")
+            ->set('counted', number_format($this->drawerBalance(), 2, '.', ''))
+            ->call('close')->assertHasNoErrors());
+
+        $this->onScreen('treasurer', fn () => Livewire::test(Collections\Sabbaths::class)
+            ->call('show', $sabbath)->assertDontSee('In the way of closing')
+            ->set('closeNotes', 'Agrees with the count')->call('close', $sabbath)->assertHasNoErrors()->assertSee('Closed'));
+
+        $closure = $this->owner()->table('sabbath_closures')->where('church_id', Demo::CHURCH_A)->where('report_date', $sabbath)->first();
+        $this->assertSame('closed', $closure->status);
+        $this->assertSame($this->userId('treasurer'), $closure->closed_by);
+
+        // a receipt dated that Sabbath now goes to the next one
+        $late = $this->issue('teller1', [['TITHE', '300']], self::GRACE, ['receiptDate' => $sabbath]);
+        $next = date('Y-m-d', strtotime($sabbath.' +7 days'));
+        $this->assertSame($next, $this->receipt($late)->report_date);
+
+        // reopen (with a reason), move the forgotten envelope onto it, and close again
+        $this->onScreen('treasurer', function () use ($sabbath, $late) {
+            Livewire::test(Collections\Receipt::class, ['receipt' => $late])
+                ->set('newSabbath', $sabbath)->set('moveReason', 'Envelope found on Sunday')
+                ->call('move')->assertHasErrors('database');                                   // that Sabbath is closed
+
+            Livewire::test(Collections\Sabbaths::class)->call('show', $sabbath)
+                ->call('reopen', $sabbath)->assertHasErrors('reopenReason')
+                ->set('reopenReason', 'A forgotten envelope')->call('reopen', $sabbath)->assertHasNoErrors()->assertSee('Reopened');
+
+            Livewire::test(Collections\Receipt::class, ['receipt' => $late])
+                ->set('newSabbath', $sabbath)->set('moveReason', 'Envelope found on Sunday')
+                ->call('move')->assertHasNoErrors()->assertSee('Envelope found on Sunday');
+        });
+        $this->assertSame($sabbath, $this->receipt($late)->report_date);
+
+        $this->onScreen('treasurer', function () use ($sabbath) {
+            Livewire::test(Collections\TellerDay::class)->set('teller', $this->userId('teller1'))->set('date', $sabbath)
+                ->set('counted', number_format($this->drawerBalance(), 2, '.', ''))->call('close')->assertHasNoErrors();
+            Livewire::test(Collections\Sabbaths::class)->call('close', $sabbath)->assertHasNoErrors();
+        });
+
+        $this->assertSame(2, $this->owner()->table('sabbath_closures')->where('church_id', Demo::CHURCH_A)->where('report_date', $sabbath)->value('times_closed'));
+
+        // a teller may not move a receipt
+        $this->onScreen('teller1', fn () => Livewire::test(Collections\Receipt::class, ['receipt' => $receipt])
+            ->assertDontSee('Move to another Sabbath')
+            ->set('newSabbath', $next)->set('moveReason', 'x')->call('move')->assertHasErrors('database'));
+    }
+
+    public function test_pledges_are_set_up_by_the_office_and_paid_through_receipts(): void
+    {
+        $name = 'P2 roof '.random_int(1000, 9999);
+
+        // a teller writes down pledges but sets up no campaign: the database refuses
+        $this->onScreen('teller1', fn () => Livewire::test(Collections\Pledges::class)
+            ->set('editing', 'new')->set('c_name', $name)->set('c_category', $this->category('BUILDING'))->set('c_start', $this->today())
+            ->call('saveCampaign')->assertHasErrors('database')->assertSee('pledges.manage'));
+
+        $this->onScreen('treasurer', fn () => Livewire::test(Collections\Pledges::class)
+            ->call('edit', 'new')->set('c_name', $name)->set('c_category', $this->category('BUILDING'))->set('c_goal', '5,000,000')
+            ->call('saveCampaign')->assertHasNoErrors()->assertSee($name));
+
+        $campaign = $this->owner()->table('pledge_campaigns')->where('name', $name)->first();
+        $this->assertSame('5000000.00', $campaign->goal_amount);
+
+        $this->onScreen('teller1', fn () => Livewire::test(Collections\Pledges::class)
+            ->call('startPledge')->call('savePledge')->assertHasErrors(['pickedId', 'p_campaign', 'p_amount'])
+            ->call('pick', self::GRACE)->set('p_campaign', $campaign->id)->set('p_amount', '10000')->set('p_frequency', 'monthly')
+            ->call('savePledge')->assertHasNoErrors()->assertSee('Grace Mushi'));
+
+        $pledge = $this->owner()->table('pledges')->where('campaign_id', $campaign->id)->first();
+        $this->assertSame('office', $pledge->entered_via);
+        $this->assertSame($this->userId('teller1'), $pledge->entered_by);
+
+        // the desk offers the pledge on a line of the campaign's giving; paying it in full fulfils it
+        $this->onScreen('teller1', fn () => Livewire::test(Collections\Desk::class)->call('pick', self::GRACE)
+            ->set('lines.0.category', $this->category('BUILDING'))->assertSee($name)
+            ->set('lines.0.amount', '4000')->set('lines.0.pledge', $pledge->id)
+            ->call('issue')->assertHasNoErrors());
+        $this->assertSame('active', $this->owner()->table('pledges')->where('id', $pledge->id)->value('status'));
+        $this->assertSame('6000.00', $this->owner()->table('v_pledge_progress')->where('pledge_id', $pledge->id)->value('outstanding'));
+
+        $this->onScreen('teller1', fn () => Livewire::test(Collections\Desk::class)->call('pick', self::GRACE)
+            ->set('lines.0.category', $this->category('BUILDING'))->set('lines.0.amount', '6000')->set('lines.0.pledge', $pledge->id)
+            ->call('issue')->assertHasNoErrors());
+        $this->assertSame('fulfilled', $this->owner()->table('pledges')->where('id', $pledge->id)->value('status'));
+
+        // the Clerk has neither permission
+        $this->signedIn('clerk')->get('/pledges')->assertForbidden();
+    }
+
+    public function test_the_administrator_words_the_churchs_messages(): void
+    {
+        $key = 'receipt_issued|email|en|contact';
+        $this->owner()->delete('delete from notification_templates where church_id = ?', [Demo::CHURCH_A]);
+
+        try {
+            $this->onScreen('admin', fn () => Livewire::test(Settings\Messages::class)
+                ->call('edit', $key)->assertSet('subject', '{{giver_name}} gave at {{church_name}}')
+                ->set('body', 'Shalom {{recipient_name}}, {{giver_nam}} gave {{total}}.')
+                ->call('save')->assertHasErrors('body')                                     // a name the database does not fill in
+                ->set('body', "Shalom {{recipient_name}},\n{{giver_name}} gave {{currency}} {{total}}. Receipt {{receipt_number}}.")
+                ->assertSee('Shalom Juma Mushi')
+                ->call('save')->assertHasNoErrors()->assertSee("The church's own"));
+
+            // the church's wording is used for the next receipt's message
+            $this->auntIsTold();
+            $receipt = $this->issue('teller1', [['COMBINED', '250']], self::BARAKA);
+            $body = $this->owner()->table('notification_outbox')->where('receipt_id', $receipt)->value('rendered_body');
+            $this->assertStringStartsWith("Shalom Aunt Rehema,\nBaraka Mushi gave TZS 250.00. Receipt ", $body);
+
+            // and the built-in wording comes back when the church's own is removed
+            $this->onScreen('admin', fn () => Livewire::test(Settings\Messages::class)->call('remove', $key)->assertHasNoErrors()->assertSee('The built-in wording is used again'));
+            $this->assertSame(0, $this->owner()->table('notification_templates')->where('church_id', Demo::CHURCH_A)->count());
+        } finally {
+            $this->owner()->delete('delete from notification_templates where church_id = ?', [Demo::CHURCH_A]);
+        }
+    }
+}

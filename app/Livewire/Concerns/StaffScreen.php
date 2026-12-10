@@ -13,7 +13,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * What every staff screen shares.
  *
- * A screen names the permission that opens it (PERMISSION, asked of the
+ * A screen names the permission that opens it (PERMISSION, or "a|b" for
+ * either of two; asked of the
  * database on every request) or says it is for platform admins (PLATFORM).
  * That only decides what is shown: each write is checked again by the
  * database, whose refusal is shown to the user in its own words.
@@ -38,9 +39,37 @@ trait StaffScreen
         }
     }
 
+    /** "a|b" asks for either permission. */
     protected function allowed(string $permission): bool
     {
-        return app(Permissions::class)->has($permission);
+        foreach (explode('|', $permission) as $code) {
+            if (app(Permissions::class)->has($code)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    protected function userId(): string
+    {
+        return (string) Auth::id();
+    }
+
+    /** The church's own date (its time zone), as the database sees it. */
+    protected function today(): string
+    {
+        return (string) $this->db()->scalar('select church_today()');
+    }
+
+    protected function timezone(): string
+    {
+        return (string) $this->db()->table('churches')->where('id', $this->churchId())->value('timezone');
+    }
+
+    protected function currency(): string
+    {
+        return (string) $this->db()->table('churches')->where('id', $this->churchId())->value('currency_code');
     }
 
     protected function churchId(): string

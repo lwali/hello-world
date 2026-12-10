@@ -2,7 +2,8 @@
 
 /*
 | The staff menu. An entry is shown only when the database says the user holds
-| its permission in the current church (has_permission). "route" is missing
+| its permission in the current church (has_permission; "a|b" means either
+| of two). "route" is missing
 | until the screen is built; the entry then shows the phase it arrives in.
 | "active" names the routes on which the entry is shown as the current one.
 | "platform" entries are for platform admins only.
@@ -13,11 +14,13 @@ return [
     ['label' => 'People', 'permission' => 'members.view', 'route' => 'people.index', 'active' => 'people.*'],
     ['label' => 'Households', 'permission' => 'members.view', 'route' => 'households.index', 'active' => 'households.*'],
     ['label' => 'Groups', 'permission' => 'members.view', 'route' => 'groups.index', 'active' => 'groups.*'],
-    ['label' => 'Receipts', 'permission' => 'receipts.view', 'phase' => 2],
-    ['label' => 'Issue a receipt', 'permission' => 'receipts.create', 'phase' => 2],
-    ['label' => 'Teller day close', 'permission' => 'batches.close', 'phase' => 2],
-    ['label' => 'Supervise tellers', 'permission' => 'tellers.supervise', 'phase' => 2],
-    ['label' => 'Sabbath close', 'permission' => 'sabbath.close', 'phase' => 2],
+    ['label' => 'Issue a receipt', 'permission' => 'receipts.create', 'route' => 'receipts.create'],
+    ['label' => 'Receipts', 'permission' => 'receipts.view', 'route' => 'receipts.index', 'active' => ['receipts.index', 'receipts.show']],
+    ['label' => 'Collection batches', 'permission' => 'receipts.create|batches.close', 'route' => 'batches.index'],
+    ['label' => 'Teller day close', 'permission' => 'receipts.create|tellers.supervise', 'route' => 'teller-day'],
+    ['label' => 'Tellers and approvals', 'permission' => 'tellers.supervise|transfers.approve|receipts.void.approve', 'route' => 'approvals'],
+    ['label' => 'Sabbath close', 'permission' => 'sabbath.close', 'route' => 'sabbaths'],
+    ['label' => 'Pledges', 'permission' => 'pledges.manage|receipts.create', 'route' => 'pledges'],
     ['label' => 'Transfers and banking', 'permission' => 'transfers.create', 'phase' => 3],
     ['label' => 'Reconciliation', 'permission' => 'bank.reconcile', 'phase' => 3],
     ['label' => 'Expense requests', 'permission' => 'expenses.request', 'phase' => 4],
@@ -29,6 +32,7 @@ return [
     ['label' => 'Users and roles', 'permission' => 'users.manage', 'route' => 'users.index', 'active' => ['users.*', 'roles.*']],
     ['label' => 'Money accounts', 'permission' => 'settings.manage', 'route' => 'money-accounts.index'],
     ['label' => 'Church settings', 'permission' => 'settings.manage', 'route' => 'settings.church'],
+    ['label' => 'Message wording', 'permission' => 'notifications.templates', 'route' => 'settings.messages'],
     ['label' => 'Audit log', 'permission' => 'audit.view', 'phase' => 6],
 
     ['label' => 'Churches and subscriptions', 'platform' => true, 'route' => 'platform.churches', 'active' => 'platform.churches*'],
