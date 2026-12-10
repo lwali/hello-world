@@ -1,4 +1,4 @@
--- Smoke test: run on a fresh database after 001-028 as a superuser.
+-- Smoke test: run on a fresh database after 001-031 as a superuser.
 -- Sabbath report dates are tested at the end; that part expects to run after Saturday 5 December 2026.
 -- Creates roles "tester", "worker" and "member_tester". Lines marked must ERROR are expected to fail.
 \set ON_ERROR_STOP 1
@@ -2771,5 +2771,96 @@ SELECT discard_payment_voucher(:'rem31');                                       
 SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
 SELECT discard_payment_voucher(:'rem31');
 SELECT count(*) AS discarded FROM payments WHERE id = :'rem31';                                             -- 0
+\echo '--- part 31: opening balances are typed, signed off by the Treasurer and reopened with a reason'
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT balance AS local_before FROM v_fund_balances WHERE code = 'LOCAL' \gset
+SELECT balance AS building_before FROM v_fund_balances WHERE code = 'BUILDING' \gset
+SELECT amount_due AS tithe_before FROM v_remittance_due WHERE code = 'TITHE' \gset
+SELECT balance AS safe_before FROM v_money_account_balances WHERE money_account_id = '00000000-0000-0000-0000-0000000000d2' \gset
+\set ON_ERROR_STOP 0
+SELECT sign_off_opening_balances();                                                                         -- nothing typed: must ERROR
+INSERT INTO opening_balances (church_id, as_of_date) VALUES (current_church_id(), church_today());          -- not through the step: must ERROR
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';
+SELECT save_opening_balances(church_today(), '[]');                                                         -- a teller: must ERROR
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT save_opening_balances('2026-11-30', '[]');                                                           -- November is closed: must ERROR
+\set ON_ERROR_STOP 1
+-- typed wrong first: the building fund would take the safe below zero
+SELECT save_opening_balances(church_today(),
+       (SELECT jsonb_agg(jsonb_build_object('fund_id', f.id, 'money_account_id', x.acc, 'amount', x.amount))
+          FROM (VALUES ('LOCAL', '00000000-0000-0000-0000-0000000000d2'::uuid, 50000),
+                       ('BUILDING', '00000000-0000-0000-0000-0000000000d2'::uuid, -9000000)) AS x(code, acc, amount)
+          JOIN funds f ON f.code = x.code)) IS NOT NULL AS typed;
+SELECT status, lines_count, total_amount FROM v_opening_balances;                                           -- draft, 2
+SELECT balance = :'local_before' AS a_draft_is_not_in_the_ledger FROM v_fund_balances WHERE code = 'LOCAL'; -- t
+\set ON_ERROR_STOP 0
+SELECT sign_off_opening_balances();                                                                         -- the safe below zero: must ERROR
+\set ON_ERROR_STOP 1
+-- typed again; a fund may start below zero as the church's books have it, a money account may not
+SELECT save_opening_balances(church_today(),
+       (SELECT jsonb_agg(jsonb_build_object('fund_id', f.id, 'money_account_id', x.acc, 'amount', x.amount))
+          FROM (VALUES ('LOCAL', '00000000-0000-0000-0000-0000000000d2'::uuid, 50000),
+                       ('BUILDING', '00000000-0000-0000-0000-0000000000d2'::uuid, -7000),
+                       ('TITHE', '00000000-0000-0000-0000-0000000000d3'::uuid, 20000.50)) AS x(code, acc, amount)
+          JOIN funds f ON f.code = x.code), 'From the 2026 cash book') IS NOT NULL AS typed_again;
+\set ON_ERROR_STOP 0
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a3';
+SELECT sign_off_opening_balances();                                                                         -- the Assistant Treasurer: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT sign_off_opening_balances() IS NOT NULL AS signed_off;
+SELECT status, times_signed_off, signed_off_by_name, entry_number IS NOT NULL AS posted, total_amount FROM v_opening_balances;   -- signed_off, 1, Treasurer A, t, 63000.50
+SELECT a.code, f.code AS fund, m.name AS account, l.debit, l.credit
+FROM journal_lines l JOIN opening_balances b ON b.journal_entry_id = l.entry_id
+JOIN ledger_accounts a ON a.id = l.account_id JOIN funds f ON f.id = l.fund_id
+LEFT JOIN money_accounts m ON m.id = l.money_account_id ORDER BY l.line_no;        -- building out of the safe and 3900; local into the safe and 3900; tithe into the bank and 2100
+SELECT (SELECT balance FROM v_fund_balances WHERE code = 'LOCAL') - :'local_before' AS local_up,
+       (SELECT balance FROM v_fund_balances WHERE code = 'BUILDING') - :'building_before' AS building_down,
+       (SELECT amount_due FROM v_remittance_due WHERE code = 'TITHE') - :'tithe_before' AS tithe_owed_up,
+       (SELECT balance FROM v_money_account_balances WHERE money_account_id = '00000000-0000-0000-0000-0000000000d2') - :'safe_before' AS safe_up;   -- 50000, -7000, 20000.50, 43000
+SELECT journal_entry_id AS ob_entry FROM opening_balances \gset
+\set ON_ERROR_STOP 0
+SELECT save_opening_balances(church_today(), '[]');                                                         -- signed off: must ERROR
+SELECT sign_off_opening_balances();                                                                         -- already signed off: must ERROR
+SELECT reverse_manual_entry(:'ob_entry', 'not this way');                                                   -- only by reopening: must ERROR
+SELECT reopen_opening_balances(' ');                                                                        -- no reason: must ERROR
+INSERT INTO journal_entries (church_id, entry_date, source_type, description, status)
+VALUES (current_church_id(), church_today(), 'opening_balance', 'By hand', 'posted');                       -- not through the sign-off: must ERROR
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';
+SELECT reopen_opening_balances('teller wants it');                                                          -- a teller: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT reopen_opening_balances('The tithe figure was last month''s');
+SELECT status, reopen_reason, entry_number IS NULL AS no_entry FROM v_opening_balances;                     -- draft, the reason, t
+SELECT (SELECT balance FROM v_fund_balances WHERE code = 'LOCAL') = :'local_before' AS local_back,
+       (SELECT amount_due FROM v_remittance_due WHERE code = 'TITHE') = :'tithe_before' AS tithe_back;      -- t, t
+SELECT sign_off_opening_balances() IS NOT NULL AS signed_again;
+SELECT status, times_signed_off FROM v_opening_balances;                                                    -- signed_off, 2
+
+\echo '--- part 31: the month close and year end as the screen sees them, the Treasurer report, current balances'
+SELECT period_no, status, close_blocker, can_reopen FROM v_accounting_periods
+ WHERE start_date BETWEEN '2026-10-01' AND '2026-12-01' ORDER BY start_date;                                -- 10 closed f; 11 closed t; 12 open not_ended f
+SELECT accounting_period_open_work(id) FROM accounting_periods WHERE start_date = '2026-12-01';
+SELECT name, status, open_months, close_blocker, can_reopen FROM v_fiscal_years ORDER BY start_date;        -- 2026 open 1 not_ended f (and the next year once it is near)
+SELECT r ->> 'from' AS from_date, jsonb_array_length(r -> 'sabbaths') AS sabbaths, jsonb_array_length(r -> 'funds') > 0 AS has_funds
+FROM treasurer_report('2026-12-01', '2026-12-31') r;                                                        -- 2026-12-01, 4, t
+-- each fund: held at the start + collected - paid out + other = held at the end, and the end is the fund's balance
+SELECT bool_and((f ->> 'held_at_start')::numeric + (f ->> 'collected')::numeric - (f ->> 'paid_out')::numeric + (f ->> 'other')::numeric
+                = (f ->> 'held_at_end')::numeric) AS report_adds_up,
+       bool_and((f ->> 'held_at_end')::numeric = b.balance) AS ends_at_the_fund_balance
+FROM jsonb_array_elements(treasurer_report('2026-11-01', church_today() + 28) -> 'funds') f
+JOIN v_fund_balances b ON b.fund_id = (f ->> 'fund_id')::uuid;                                              -- t, t
+SELECT (SELECT sum((f ->> 'balance')::numeric) FROM jsonb_array_elements(b -> 'funds') f)
+     = (SELECT sum((a ->> 'balance')::numeric) FROM jsonb_array_elements(b -> 'accounts') a) + (b ->> 'other_assets')::numeric AS funds_equal_money
+FROM current_balances() b;                                                                                  -- t
+SELECT s -> 'opening_balances' ->> 'status' AS opening, (s ->> 'people')::int > 0 AS has_people, s ->> 'fiscal_year' AS fiscal_year
+FROM go_live_status() s;                                                                                    -- signed_off, t, 2026
+\set ON_ERROR_STOP 0
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';
+SELECT treasurer_report('2026-12-01', '2026-12-31');                                                        -- a teller: must ERROR
+SELECT current_balances();                                                                                  -- a teller: must ERROR
+SELECT go_live_status();                                                                                    -- a teller: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
 RESET ROLE;
 \echo '=== smoke test finished'

@@ -14,7 +14,7 @@
 | lets you do" at the foot.
 |
 | A message that is not here is shown as the database wrote it, in English.
-| This file covers the steps of the screens built so far (Phases 0 to 4); each
+| This file covers the steps of the screens built so far (Phases 0 to 5); each
 | later phase adds the messages of its own steps.
 */
 return [
@@ -306,6 +306,51 @@ return [
     'Fund % owes % and % is already on a remittance that is not yet paid, so % cannot be remitted' => 'Mfuko %1 unadaiwa %2 na %3 tayari ziko kwenye mawasilisho ambayo bado hayajalipwa, hivyo %4 haziwezi kuwasilishwa',
     'Fund % owes %, less than the % to remit' => 'Mfuko %1 unadaiwa %2, pungufu ya %3 za kuwasilisha',
 
+    // ---- the month close and the year end (parts 16 and 21) ----------------------------------------------------------------
+    'The period % to % has not ended yet; it cannot be closed' => 'Kipindi cha %1 hadi %2 bado hakijaisha; hakiwezi kufungwa',
+    'Close the earlier period starting % first; months close in order' => 'Funga kwanza kipindi cha awali kinachoanza %; miezi hufungwa kwa mpangilio',
+    'Close the report for Sabbath % first; a month closes only after its last Sabbath is closed' => 'Funga kwanza taarifa ya Sabato ya %; mwezi hufungwa tu baada ya Sabato yake ya mwisho kufungwa',
+    'Give a reason for reopening the period % to %' => 'Eleza sababu ya kufungua tena kipindi cha %1 hadi %2',
+    'Give a reason for reopening the period' => 'Eleza sababu ya kufungua tena kipindi',
+    'Only the latest closed period (starting %) can be reopened' => 'Ni kipindi kilichofungwa mwisho (kinachoanza %) tu kinachoweza kufunguliwa tena',
+    'The fiscal year is closed; reopen it first' => 'Mwaka wa fedha umefungwa; ufungue tena kwanza',
+    'A closed accounting period cannot be changed; reopen it first' => 'Kipindi kilichofungwa hakiwezi kubadilishwa; kifungue tena kwanza',
+    'A closed accounting period cannot be deleted' => 'Kipindi kilichofungwa hakiwezi kufutwa',
+    'There is no open period that has ended' => 'Hakuna kipindi kilicho wazi ambacho kimeisha',
+    'Accounting period not found' => 'Kipindi hakikupatikana',
+    'The period % to % is already closed' => 'Kipindi cha %1 hadi %2 kimeshafungwa',
+    'That period is not closed' => 'Kipindi hicho hakijafungwa',
+    'Accounting period for % is closed' => 'Kipindi cha tarehe % kimefungwa',
+    'No accounting period covers %; create the fiscal year first' => 'Hakuna kipindi kinachojumuisha %; tengeneza mwaka wa fedha kwanza',
+    'No fiscal year to close' => 'Hakuna mwaka wa fedha wa kufunga',
+    'Fiscal year % is already closed' => 'Mwaka wa fedha % umeshafungwa',
+    'Fiscal year % has not ended yet (it ends on %)' => 'Mwaka wa fedha %1 bado haujaisha (unaisha %2)',
+    'Close the earlier fiscal year first; years close in order' => 'Funga kwanza mwaka wa fedha wa awali; miaka hufungwa kwa mpangilio',
+    'Fiscal year % still has % open month(s); close every month before the year' => 'Mwaka wa fedha %1 bado una miezi %2 iliyo wazi; funga kila mwezi kabla ya mwaka',
+    'Give a reason for reopening the fiscal year' => 'Eleza sababu ya kufungua tena mwaka wa fedha',
+    'Fiscal year not found' => 'Mwaka wa fedha haukupatikana',
+    'Fiscal year % is not closed' => 'Mwaka wa fedha % haujafungwa',
+    'Only the latest closed fiscal year can be reopened' => 'Ni mwaka wa fedha uliofungwa mwisho tu unaoweza kufunguliwa tena',
+    'A fiscal year is closed with close_fiscal_year and reopened with reopen_fiscal_year' => 'Mwaka wa fedha hufungwa na kufunguliwa tena kwenye skrini ya Kufunga mwezi',
+
+    // ---- opening balances, the Treasurer report and current balances (part 31) ------------------------------------------
+    'Give the date the opening balances are for' => 'Andika tarehe ya salio la kuanzia',
+    'Write how much of each fund is in each money account' => 'Andika kiasi cha kila mfuko kilichomo kwenye kila akaunti ya fedha',
+    'The opening balances are signed off; reopen them with a reason to change a figure' => 'Salio la kuanzia limetiwa saini; lifungue tena kwa sababu ili kubadilisha kiasi',
+    'Fund not found' => 'Mfuko haukupatikana',
+    'Money account not found' => 'Akaunti ya fedha haikupatikana',
+    'An amount has at most two decimal places' => 'Kiasi kina desimali mbili tu',
+    'Type the opening balances first; there is nothing to sign off' => 'Andika salio la kuanzia kwanza; hakuna cha kutia saini',
+    'The opening balances are already signed off' => 'Salio la kuanzia limeshatiwa saini',
+    'Money account % would start below zero (%); a drawer, safe or bank account cannot hold less than nothing' => 'Akaunti ya fedha %1 ingeanza chini ya sifuri (%2); droo, sefu au akaunti ya benki haiwezi kuwa na pungufu ya sifuri',
+    'The chart of accounts has no opening balance account (system tag opening_balance)' => 'Orodha ya akaunti haina akaunti ya salio la kuanzia',
+    'Give a reason for reopening the opening balances' => 'Eleza sababu ya kufungua tena salio la kuanzia',
+    'The opening balances are not signed off' => 'Salio la kuanzia halijatiwa saini',
+    'An opening balance entry is posted only by signing off the opening balances' => 'Ingizo la salio la kuanzia huingizwa tu kwa kutia saini salio la kuanzia',
+    'The opening balance entry is taken back only by reopening the opening balances' => 'Ingizo la salio la kuanzia huondolewa tu kwa kufungua tena salio la kuanzia',
+    'Give the period of the report, from its first day to its last' => 'Andika kipindi cha taarifa, kuanzia siku yake ya kwanza hadi ya mwisho',
+    'The Treasurer report covers a year at most' => 'Taarifa ya Mhazini inahusu mwaka mmoja tu kwa zaidi',
+
     // ---- the states the database names inside a message ("this one is %") -------------------------------------------------
     'draft' => 'rasimu',
     'submitted' => 'linasubiri idhini',
@@ -352,4 +397,15 @@ return [
     'ask for a payment void' => 'kuomba malipo yafutwe',
     'approve this void or reversal' => 'kuidhinisha kufuta au kutengua huku',
     'reject this void or reversal' => 'kukataa kufuta au kutengua huku',
+    'close an accounting period' => 'kufunga mwezi',
+    'reopen an accounting period' => 'kufungua tena mwezi',
+    'close a fiscal year' => 'kufunga mwaka wa fedha',
+    'reopen a fiscal year' => 'kufungua tena mwaka wa fedha',
+    'post a journal entry' => 'kuingiza ingizo la leja',
+    'type the opening balances' => 'kuandika salio la kuanzia',
+    'sign off the opening balances' => 'kutia saini salio la kuanzia',
+    'reopen the opening balances' => 'kufungua tena salio la kuanzia',
+    'see the Treasurer report' => 'kuona Taarifa ya Mhazini',
+    'see the current balances' => 'kuona salio la sasa',
+    'see how ready the church is to start' => 'kuona maandalizi ya kanisa ya kuanza',
 ];
