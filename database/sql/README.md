@@ -29,6 +29,7 @@ Extensions used (all standard contrib, available on RDS, Azure, Cloud SQL and Su
 | `021_fiscal_year_rollover_year_end_church_setup.sql` | The next fiscal year is created automatically; the year-end step (`close_fiscal_year`, `reopen_fiscal_year`); `onboard_church` and `church_setup_status`, so a new church can issue a receipt on day one |
 | `022_expense_request_steps.sql` | Submit, approve, reject and cancel steps for expense requests; a voucher pays only an approved request and never more than it; voiding the payment sets the request back |
 | `023_reconcile_deposits_payments_charges.sql` | Bank deposits and payments by bank or mobile money carry a reference and are matched to the statement like receipts; bank charges are recorded from the statement; a batch is marked deposited when its deposit is approved |
+| `024_church_setup_users_members_steps.sql` | What the Phase 1 screens need: a permission check in the database on members, users, roles, settings and money accounts; guarded logins and invitation links; a church always keeps an Administrator; `save_church`, `save_organization` and `church_administrators` for the platform admin |
 | `tests/smoke_test.sql` | End-to-end test: two churches, people search, receipts, voids, deposit, remittance, expense, budget, notifications held until the teller closes the day, subscriptions and the SMS rule, SMS credit, teller position, bulk printing, reconciliation by reference, member logins, member collections, the members' chat and self sign-up, Sabbath report dates and closing a Sabbath, fund transfers, payer floats, voiding one payment line, the fund statement, no negative fund balances, the member statement, member pledges and their lock, the process flow defects and decisions of parts 15 to 18 (permissions on every money step, closes in order, the cash count, the teller's hand-over, two-person voids and reversals, the grace after a lapse), the review's other recommendations of parts 20 to 23 (supervising tellers, the active person rule, fulfilled pledges, the fiscal year roll-over and year end, church setup, expense request steps, reconciliation of deposits, payments and charges), and the checks that must fail |
 
 Run the files in order on an empty database. They create three database roles without login: `app_user` (the staff web app), `notification_worker` (the message sender) and `member_app` (the future member app). Give each deployed login role membership in the one it needs. Then, for each new church:
@@ -45,6 +46,8 @@ SELECT onboard_church('<that id>', '<user id of the first Administrator>', '2027
 SELECT onboard_church('<that id>', '<user id>', NULL,
        '[{"name": "NBC current", "kind": "bank", "institution_name": "NBC", "account_number": "..."}]');
 ```
+
+From the app a platform admin does the same without writing to a table (part 24): `SELECT save_church('{"name": "Temeke SDA Church", "code": "temeke", "conference_id": "..."}')` returns the new church's id, and `onboard_church` follows.
 
 Later fiscal years are created automatically (part 21); nobody has to remember it before 1 January.
 
@@ -474,6 +477,45 @@ The other half of finding 15 is one word per idea on the screens. The database k
 - **Matching.** `match_statement_references(account)` marks statement lines that match a receipt, a posted transfer or a paid voucher by reference and amount. `v_document_reconciliation` shows each transfer and voucher as `reconciled`, `matched`, `amount_differs` or `not_on_statement`. `v_statement_lines_unmatched` lists what is left on the statement, in and out, and says which kind of record carries the same reference.
 - **Bank charges.** `record_bank_charge(statement_line [, fund, description, entry_date])` posts a charge from its statement line to *Bank and mobile money charges*, against the local church budget unless a fund is given, and marks the line reconciled. It needs `bank.reconcile` and `ledger.post`.
 - **Batches.** `link_batches_to_deposit(transfer, batches)` names the counted batches a deposit carries. They become `deposited` when the transfer is approved, and are set free if it is rejected, cancelled or deleted. `v_batch_deposits` shows each counted batch and where its money went.
+
+## Setting up a church and its people (part 24)
+
+Part 24 was written with the Phase 1 screens (church setup, users and members). It adds no new record; it makes the database the judge of who may change the records those screens keep, and gives the platform admin the steps that were missing.
+
+### Permissions on the Phase 1 records
+
+Until part 24 only the money steps checked a permission (part 15); any signed-in staff user of a church could change its people, users, roles, settings and money accounts with a direct write. Now each of these tables has a guard (`permission_guard`) that asks `has_permission` on every insert, update and delete:
+
+| Permission | Tables |
+|---|---|
+| `members.manage` | `people`, `membership_events`, `parent_child`, `marriages`, `households`, `household_members`, `group_types`, `groups`, `group_roles`, `group_memberships`, `contact_points` |
+| `notifications.manage` or `members.manage` | `notification_contacts`, `notification_preferences` |
+| `users.manage` | `church_users`, `church_user_roles`, `roles`, `role_permissions` |
+| `settings.manage` | `church_settings`, `money_accounts`, `money_account_users`, and the church's own row in `churches` |
+
+The check applies to a direct write by the staff app for a signed-in user (`app_is_acting()`). It does not apply to a platform admin, to the platform operator (no `app.current_user_id`: migrations, imports, seeders), or inside the database's own `SECURITY DEFINER` steps such as `onboard_church` and the member app's functions, which carry their own checks. A refusal raises SQLSTATE 42501 with the wording of part 15: *You do not have permission to add or change people (members.manage)*.
+
+Two things follow for the screens of later phases. Money accounts are set up by a user with `settings.manage` (the Administrator), no longer by the Treasurer. And a teller cannot add a person: if tellers are to add a new giver at the desk in Phase 2, that needs its own step in a later part.
+
+### Logins and invitation links
+
+- **Creating a login** (`users` insert) needs `users.manage`, and a new login has no password.
+- **Another user's login.** A user with `users.manage` may change the name, username, email and phone of a login that is a user of their church and of no other church, and may unlock any login of their church (`failed_login_count`, `locked_until`). Nothing else: nobody but its owner sets a password. One's own login is free. A login is never deleted from the app.
+- **Links** (`user_tokens`). Anyone may ask for their own link (the sign-in page runs with no user set). A user with `users.manage` may make an invitation or reset link for a login of their church that serves no other church and is not a platform admin. So an Administrator of one church cannot take over a login that also serves another church or the platform; that login's owner uses *Forgot your password* instead.
+- **Platform admins** are exempt from these checks, as everywhere.
+
+### Roles
+
+A role that comes with the system (`is_system`) cannot be renamed or deleted, and what it may do can still be adjusted, except that the Administrator role keeps `users.manage`. A church always keeps at least one active Administrator: removing the role from the last one, or ending that user's access, is refused.
+
+### The platform admin's steps
+
+- **`save_organization(name [, level, short_name, parent, country, id])`** adds a conference, field or other organization above the churches, or changes one.
+- **`save_church(details jsonb [, church])`** adds a church or changes one. `details` holds only what is given or changed: `name`, `code`, `church_type`, `conference_id`, `email`, `phone`, `address_line1`, `address_line2`, `city`, `region`, `country_code`, `currency_code`, `timezone`, `default_language`, `is_active`. A new church needs a name and a code (2 to 40 small letters, digits and hyphens), and defaults to TZS, Africa/Dar_es_Salaam and Swahili. It gets the default platform package by itself (part 7); `onboard_church` then makes it ready for work. The currency cannot change once the church has posted to its ledger.
+- **The church's own Administrator** (`settings.manage`) changes its name, address, contact details and language with a plain update of `churches`. Its code, type, conference, currency, time zone and active state are the platform admin's.
+- **`church_administrators(church)`** lists who runs a church, whether each has set a password and when they last signed in, so the invitation can be sent again.
+- A platform admin can read every church's row in `church_sms_sender_ids`, to answer requests with `review_sms_sender_id`.
+
 
 ## Reports to build at the reporting stage
 

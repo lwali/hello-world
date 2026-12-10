@@ -11,6 +11,7 @@ use App\Support\Phone;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /**
@@ -28,6 +29,8 @@ class Church extends Component
     public const DETAILS = ['name', 'code', 'church_type', 'conference_id', 'email', 'phone', 'city', 'region',
         'country_code', 'currency_code', 'timezone', 'default_language'];
 
+    /** Set when the page opens; the browser cannot change it. */
+    #[Locked]
     public string $churchId;
 
     /** @var array<string, string> */

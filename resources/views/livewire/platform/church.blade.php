@@ -78,7 +78,7 @@
             <section class="card">
                 <h2 class="h2 mb-2">Subscriptions</h2>
                 <div class="overflow-x-auto">
-                    <table class="tbl">
+                    <table class="tbl min-w-[40rem]">
                         <thead><tr><th>Service</th><th>Package</th><th>State</th><th>From</th><th>Until</th><th></th></tr></thead>
                         <tbody>
                             @forelse ($subscriptions as $subscription)
@@ -89,7 +89,7 @@
                                     <td>{{ $subscription->service_name }}</td>
                                     <td>{{ $subscription->plan_name }} @if ($subscription->price > 0) · {{ trim($subscription->currency_code) }} {{ number_format((float) $subscription->price) }} @endif</td>
                                     <td><span class="{{ $subscription->in_service_today ? 'badge-green' : ($open ? 'badge-red' : 'badge') }}">{{ Labels::SUBSCRIPTION_STATUS[$subscription->effective_status] ?? $subscription->effective_status }}</span>
-                                        @if ($subscription->status_reason) <span class="text-slate-500">{{ $subscription->status_reason }}</span> @endif</td>
+                                        @if ($subscription->status_reason && in_array($subscription->status, ['suspended', 'past_due', 'cancelled'])) <span class="text-slate-500">{{ $subscription->status_reason }}</span> @endif</td>
                                     <td class="whitespace-nowrap">{{ Carbon::parse($subscription->starts_on)->format('j M Y') }}</td>
                                     <td class="whitespace-nowrap">{{ $subscription->ends_on ? Carbon::parse($subscription->ends_on)->format('j M Y') : 'No end' }}
                                         @if ($subscription->days_left !== null) <span class="text-slate-500">({{ $subscription->days_left }} days)</span> @endif</td>

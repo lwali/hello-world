@@ -20,13 +20,29 @@ This repository is the Laravel application. It began as the `hello-world` practi
 | Permissions | `app/Auth/Permissions.php` | Menus and buttons ask the database's `has_permission()`. `$user->can('receipts.create')` works; there is no roles package. |
 | Sign-in | `app/Auth`, `app/Livewire/Auth` | On the schema's `users` and `user_tokens` tables: argon2id or bcrypt only, lock after 5 wrong tries for 15 minutes, invitation and password-reset links, forced first password change, and choosing a church. |
 | Staff frame | `resources/views/layouts/app.blade.php`, `config/menu.php` | Menu by permission, the banner when a subscription has lapsed, the low SMS credit banner. |
+| Plain records | `app/Database/Write.php`, `app/Livewire/Concerns/StaffScreen.php` | People, groups, users of a church and settings are written to their tables where the database allows it, inside a savepoint; a refusal (no permission, a broken rule) is shown in the database's own words. Each screen names the permission that opens it and asks the database on every request. |
 | Message sender | `app/Messaging`, `php artisan notifications:work` | Claims messages with `claim_notifications()`, hands them to the channel's provider, reports with `mark_notification()`. Providers are pluggable (`config/messaging.php`); the stand-in provider writes to `storage/logs/messages.log` and sends nothing. |
 
 Sessions, cache and queues are kept in files or Redis, never in the church database.
 
+## What is built
+
+Phase 0 is the frame: sign-in, choosing a church, the menu by permission and the message sender. Phase 1 sets up a church and its people:
+
+| Who | Screens | Where |
+| --- | --- | --- |
+| Platform admin | Churches and subscriptions: add a church, set it up to the point of its first receipt (first Administrator, fiscal year, money accounts), subscribe it, renew, suspend or cancel, add SMS credit, answer its SMS sender ID. Service packages and platform settings. | `app/Livewire/Platform` |
+| Church Administrator | Users and roles: invite staff (each sets their own password through a link), give roles, end access, change what a role may do, add roles. Money accounts and who may use each. Church settings: details, when receipt messages go out, SMS sender ID, the setup checklist. | `app/Livewire/Users`, `app/Livewire/Settings` |
+| Clerk | People: add and change, parents, children, marriages, households, groups, membership events (baptism, transfer, death and so on), who is told when a child gives. Households and groups. Loading members from a spreadsheet. | `app/Livewire/People`, `Households`, `Groups` |
+| Anyone with "view members" | Find a person by part of a name, a phone number or a member number (the database's `search_people`). | `app/Livewire/People/Index.php` |
+
+**The members spreadsheet.** One template serves every church (People > Load from a spreadsheet > Download the template; the columns are in `app/People/MemberSheet.php`). One row is one person; a household name, and the father, mother and husband or wife named by member number or full name, make the families; groups are listed by name. The file is checked first and nothing is loaded unless every row is right. A person already on record is left as they are, so a sheet can be loaded again after adding rows.
+
+**Test members.** `php artisan members:sample --church=mikocheni-demo` loads about 190 made-up people in families, households and departments into the demo church, through the same path as the spreadsheet. `php artisan members:sample --file=members.xlsx` writes them as a spreadsheet instead, to load on the screen of a test church on another system.
+
 ## Set up on your computer
 
-You need PHP 8.3 or newer (with the `pdo_pgsql` extension), Composer, Node.js 22 or newer and PostgreSQL 16 or newer.
+You need PHP 8.3 or newer (with the `pdo_pgsql` and `zip` extensions), Composer, Node.js 22 or newer and PostgreSQL 16 or newer.
 
 In Visual Studio Code, open the folder and accept the recommended extensions. The common commands are under Terminal > Run Task (they start with "Ghala:").
 
@@ -43,6 +59,7 @@ psql -U postgres -v pw=secret -v db=ghala_test -f database/setup/logins.sql
 
 php artisan migrate             # installs the numbered SQL parts
 php artisan db:seed             # demo churches and users (never on a live system)
+php artisan members:sample --church=mikocheni-demo   # made-up members for the demo church
 php artisan serve
 ```
 
@@ -57,6 +74,7 @@ Open http://localhost:8000 and sign in. The demo users are `admin`, `treasurer`,
 | `php artisan schema:rebuild --seed` | Empties the database and installs everything again with the demo data. Refuses to run in production. |
 | `php artisan notifications:work` | Runs the message sender. `--once` sends what is waiting and stops. |
 | `php artisan users:invite <username>` | Prints a one-week link for a user to set their own password. |
+| `php artisan members:sample --church=<code>` | Loads made-up members, families and groups into a test church. `--file=<path>` writes them as a spreadsheet instead. |
 | `php artisan test` | Runs the Laravel tests on PostgreSQL (database `ghala_test`). |
 | `bin/smoke-test.sh` | Runs the database's own end-to-end test on a fresh database (needs a PostgreSQL superuser). |
 
@@ -68,7 +86,9 @@ The schema is written in the project's shared `database` folder first; the copy 
 
 ## Tests
 
-Tests run on PostgreSQL with the real SQL parts installed, never on a stand-in database. They cover, among others: every part is installed in order; each connection has its own role and the staff login cannot change the schema; one church never sees another's rows; the church and user never outlive their transaction; sign-in, lockout and links; menus by role; a teller is refused when approving another teller's void; and a message going through the stand-in provider and being recorded as sent.
+Tests run on PostgreSQL with the real SQL parts installed, never on a stand-in database. They cover, among others: every part is installed in order; each connection has its own role and the staff login cannot change the schema; one church never sees another's rows; the church and user never outlive their transaction; sign-in, lockout and links; menus by role; a teller is refused when approving another teller's void; a message going through the stand-in provider and being recorded as sent; every Phase 1 screen opening only for the permission it needs; a teller being refused by the database when the screen is gone around; the members spreadsheet loading whole or not at all; and a platform admin bringing a church from nothing to ready for its first receipt on screens alone.
+
+Livewire's test helper skips the web middleware, so a screen test runs inside `onScreen('clerk', fn () => ...)` (`tests/TestCase.php`), which sets the church and user on the database as the middleware does for a real request.
 
 GitHub runs the smoke test and the Laravel tests on every pull request (`.github/workflows/tests.yml`).
 
@@ -76,4 +96,6 @@ GitHub runs the smoke test and the Laravel tests on every pull request (`.github
 
 - Hosting, the test and live copies, and backups: waiting for the choice of hosting.
 - Delivery reports from providers: the schema has `notification_outbox.delivered_at` but no function yet for the sender to set it. It needs a numbered SQL part before a real provider is plugged in (Phase 3).
-- Every screen after the frame: see the phases in the project's implementation plan.
+- A teller adding a new giver at the desk: adding a person needs "manage members", which tellers do not have. Phase 2 has to settle it (a database step for it, or the permission).
+- Moving a member's details to another church on a transfer (Phase 8), and the member app's logins for members (Phase 7).
+- Every screen from Phase 2 on: see the phases in the project's implementation plan.

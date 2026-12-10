@@ -39,7 +39,7 @@
             @if ($canManage)
                 <form wire:submit="add" class="mt-4 grid gap-3 rounded-md border border-slate-200 bg-slate-50 p-3 md:grid-cols-3">
                     <div class="md:col-span-2">
-                        @include('livewire.partials.person-picker', ['label' => 'Add a person'])
+                        @include('livewire.partials.person-picker', ['pickerLabel' => 'Add a person'])
                         @error('find') <p class="error" role="alert">{{ $message }}</p> @enderror
                     </div>
                     <x-input label="Place in the household" name="role" :options="Labels::HOUSEHOLD_ROLE" />

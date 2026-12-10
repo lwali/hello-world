@@ -9,6 +9,7 @@ use App\Support\Phone;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /**
@@ -23,6 +24,8 @@ class Show extends Component
 
     public const PERMISSION = 'members.view';
 
+    /** Set when the page opens; the browser cannot change it. */
+    #[Locked]
     public string $personId;
 
     /** Which small form is open: link, household, group, event, correct, or a marriage id being ended. */

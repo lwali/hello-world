@@ -116,8 +116,8 @@
             <dl class="space-y-1.5 text-sm">
                 @foreach ($columns as [$heading, $what])
                     <div>
-                        <dt class="inline font-medium">{{ $heading }}</dt>
-                        @if ($what) <dd class="inline text-slate-600">: {{ $what }}</dd> @endif
+                        <dt class="inline font-medium">{{ $heading }}{{ $what ? ':' : '' }}</dt>
+                        @if ($what) <dd class="inline text-slate-600">{{ $what }}</dd> @endif
                     </div>
                 @endforeach
             </dl>

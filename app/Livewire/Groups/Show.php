@@ -6,6 +6,7 @@ use App\Livewire\Concerns\PicksPeople;
 use App\Livewire\Concerns\StaffScreen;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /** One group: its details and the people in it, each with a role. */
@@ -16,6 +17,8 @@ class Show extends Component
 
     public const PERMISSION = 'members.view';
 
+    /** Set when the page opens; the browser cannot change it. */
+    #[Locked]
     public string $groupId;
 
     public string $name = '';

@@ -8,6 +8,7 @@ use App\Support\Phone;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /** Add a person or change their details. */
@@ -24,6 +25,8 @@ class Form extends Component
         'address_line1', 'address_line2', 'city', 'region', 'occupation', 'notes',
     ];
 
+    /** Set when the page opens; the browser cannot change it. */
+    #[Locked]
     public ?string $personId = null;
 
     /** @var array<string, mixed> */

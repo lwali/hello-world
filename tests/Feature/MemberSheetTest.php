@@ -148,4 +148,26 @@ class MemberSheetTest extends TestCase
 
         $this->assertSame('+255655123456', $this->owner()->table('people')->where('first_name', 'Salma')->value('phone_mobile'));
     }
+
+    public function test_the_made_up_members_for_a_test_church_load_cleanly(): void
+    {
+        $this->artisan('members:sample', ['--church' => 'second-demo', '--households' => 12])->assertSuccessful();
+
+        $owner = $this->owner();
+        $people = $owner->table('people')->where('church_id', Demo::CHURCH_B)->count();
+
+        $this->assertGreaterThan(25, $people);
+        $this->assertGreaterThan(5, $owner->table('households')->where('church_id', Demo::CHURCH_B)->count());
+        $this->assertGreaterThan(10, $owner->table('parent_child')->where('church_id', Demo::CHURCH_B)->count());
+        $this->assertSame(0, $owner->table('people')->where('church_id', Demo::CHURCH_A)->whereNotIn('id', [self::GRACE, self::BARAKA])->count());
+
+        // the same people every time: a second run adds nobody
+        $this->artisan('members:sample', ['--church' => 'second-demo', '--households' => 12])->assertSuccessful();
+        $this->assertSame($people, $owner->table('people')->where('church_id', Demo::CHURCH_B)->count());
+
+        // and the same rows can be written as a spreadsheet for the screen
+        $path = tempnam(sys_get_temp_dir(), 'sample').'.xlsx';
+        $this->artisan('members:sample', ['--file' => $path, '--households' => 12])->assertSuccessful();
+        $this->assertCount($people - 1, MemberSheet::read($path, 'xlsx')['rows']);        // all but Neema, who was there before
+    }
 }

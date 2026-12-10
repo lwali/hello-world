@@ -9,6 +9,7 @@ use App\Support\Phone;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 /** One household: its details and the people in it. */
@@ -21,6 +22,8 @@ class Show extends Component
 
     public const FIELDS = ['name', 'address_line1', 'city', 'region', 'phone'];
 
+    /** Set when the page opens; the browser cannot change it. */
+    #[Locked]
     public string $householdId;
 
     /** @var array<string, string> */

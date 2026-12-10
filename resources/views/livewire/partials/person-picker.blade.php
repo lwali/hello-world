@@ -1,6 +1,6 @@
 {{-- The "find a person" box of the PicksPeople trait. --}}
 <div>
-    <label for="find-person" class="label">{{ $label ?? 'Person' }}</label>
+    <label for="find-person" class="label">{{ $pickerLabel ?? 'Person' }}</label>
     @if ($pickedId)
         <p class="flex items-center gap-2 text-sm">
             <span class="badge-green" data-test="picked">{{ $pickedName }}</span>
