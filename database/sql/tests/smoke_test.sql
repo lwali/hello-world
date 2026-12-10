@@ -1377,7 +1377,7 @@ SELECT post_payment('00000000-0000-0000-0000-000000001231') IS NOT NULL AS paid_
 SELECT transfer_number IS NOT NULL AS numbered, payer_money_account, payer_name, issued, paid_out, returned, outstanding, float_status
 FROM v_payer_floats ORDER BY issued DESC;                                               -- A: 49000 out, 1000 left
 SELECT f.code, c.balance FROM v_fund_cash c JOIN funds f ON f.id = c.fund_id
-WHERE c.money_account_id = '00000000-0000-0000-0000-000000001206' ORDER BY f.code;      -- Majengo 7000, Mabenchi 4000 (float B is in the same drawer)
+WHERE c.money_account_id = '00000000-0000-0000-0000-000000001206' ORDER BY f.code;      -- 11,000 left in the drawer (floats A and B), still split as the floats came: Majengo 9350, Mabenchi 1650 (part 32)
 SELECT code, balance FROM v_fund_balances WHERE code IN ('MAJENGO', 'MABENCHI') ORDER BY code;   -- 41000, 10000: both at or above zero
 
 \echo '--- float limits'
@@ -1495,7 +1495,7 @@ SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
 SELECT approve_payment('00000000-0000-0000-0000-000000001235');
 SELECT post_payment('00000000-0000-0000-0000-000000001235') IS NOT NULL AS paid_from_float_b;
 SELECT f.code, c.balance FROM v_fund_cash c JOIN funds f ON f.id = c.fund_id
-WHERE c.money_account_id = '00000000-0000-0000-0000-000000001206' ORDER BY f.code;      -- Majengo -500, Mabenchi 1500
+WHERE c.money_account_id = '00000000-0000-0000-0000-000000001206' ORDER BY f.code;      -- 1,000 left of float B, split as the float came: Majengo 889.17, Mabenchi 110.83; nothing below zero (part 32)
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
 SELECT return_float('00000000-0000-0000-0000-000000001222', 400) AS ret_b1 \gset
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
@@ -2861,6 +2861,104 @@ SELECT treasurer_report('2026-12-01', '2026-12-31');                            
 SELECT current_balances();                                                                                  -- a teller: must ERROR
 SELECT go_live_status();                                                                                    -- a teller: must ERROR
 \set ON_ERROR_STOP 1
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+\echo '--- part 32: a float is the church''s own money and goes to a payer; a payment from it takes the charged fund''s money; what is left comes back'
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT money_account_cash('00000000-0000-0000-0000-0000000000d2') AS safe_holds, money_account_cash('00000000-0000-0000-0000-0000000000d2', true) AS own_money,
+       money_account_cash('00000000-0000-0000-0000-0000000000d2', true) + 1 AS too_much \gset
+SELECT coalesce(sum(c.balance), 0) AS conference_in_safe FROM v_fund_cash c JOIN funds f ON f.id = c.fund_id
+ WHERE c.money_account_id = '00000000-0000-0000-0000-0000000000d2' AND f.fund_class = 'conference' \gset
+SELECT coalesce(sum(c.balance), 0) AS local_in_safe FROM v_fund_cash c JOIN funds f ON f.id = c.fund_id
+ WHERE c.money_account_id = '00000000-0000-0000-0000-0000000000d2' AND f.code = 'LOCAL' \gset
+SELECT money_account_cash('00000000-0000-0000-0000-000000001206') AS payer_before \gset
+\set ON_ERROR_STOP 0
+SELECT request_float('00000000-0000-0000-0000-0000000000d2', '00000000-0000-0000-0000-000000001207', 100);                                                               -- a safe is not a payer: must ERROR
+SELECT request_float('00000000-0000-0000-0000-000000001206', '00000000-0000-0000-0000-0000000000d1', 100);                                                             -- not from a petty cash box: must ERROR
+SELECT request_float('00000000-0000-0000-0000-0000000000d2', '00000000-0000-0000-0000-000000001206', :'too_much');                                                        -- more than the church's own money in the safe: must ERROR
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';
+SELECT request_float('00000000-0000-0000-0000-0000000000d2', '00000000-0000-0000-0000-000000001206', 100);                                                                -- a teller: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT request_float('00000000-0000-0000-0000-0000000000d2', '00000000-0000-0000-0000-000000001206', 300, 'Float for the youth week') AS fl32 \gset
+\set ON_ERROR_STOP 0
+SELECT approve_money_transfer(:'fl32');                                                                     -- the one who asked: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';
+SELECT approve_money_transfer(:'fl32') IS NOT NULL AS float_given;
+SELECT (SELECT coalesce(sum(c.balance), 0) FROM v_fund_cash c JOIN funds f ON f.id = c.fund_id
+         WHERE c.money_account_id = '00000000-0000-0000-0000-0000000000d2' AND f.fund_class = 'conference') = :'conference_in_safe' AS conference_money_stayed,
+       (SELECT count(*) FROM v_fund_cash c JOIN funds f ON f.id = c.fund_id
+         WHERE c.money_account_id = '00000000-0000-0000-0000-000000001206' AND f.fund_class = 'conference' AND c.balance <> 0) AS conference_funds_in_the_drawer,
+       money_account_cash('00000000-0000-0000-0000-000000001206') - :'payer_before' AS drawer_up;                                          -- t, 0, 300.00
+
+-- two approved requests on the local budget; the first is paid from the float
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT request_expense((SELECT id FROM funds WHERE code = 'LOCAL'), 'Bus to the youth week',
+                       (SELECT jsonb_build_array(jsonb_build_object('category_id', id, 'amount', 120)) FROM expense_categories WHERE name = 'Transport')) AS req32 \gset
+SELECT request_expense((SELECT id FROM funds WHERE code = 'LOCAL'), 'Hall for the youth week',
+                       (SELECT jsonb_build_array(jsonb_build_object('category_id', id, 'amount', 250)) FROM expense_categories WHERE name = 'Transport')) AS req33 \gset
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';
+SELECT approve_expense_request(:'req32') IS NOT NULL AS approved_1, approve_expense_request(:'req33') IS NOT NULL AS approved_2;
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT prepare_float_payment(:'fl32', jsonb_build_array(jsonb_build_object('expense_request_id', :'req32', 'amount', 120))) AS pay32 \gset
+SELECT p.status, p.method, p.account_name, p.float_number IS NOT NULL AS names_its_float, f.vouchers_waiting, f.free_to_use
+FROM v_payments p JOIN v_payer_floats f ON f.float_id = p.float_transfer_id WHERE p.id = :'pay32';          -- pending_approval, cash, Payer 1, t, 120.00, 180.00
+\set ON_ERROR_STOP 0
+SELECT prepare_float_payment(:'fl32', jsonb_build_array(jsonb_build_object('expense_request_id', :'req33', 'amount', 250)));   -- 180 left after the waiting voucher: must ERROR
+SELECT prepare_float_payment(:'req32', '[]');                                                               -- not a float: must ERROR
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';
+SELECT prepare_float_payment(:'fl32', jsonb_build_array(jsonb_build_object('expense_request_id', :'req33', 'amount', 10)));    -- a teller: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';
+SELECT approve_payment(:'pay32');
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT pay_payment_voucher(:'pay32') IS NOT NULL AS paid_from_the_float;
+-- the drawer lost the cash; the safe's total did not move, its conference money did not move, and the local
+-- budget's 120 came out of the safe, where its money was (seen below, once the rest of the float is back)
+SELECT issued, paid_out, outstanding, vouchers_waiting, free_to_use, float_status FROM v_payer_floats WHERE float_id = :'fl32';   -- 300, 120, 180, 0, 180, open
+SELECT money_account_cash('00000000-0000-0000-0000-000000001206') - :'payer_before' AS drawer_holds_of_the_float,
+       money_account_cash('00000000-0000-0000-0000-0000000000d2') - :'safe_holds' AS safe_moved,
+       (SELECT coalesce(sum(c.balance), 0) FROM v_fund_cash c JOIN funds f ON f.id = c.fund_id
+         WHERE c.money_account_id = '00000000-0000-0000-0000-0000000000d2' AND f.fund_class = 'conference') = :'conference_in_safe' AS conference_money_stayed;   -- 180.00, -300.00, t
+SELECT what, money_in, money_out FROM money_account_statement('00000000-0000-0000-0000-0000000000d2') WHERE source_id = :'pay32';          -- no row: the safe's total did not change
+
+-- what is left goes back to the safe; the float is settled
+SELECT return_float(:'fl32') AS ret32 \gset
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';
+SELECT approve_money_transfer(:'ret32') IS NOT NULL AS returned;
+SELECT returned, outstanding, float_status, issued_from_money_account, requested_by_name, approved_by_name
+FROM v_payer_floats WHERE float_id = :'fl32';                                                               -- 180, 0, settled, Main safe, Treasurer A, Elder B
+SELECT money_account_cash('00000000-0000-0000-0000-000000001206') = :'payer_before' AS drawer_as_before,
+       money_account_cash('00000000-0000-0000-0000-0000000000d2') - :'safe_holds' AS safe_down_by_what_was_paid,
+       (SELECT coalesce(sum(c.balance), 0) FROM v_fund_cash c JOIN funds f ON f.id = c.fund_id
+         WHERE c.money_account_id = '00000000-0000-0000-0000-0000000000d2' AND f.code = 'LOCAL') - :'local_in_safe' AS local_budget_in_the_safe;   -- t, -120.00, -120.00
+
+\echo '--- part 32: asking to move money between funds says no at once; refusing needs a reason and is not for the one who asked'
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+\set ON_ERROR_STOP 0
+SELECT request_fund_transfer('00000000-0000-0000-0000-0000000000d2', (SELECT id FROM funds WHERE code = 'LOCAL'), (SELECT id FROM funds WHERE code = 'BUILDING'),
+                             10, 'Dated tomorrow', church_today() + 1);                                     -- after today: must ERROR
+SELECT request_fund_transfer('00000000-0000-0000-0000-0000000000d2', (SELECT id FROM funds WHERE code = 'LOCAL'), (SELECT id FROM funds WHERE code = 'LOCAL'), 10, 'Same fund');   -- must ERROR
+SELECT request_fund_transfer('00000000-0000-0000-0000-0000000000d2', (SELECT id FROM funds WHERE code = 'LOCAL'), (SELECT id FROM funds WHERE code = 'BUILDING'), 10, ' ');        -- no reason: must ERROR
+SELECT request_fund_transfer('00000000-0000-0000-0000-000000001207', (SELECT id FROM funds WHERE code = 'LOCAL'), (SELECT id FROM funds WHERE code = 'BUILDING'),
+                             10, 'Not in that vault');                                                      -- the fund holds nothing in Vault 2: must ERROR
+\set ON_ERROR_STOP 1
+SELECT request_fund_transfer('00000000-0000-0000-0000-0000000000d2', (SELECT id FROM funds WHERE code = 'LOCAL'), (SELECT id FROM funds WHERE code = 'BUILDING'),
+                             10, 'Pews', church_today(), 'Board 2026/32') AS ft32 \gset
+SELECT fund_transfer_waiting_out('00000000-0000-0000-0000-0000000000d2', (SELECT id FROM funds WHERE code = 'LOCAL')) AS waiting_to_leave;  -- 10.00
+\set ON_ERROR_STOP 0
+SELECT reject_fund_transfer(:'ft32', 'My own request');                                                     -- the one who asked: must ERROR
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';
+SELECT reject_fund_transfer(:'ft32', ' ');                                                                  -- no reason: must ERROR
+\set ON_ERROR_STOP 1
+SELECT approve_fund_transfer(:'ft32') IS NOT NULL AS moved;
+SELECT status, from_code, to_code, account_name, board_minute, requested_by_name, approved_by_name
+FROM v_fund_transfers WHERE id = :'ft32';                                                                   -- posted, LOCAL, BUILDING, Main safe, Board 2026/32, Treasurer A, Elder B
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT request_fund_transfer('00000000-0000-0000-0000-0000000000d2', (SELECT id FROM funds WHERE code = 'LOCAL'), (SELECT id FROM funds WHERE code = 'BUILDING'), 5, 'Not voted') AS ft33 \gset
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';
+SELECT reject_fund_transfer(:'ft33', 'Needs a board vote');
+SELECT status, rejection_reason, refused_by_name FROM v_fund_transfers WHERE id = :'ft33';                  -- rejected, Needs a board vote, Elder B
 SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
 RESET ROLE;
 \echo '=== smoke test finished'

@@ -31,7 +31,7 @@
             <div><dt class="text-slate-500">{{ __('Date') }}</dt><dd>{{ Labels::date($v->payment_date) }}</dd></div>
             <div><dt class="text-slate-500">{{ __('Paid to') }}</dt><dd>{{ $v->payee_name ?: __('Not named') }}</dd></div>
             <div><dt class="text-slate-500">{{ __('Amount') }} ({{ $currency }})</dt><dd class="font-semibold tabular-nums">{{ Labels::money($v->total_amount) }}</dd></div>
-            <div><dt class="text-slate-500">{{ __('Paid from') }}</dt><dd>{{ $v->account_name }}</dd></div>
+            <div><dt class="text-slate-500">{{ __('Paid from') }}</dt><dd>{{ $v->account_name }}@if ($v->float_number) <span class="text-slate-500">({{ __('Float :number', ['number' => $v->float_number]) }})</span> @endif</dd></div>
             <div><dt class="text-slate-500">{{ __('Way of paying') }}</dt><dd>{{ Labels::of('PAYMENT_METHOD', $v->method) }}</dd></div>
             <div><dt class="text-slate-500">{{ $v->method === 'cheque' ? __('Cheque number') : __('Slip or transaction number') }}</dt><dd>{{ $v->cheque_number ?: ($v->reference ?: ($v->method === 'cash' ? __('None: paid in cash') : __('Not given yet'))) }}</dd></div>
             @if ($v->request_numbers) <div><dt class="text-slate-500">{{ __('Expense requests') }}</dt><dd>{{ $v->request_numbers }}</dd></div> @endif

@@ -5,6 +5,7 @@ namespace App\Livewire\Payments;
 use App\Livewire\Concerns\StaffScreen;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 
 /**
@@ -13,6 +14,8 @@ use Livewire\Component;
  * paid. A paid voucher is undone only by a void that one person asks for and
  * another approves. Remittances to the conference are vouchers too and are
  * approved, paid and voided here; they are prepared on the Remittance screen.
+ * A voucher may be paid from a payer's float: it is then a cash voucher from
+ * the float's drawer (prepare_float_payment).
  *
  * Every step is the database's (prepare_payment_voucher, approve_payment,
  * return_payment_voucher, pay_payment_voucher, approve_void_request ...). The
@@ -32,6 +35,10 @@ class Vouchers extends Component
         'cash_drawer' => ['cash'], 'safe' => ['cash'], 'petty_cash' => ['cash'],
         'bank' => ['bank_transfer', 'cheque'], 'mobile_money' => ['mobile_money'],
     ];
+
+    /** The payer's float this voucher is paid from, if any. */
+    #[Url(as: 'float')]
+    public string $floatId = '';
 
     public string $accountId = '';
 
@@ -65,6 +72,29 @@ class Vouchers extends Component
     public function mount(): void
     {
         $this->paymentDate = $this->today();
+        $this->updatedFloatId();
+    }
+
+    /** Floats that still have something no voucher has paid or is waiting to pay. */
+    private function floats()
+    {
+        return $this->db()->table('v_payer_floats')->where('free_to_use', '>', 0)
+            ->orderBy('transfer_date')->orderBy('transfer_number')->get()->keyBy('float_id');
+    }
+
+    /** A voucher from a float is paid in cash from the float's drawer. */
+    public function updatedFloatId(): void
+    {
+        $float = $this->floatId === '' ? null : $this->floats()->get($this->floatId);
+
+        if ($float === null) {
+            $this->floatId = '';
+
+            return;
+        }
+        $this->accountId = $float->payer_money_account_id;
+        $this->method = 'cash';
+        $this->reset('chequeNumber', 'reference');
     }
 
     /** @return list<string> the ways of paying from the chosen account */
@@ -126,13 +156,22 @@ class Vouchers extends Component
             $lines[] = ['expense_request_id' => $requestId, 'amount' => $typed === '' ? (float) ($free[$requestId] ?? 0) : (float) str_replace(',', '', $typed)];
         }
 
-        if ($this->step('prepare_payment_voucher', [
-            'p_money_account_id' => $this->accountId, 'p_method' => $this->method, 'p_lines' => json_encode($lines),
-            'p_payee_id' => $this->payeeId ?: null, 'p_description' => trim($this->description) ?: null,
-            'p_payment_date' => $this->paymentDate, 'p_cheque_number' => trim($this->chequeNumber) ?: null,
-            'p_reference' => trim($this->reference) ?: null,
-        ], __('The voucher is waiting for a second person to approve it.')) !== null) {
+        $done = $this->floatId !== ''
+            ? $this->step('prepare_float_payment', [
+                'p_float_id' => $this->floatId, 'p_lines' => json_encode($lines),
+                'p_payee_id' => $this->payeeId ?: null, 'p_description' => trim($this->description) ?: null,
+                'p_payment_date' => $this->paymentDate,
+            ], __('The voucher is waiting for a second person to approve it.'))
+            : $this->step('prepare_payment_voucher', [
+                'p_money_account_id' => $this->accountId, 'p_method' => $this->method, 'p_lines' => json_encode($lines),
+                'p_payee_id' => $this->payeeId ?: null, 'p_description' => trim($this->description) ?: null,
+                'p_payment_date' => $this->paymentDate, 'p_cheque_number' => trim($this->chequeNumber) ?: null,
+                'p_reference' => trim($this->reference) ?: null,
+            ], __('The voucher is waiting for a second person to approve it.'));
+
+        if ($done !== null) {
             $this->reset('chosen', 'amounts', 'chequeNumber', 'reference', 'description', 'payeeId');
+            $this->updatedFloatId();      // the float may have nothing left for another voucher
         }
     }
 
@@ -220,6 +259,7 @@ class Vouchers extends Component
                   order by case m.kind when \'petty_cash\' then 0 when \'safe\' then 1 when \'bank\' then 2 when \'mobile_money\' then 3 else 4 end, m.name'
             ),
             'methods' => $this->methods(),
+            'floats' => $canPrepare ? $this->floats() : collect(),
             'payees' => $db->table('payees')->where('is_active', true)->orderBy('name')->pluck('name', 'id')->all(),
             'back' => $vouchers()->where('status', 'draft')->orderBy('created_at')->get(),
             'waiting' => $vouchers()->where('status', 'pending_approval')->orderBy('created_at')->get(),

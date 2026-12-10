@@ -14,7 +14,7 @@
 | lets you do" at the foot.
 |
 | A message that is not here is shown as the database wrote it, in English.
-| This file covers the steps of the screens built so far (Phases 0 to 5); each
+| This file covers the steps of the screens built so far (Phases 0 to 5, payer floats and moves between funds); each
 | later phase adds the messages of its own steps.
 */
 return [
@@ -361,6 +361,46 @@ return [
     'rejected' => 'limekataliwa',
     'cancelled' => 'limeondolewa',
 
+    // ---- payer floats and moves between funds (parts 12, 15, 17 and 32) --------------------------------------------
+    'A float is given from a safe, a bank account or a mobile money account' => 'Masurufu hutolewa kutoka kwenye sefu, akaunti ya benki au akaunti ya fedha za simu',
+    'A float goes to a drawer or petty cash box that has a person in charge (the payer)' => 'Masurufu huenda kwenye droo au sanduku la fedha ndogo lenye mhusika (mlipaji)',
+    'A float is returned to a safe, a bank account or a mobile money account' => 'Masurufu hurudishwa kwenye sefu, akaunti ya benki au akaunti ya fedha za simu',
+    '% holds % of the church\'s own money; the rest is held for the conference and is not given out as a float' => '%1 ina %2 za kanisa lenyewe; zilizobaki ni fedha za Konferensi zinazotunzwa na hazitolewi kama masurufu',
+    'The account holds % of the church\'s own money but the float is %; money held for the conference is not given out as a float' => 'Akaunti ina %1 za kanisa lenyewe lakini masurufu ni %2; fedha za Konferensi zinazotunzwa hazitolewi kama masurufu',
+    '% holds %, less than the % this voucher pays' => '%1 ina %2, pungufu ya %3 zinazolipwa na hati hii',
+    'Float not found' => 'Masurufu hayakupatikana',
+    'Float % has % left after the vouchers already waiting on it; this voucher is for %' => 'Masurufu %1 yamebaki na %2 baada ya hati zinazoyasubiri tayari; hati hii ni ya %3',
+    'Float % has % left but the payment is %' => 'Masurufu %1 yamebaki na %2 lakini malipo ni %3',
+    'Float % has % left (after other returns waiting for approval) but the return is %' => 'Masurufu %1 yamebaki na %2 (baada ya marejesho mengine yanayosubiri idhini) lakini marejesho ni %3',
+    'Float % has nothing left to return' => 'Masurufu % hayana kilichobaki cha kurudisha',
+    'A float is returned from the drawer it was issued to' => 'Masurufu hurudishwa kutoka kwenye droo yalikopelekwa',
+    'A float return must name a float that was issued and approved' => 'Marejesho ya masurufu lazima yataje masurufu yaliyotolewa na kuidhinishwa',
+    'A payment from a float is paid from the drawer the float was issued to' => 'Malipo ya kutoka kwenye masurufu hulipwa kutoka kwenye droo yalikopelekwa masurufu',
+    'A payment can only be linked to a float that was issued and approved' => 'Malipo yanaweza kuunganishwa tu na masurufu yaliyotolewa na kuidhinishwa',
+    'This float has payments or returns against it; return what is left with return_float instead' => 'Masurufu haya tayari yana malipo au marejesho; badala yake rudisha kilichobaki',
+    'You do not have permission to move money between funds' => 'Huna ruhusa ya kuhamisha fedha kati ya mifuko',
+    'You do not have permission to approve moving money between funds' => 'Huna ruhusa ya kuidhinisha uhamisho wa fedha kati ya mifuko',
+    'You do not have permission to reject moving money between funds' => 'Huna ruhusa ya kukataa uhamisho wa fedha kati ya mifuko',
+    'Say why the money is moved' => 'Eleza kwa nini fedha zinahamishwa',
+    'A move between funds cannot be dated after today' => 'Uhamisho kati ya mifuko hauwezi kuwa na tarehe ya baada ya leo',
+    'Choose two different funds' => 'Chagua mifuko miwili tofauti',
+    'The money account was not found or is no longer in use' => 'Akaunti ya fedha haikupatikana au haitumiki tena',
+    'Fund % holds % in % and % is already waiting to be moved, so % cannot be moved' => 'Mfuko %1 una %2 kwenye %3 na %4 tayari zinasubiri kuhamishwa, kwa hiyo %5 haziwezi kuhamishwa',
+    'Fund % holds % in %, less than the % to move' => 'Mfuko %1 una %2 kwenye %3, pungufu ya %4 zinazotakiwa kuhamishwa',
+    'Fund % holds % in this account but the transfer is %' => 'Mfuko %1 una %2 kwenye akaunti hii lakini uhamisho ni %3',
+    'Fund % has a balance of % but the transfer is %; a fund cannot go below zero' => 'Mfuko %1 una salio la %2 lakini uhamisho ni %3; mfuko hauwezi kushuka chini ya sifuri',
+    'Conference money (tithe, conference offerings) cannot be moved to another fund; remit it' => 'Fedha za Konferensi (zaka, sadaka za Konferensi) haziwezi kuhamishiwa mfuko mwingine; ziwasilishe',
+    'Fund transfer not found' => 'Uhamisho kati ya mifuko haukupatikana',
+    'Fund transfer is already %' => 'Uhamisho kati ya mifuko tayari uko katika hali ya %',
+    'A fund transfer must be approved by someone other than the requester' => 'Uhamisho kati ya mifuko lazima uidhinishwe na mtu mwingine asiye aliyeomba',
+    'Only a pending fund transfer can be rejected' => 'Ni uhamisho kati ya mifuko unaosubiri tu unaoweza kukataliwa',
+    'Only a pending fund transfer can be cancelled' => 'Ni uhamisho kati ya mifuko unaosubiri tu unaoweza kuondolewa',
+    'Only the person who asked for it can cancel a fund transfer' => 'Ni aliyeomba tu anayeweza kuondoa ombi la uhamisho kati ya mifuko',
+    'Say why the move is refused' => 'Eleza kwa nini uhamisho umekataliwa',
+    'You asked for this move; withdraw it instead' => 'Wewe ndiye uliyeomba uhamisho huu; badala yake uondoe',
+    'Only a posted fund transfer can be reversed (this one is %)' => 'Ni uhamisho kati ya mifuko ulioingizwa tu unaoweza kutenguliwa (huu uko katika hali ya %)',
+    'A fund transfer is reversed only by approving a reversal request from someone else' => 'Uhamisho kati ya mifuko hutenguliwa tu kwa kuidhinisha ombi la kutengua la mtu mwingine',
+
     // ---- What a permission lets you do: the action in "You do not have permission to % (%)" ----------------------
     'approve a receipt void' => 'kuidhinisha kufutwa kwa risiti',
     'approve a transfer between money accounts' => 'kuidhinisha uhamisho kati ya akaunti za fedha',
@@ -408,4 +448,9 @@ return [
     'see the Treasurer report' => 'kuona Taarifa ya Mhazini',
     'see the current balances' => 'kuona salio la sasa',
     'see how ready the church is to start' => 'kuona maandalizi ya kanisa ya kuanza',
+    'move money between funds' => 'kuhamisha fedha kati ya mifuko',
+    'approve moving money between funds' => 'kuidhinisha uhamisho wa fedha kati ya mifuko',
+    'reject moving money between funds' => 'kukataa uhamisho wa fedha kati ya mifuko',
+    'ask to reverse a move between funds' => 'kuomba uhamisho kati ya mifuko utenguliwe',
+    'reverse a move between funds' => 'kutengua uhamisho kati ya mifuko',
 ];

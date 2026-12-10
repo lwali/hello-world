@@ -46,17 +46,32 @@
                 <p class="mt-1 text-xs text-slate-500">{{ __('Leave the amount empty to pay all that is left of a request.') }}</p>
 
                 <div class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    <div>
-                        <label for="f-accountId" class="label">{{ __('Pay from') }}</label>
-                        <select id="f-accountId" class="field-sm" wire:model.live="accountId">
-                            <option value="">{{ __('Choose') }}</option>
-                            @foreach ($accounts as $account)
-                                <option value="{{ $account->id }}">{{ $account->name }} ({{ __('holds :amount', ['amount' => Labels::money($account->holds)]) }})</option>
-                            @endforeach
-                        </select>
-                        @error('accountId') <p class="error" role="alert">{{ $message }}</p> @enderror
-                    </div>
-                    <x-input label="Way of paying" name="method" :options="array_intersect_key(Labels::PAYMENT_METHOD, array_flip($methods))" live />
+                    @if ($floats->isNotEmpty())
+                        <div>
+                            <label for="f-floatId" class="label">{{ __('From a payer\'s float') }}</label>
+                            <select id="f-floatId" class="field-sm" wire:model.live="floatId">
+                                <option value="">{{ __('No, from an account') }}</option>
+                                @foreach ($floats as $float)
+                                    <option value="{{ $float->float_id }}">{{ $float->transfer_number }}, {{ $float->payer_name }} ({{ __(':amount left', ['amount' => Labels::money($float->free_to_use)]) }})</option>
+                                @endforeach
+                            </select>
+                        </div>
+                    @endif
+                    @if ($floatId !== '')
+                        <div><span class="label">{{ __('Pay from') }}</span><p class="mt-1 text-sm">{{ __(':account, in cash', ['account' => $floats[$floatId]->payer_money_account]) }}</p></div>
+                    @else
+                        <div>
+                            <label for="f-accountId" class="label">{{ __('Pay from') }}</label>
+                            <select id="f-accountId" class="field-sm" wire:model.live="accountId">
+                                <option value="">{{ __('Choose') }}</option>
+                                @foreach ($accounts as $account)
+                                    <option value="{{ $account->id }}">{{ $account->name }} ({{ __('holds :amount', ['amount' => Labels::money($account->holds)]) }})</option>
+                                @endforeach
+                            </select>
+                            @error('accountId') <p class="error" role="alert">{{ $message }}</p> @enderror
+                        </div>
+                        <x-input label="Way of paying" name="method" :options="array_intersect_key(Labels::PAYMENT_METHOD, array_flip($methods))" live />
+                    @endif
                     <x-input label="Paid to" name="payeeId" :options="$payees" empty="As on the request" />
                     <x-input label="Date" name="paymentDate" type="date" />
                     @if ($method === 'cheque')

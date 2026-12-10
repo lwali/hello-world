@@ -5,6 +5,7 @@
 <div class="text-xs text-slate-500">
     @if ($v->payee_name) {{ __('To :name.', ['name' => $v->payee_name]) }} @endif
     {{ __('From :account, :method.', ['account' => $v->account_name, 'method' => Labels::of('PAYMENT_METHOD', $v->method)]) }}
+    @if ($v->float_number) {{ __('Float :number.', ['number' => $v->float_number]) }} @endif
     @if ($v->cheque_number) {{ __('Cheque :number.', ['number' => $v->cheque_number]) }} @endif
     @if ($v->reference) {{ __('Reference :number.', ['number' => $v->reference]) }} @endif
     @if ($v->period_start) {{ __('For :from to :to.', ['from' => Labels::day($v->period_start), 'to' => Labels::day($v->period_end)]) }} @endif
