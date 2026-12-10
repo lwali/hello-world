@@ -34,7 +34,7 @@ class MemberSheetTest extends TestCase
         $path = tempnam(sys_get_temp_dir(), 'sheet').'.xlsx';
         MemberSheet::write($path, $rows);
 
-        return new UploadedFile($path, 'members.xlsx', null, null, true);
+        return UploadedFile::fake()->createWithContent('members.xlsx', file_get_contents($path));
     }
 
     public function test_the_template_reads_back_as_written(): void
@@ -130,7 +130,7 @@ class MemberSheetTest extends TestCase
         file_put_contents($path, "Jina,Simu\nJuma,0713\n");
 
         $this->onScreen('clerk', fn () => Livewire::test(Import::class)
-            ->set('file', new UploadedFile($path, 'wanachama.csv', null, null, true))
+            ->set('file', UploadedFile::fake()->createWithContent('wanachama.csv', file_get_contents($path)))
             ->assertHasErrors('file')
             ->assertSee('The first row must hold the template'));
     }
@@ -141,7 +141,7 @@ class MemberSheetTest extends TestCase
         file_put_contents($path, "First name,Last name,Mobile phone,Member\nSalma,Abdallah,0655 123 456,yes\n");
 
         $this->onScreen('clerk', fn () => Livewire::test(Import::class)
-            ->set('file', new UploadedFile($path, 'members.csv', null, null, true))
+            ->set('file', UploadedFile::fake()->createWithContent('members.csv', file_get_contents($path)))
             ->assertHasNoErrors()
             ->assertSee('Load 1 people')
             ->call('load'));

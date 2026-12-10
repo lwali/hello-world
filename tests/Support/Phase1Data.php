@@ -36,6 +36,7 @@ trait Phase1Data
                               is_archived = false, date_of_death = null, marital_status = null, notes = null, last_name = case id when '".self::NEEMA."' then 'Kileo' else 'Mushi' end;
             delete from money_account_users;
             delete from money_accounts where name like 'P1 %';
+            update money_accounts set custodian_user_id = null where custodian_user_id in (select id from users where username like 'p1-%');
             delete from church_user_roles where user_id in (select id from users where username like 'p1-%');
             delete from church_users where user_id in (select id from users where username like 'p1-%');
             delete from users where username like 'p1-%';
