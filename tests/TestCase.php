@@ -2,6 +2,7 @@
 
 namespace Tests;
 
+use App\Auth\Permissions;
 use App\Models\User;
 use App\Tenancy\ChurchContext;
 use Closure;
@@ -73,7 +74,27 @@ abstract class TestCase extends BaseTestCase
     /** Do something on the staff connection as a user of a church. */
     protected function asUser(string $username, Closure $work, string $church = Demo::CHURCH_A)
     {
+        app(Permissions::class)->forget();     // asked afresh for each user, as on each request
+
         return app(ChurchContext::class)->run($church, $this->userId($username), $work);
+    }
+
+    /**
+     * Drive a Livewire screen as a signed-in user. Livewire's test helper skips
+     * the web middleware, so this does what SetDatabaseContext does for a real
+     * request: one transaction with the church and user set, committed at the end.
+     * Look at the result through owner() after it returns.
+     */
+    protected function onScreen(string $username, Closure $work, ?string $church = Demo::CHURCH_A)
+    {
+        $this->signedIn($username, $church);
+        app(Permissions::class)->forget();
+
+        try {
+            return app(ChurchContext::class)->run($church, $this->userId($username), $work);
+        } finally {
+            app(Permissions::class)->forget();
+        }
     }
 
     /** Sign in for HTTP tests, already inside a church. */

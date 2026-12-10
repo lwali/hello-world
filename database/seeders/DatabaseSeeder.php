@@ -69,7 +69,9 @@ class DatabaseSeeder extends Seeder
             }
 
             // The database's own onboarding: roles, chart of accounts, first fiscal
-            // year, a safe and a cash drawer, and the first Administrator.
+            // year, a safe and a cash drawer, and the first Administrator. The
+            // Administrator records no money (part 26), so each demo church's
+            // first drawer is put in a teller's or the other user's name below.
             $db->select('select onboard_church(?, ?)', [self::CHURCH_A, self::USERS['admin'][0]]);
             $db->select('select onboard_church(?, ?)', [self::CHURCH_B, self::USERS['admin-b'][0]]);
 
@@ -86,6 +88,10 @@ class DatabaseSeeder extends Seeder
                     );
                 }
             }
+
+            // as the Administrator would under Money accounts: a teller for the first drawer
+            $db->update("update money_accounts set custodian_user_id = ? where church_id = ? and name = 'Cash drawer 1'", [self::USERS['teller1'][0], self::CHURCH_A]);
+            $db->update("update money_accounts set custodian_user_id = ? where church_id = ? and name = 'Cash drawer 1'", [self::USERS['pastor'][0], self::CHURCH_B]);
 
             $db->insert(
                 "insert into people (id, church_id, first_name, last_name, date_of_birth, phone_mobile, email, membership_status) values

@@ -1,0 +1,142 @@
+<?php
+
+namespace App\Livewire\Settings;
+
+use App\Livewire\Concerns\StaffScreen;
+use App\Support\Labels;
+use App\Support\Phone;
+use Illuminate\Validation\Rule;
+use Livewire\Attributes\Layout;
+use Livewire\Attributes\Title;
+use Livewire\Component;
+
+/**
+ * The church's own details and settings, its SMS sender ID, and what it has
+ * from the platform (read only: subscriptions are the platform admin's).
+ */
+#[Layout('layouts.app')]
+#[Title('Church settings')]
+class Church extends Component
+{
+    use StaffScreen;
+
+    public const PERMISSION = 'settings.manage';
+
+    public const DETAILS = ['name', 'email', 'phone', 'address_line1', 'address_line2', 'city', 'region'];
+
+    /** @var array<string, string> */
+    public array $f = [];
+
+    public string $default_language = 'sw';
+
+    // settings (church_settings)
+    public string $send_mode = 'teller_close';
+
+    public string $auto_release_hours = '0';
+
+    public bool $guardians_of_minors = true;
+
+    public string $minor_age = '18';
+
+    public string $low_credit_threshold = '';
+
+    public string $receipt_footer = '';
+
+    public string $sender_id = '';
+
+    public function mount(): void
+    {
+        $church = $this->db()->table('churches')->where('id', $this->churchId())->first();
+
+        foreach (self::DETAILS as $field) {
+            $this->f[$field] = (string) ($church->{$field} ?? '');
+        }
+        $this->default_language = $church->default_language;
+
+        $settings = $this->db()->table('church_settings')->pluck('value', 'key')->map(fn ($value) => json_decode($value, true));
+        $this->send_mode = (string) ($settings['notifications.send_mode'] ?? 'teller_close');
+        $this->auto_release_hours = (string) ($settings['notifications.auto_release_hours'] ?? 0);
+        $this->guardians_of_minors = (bool) ($settings['notifications.guardians_of_minors'] ?? true);
+        $this->minor_age = (string) ($settings['notifications.minor_age'] ?? 18);
+        $this->low_credit_threshold = (string) ($settings['sms.low_credit_threshold'] ?? '');
+        $this->receipt_footer = (string) ($settings['receipt.footer'] ?? '');
+        $this->sender_id = (string) $this->db()->table('church_sms_sender_ids')->value('sender_id');
+    }
+
+    public function saveDetails(): void
+    {
+        $this->validate([
+            'f.name' => 'required|string|max:150',
+            'f.email' => 'nullable|email',
+            'default_language' => [Rule::in(array_keys(Labels::LANGUAGE))],
+        ], attributes: ['f.name' => 'name', 'f.email' => 'email']);
+
+        $church = $this->db()->table('churches')->where('id', $this->churchId());
+        $values = $this->clean($this->f);
+        $values['phone'] = Phone::normalize($values['phone'], $church->value('country_code') ?: 'TZ');
+        $values['default_language'] = $this->default_language;
+
+        $this->attempt(fn () => $church->update($values), 'The church\'s details were saved.');
+    }
+
+    public function saveSettings(): void
+    {
+        $this->validate([
+            'send_mode' => [Rule::in(['teller_close', 'immediate'])],
+            'auto_release_hours' => 'required|integer|min:0|max:168',
+            'minor_age' => 'required|integer|min:10|max:25',
+            'low_credit_threshold' => 'nullable|integer|min:0',
+            'receipt_footer' => 'nullable|string|max:200',
+        ], attributes: ['auto_release_hours' => 'hours', 'minor_age' => 'age', 'low_credit_threshold' => 'SMS credit warning', 'receipt_footer' => 'receipt footer']);
+
+        $settings = [
+            'notifications.send_mode' => $this->send_mode,
+            'notifications.auto_release_hours' => (int) $this->auto_release_hours,
+            'notifications.guardians_of_minors' => $this->guardians_of_minors,
+            'notifications.minor_age' => (int) $this->minor_age,
+            'sms.low_credit_threshold' => $this->low_credit_threshold === '' ? null : (int) $this->low_credit_threshold,
+            'receipt.footer' => trim($this->receipt_footer) === '' ? null : trim($this->receipt_footer),
+        ];
+
+        $this->attempt(function () use ($settings) {
+            $db = $this->db();
+            foreach ($settings as $key => $value) {
+                if ($value === null) {
+                    $db->table('church_settings')->where('key', $key)->delete();
+
+                    continue;
+                }
+                $db->statement(
+                    'insert into church_settings (church_id, key, value, updated_by) values (?, ?, ?::jsonb, ?)
+                     on conflict (church_id, key) do update set value = excluded.value, updated_by = excluded.updated_by, updated_at = now()
+                     where church_settings.value is distinct from excluded.value',
+                    [$this->churchId(), $key, json_encode($value), auth()->id()]
+                );
+            }
+        }, 'The settings were saved.');
+    }
+
+    public function requestSenderId(): void
+    {
+        $this->step('request_sms_sender_id', [trim($this->sender_id)], trim($this->sender_id) === ''
+            ? 'The church\'s own sender ID was removed.'
+            : 'The sender ID was sent to the platform for approval. Until then messages go out under the platform\'s name.');
+    }
+
+    public function render()
+    {
+        $db = $this->db();
+
+        return view('livewire.settings.church', [
+            'status' => json_decode((string) $db->scalar('select church_setup_status()'), true),
+            'church' => $db->table('churches as c')->leftJoin('organizations as o', 'o.id', '=', 'c.conference_id')
+                ->where('c.id', $this->churchId())->select('c.code', 'c.currency_code', 'c.timezone', 'c.country_code', 'o.name as conference')->first(),
+            'subscriptions' => $db->table('v_church_subscriptions')->where('church_id', $this->churchId())
+                ->whereNotIn('status', ['cancelled', 'expired'])->orderBy('service_code')->get(),
+            'credit' => $db->selectOne('select * from sms_credit_status()'),
+            'sender' => $db->table('church_sms_sender_ids')->first(),
+            'platformSender' => $db->scalar("select value #>> '{}' from platform_settings where key = 'sms.default_sender_id'"),
+            'fiscalYears' => $db->table('fiscal_years')->orderByDesc('start_date')->limit(3)->get(['name', 'start_date', 'end_date', 'status']),
+        ]);
+    }
+}

@@ -1,4 +1,4 @@
--- Smoke test: run on a fresh database after 001-023 as a superuser.
+-- Smoke test: run on a fresh database after 001-026 as a superuser.
 -- Sabbath report dates are tested at the end; that part expects to run after Saturday 5 December 2026.
 -- Creates roles "tester", "worker" and "member_tester". Lines marked must ERROR are expected to fail.
 \set ON_ERROR_STOP 1
@@ -29,9 +29,11 @@ INSERT INTO church_users (church_id, user_id) VALUES
  ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-0000000000a1'),
  ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-0000000000a2'),
  ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-0000000000a3');
+-- The Administrator role has no posting rights (part 26). In this small church, church admin C is
+-- also its Assistant Treasurer and an elder, the two roles that are the second person on approvals.
 INSERT INTO church_user_roles (church_id, user_id, role_id)
 SELECT church_id, '00000000-0000-0000-0000-0000000000a3', id FROM roles
- WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND name = 'Administrator';
+ WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND name IN ('Administrator', 'Assistant Treasurer', 'Pastor / Elder');
 INSERT INTO church_user_roles (church_id, user_id, role_id)
 SELECT church_id, '00000000-0000-0000-0000-0000000000a1', id FROM roles
  WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND name = 'Treasurer';
@@ -45,13 +47,16 @@ SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
 SELECT has_permission('receipts.create') AS treasurer_can_receipt, has_permission('users.manage') AS treasurer_can_manage_users;
 SELECT create_fiscal_year('2026-01-01') IS NOT NULL AS fy_created;
 
--- Teller 1 is the treasurer's own drawer: a teller who takes cash must be the custodian of a drawer (part 16)
+-- Money accounts are set up by the church's Administrator ('settings.manage', part 24).
+-- Teller 1 is the treasurer's drawer: a teller who takes cash must be the custodian of a drawer (part 16)
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a3';
 INSERT INTO money_accounts (id, church_id, name, kind, ledger_account_id, custodian_user_id)
-SELECT '00000000-0000-0000-0000-0000000000d1', current_church_id(), 'Teller 1', 'cash_drawer', id, current_app_user_id() FROM ledger_accounts WHERE system_tag='cash';
+SELECT '00000000-0000-0000-0000-0000000000d1', current_church_id(), 'Teller 1', 'cash_drawer', id, '00000000-0000-0000-0000-0000000000a1' FROM ledger_accounts WHERE system_tag='cash';
 INSERT INTO money_accounts (id, church_id, name, kind, ledger_account_id)
 SELECT '00000000-0000-0000-0000-0000000000d2', current_church_id(), 'Main safe', 'safe', id FROM ledger_accounts WHERE system_tag='cash';
 INSERT INTO money_accounts (id, church_id, name, kind, ledger_account_id, institution_name)
 SELECT '00000000-0000-0000-0000-0000000000d3', current_church_id(), 'NBC current', 'bank', id, 'NBC' FROM ledger_accounts WHERE system_tag='bank';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
 
 INSERT INTO people (id, church_id, first_name, last_name, date_of_birth, phone_mobile, email, membership_status) VALUES
  ('00000000-0000-0000-0000-000000000e01', current_church_id(), 'Grace',  'Otieno', '1985-03-01', '+255712000001', NULL, 'member'),
@@ -265,6 +270,7 @@ SELECT sum(total_debit) dr, sum(total_credit) cr FROM v_trial_balance;
 UPDATE journal_lines SET debit = 1 WHERE line_no = 1;
 DELETE FROM journal_entries;
 UPDATE receipts SET total_amount = 1 WHERE id = '00000000-0000-0000-0000-000000000f01';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';   -- the Treasurer may post; the entry still has to balance
 BEGIN;
 INSERT INTO journal_entries (id, church_id, entry_date, description, status)
 VALUES ('00000000-0000-0000-0000-0000000000ee', current_church_id(), '2026-11-30', 'unbalanced', 'draft');
@@ -272,6 +278,7 @@ INSERT INTO journal_lines (church_id, entry_id, line_no, account_id, debit)
 SELECT current_church_id(), '00000000-0000-0000-0000-0000000000ee', 1, id, 5 FROM ledger_accounts WHERE code='1100';
 UPDATE journal_entries SET status='posted' WHERE id='00000000-0000-0000-0000-0000000000ee';
 COMMIT;
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
 BEGIN;
 UPDATE giving_category_allocations SET percentage = 50 WHERE percentage = 58;
 COMMIT;
@@ -436,6 +443,12 @@ FROM notification_outbox WHERE id IN (:'resend_suspended', :'resend_send_rule', 
 SELECT channel, service_code, messages, sent, blocked_no_subscription FROM v_messaging_usage ORDER BY channel;
 
 \echo '--- no platform subscription: the church can read but not record anything'
+RESET ROLE;
+INSERT INTO church_users (church_id, user_id) VALUES ('00000000-0000-0000-0000-00000000bbbb', '00000000-0000-0000-0000-0000000000a1');
+INSERT INTO church_user_roles (church_id, user_id, role_id)
+SELECT church_id, '00000000-0000-0000-0000-0000000000a1', id FROM roles
+ WHERE church_id = '00000000-0000-0000-0000-00000000bbbb' AND name = 'Clerk';   -- Treasurer A also keeps Other SDA's roll
+SET ROLE tester;
 SET app.current_church_id = '00000000-0000-0000-0000-00000000bbbb';
 INSERT INTO people (church_id, first_name, last_name) VALUES (current_church_id(), 'Amani', 'Juma');   -- allowed while subscribed
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
@@ -486,7 +499,9 @@ UPDATE sms_credit_ledger SET units = 1;                                         
 \set ON_ERROR_STOP 1
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
 SELECT balance, threshold, is_low FROM sms_credit_status();                       -- above 100: no alert
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a3';
 INSERT INTO church_settings (church_id, key, value) VALUES (current_church_id(), 'sms.low_credit_threshold', '200');
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
 SELECT balance, threshold, is_low FROM sms_credit_status();                       -- church's own threshold 200: alert
 -- the queued messages go out: each SMS uses its units
 RESET ROLE;
@@ -514,12 +529,14 @@ SELECT church_id, '00000000-0000-0000-0000-0000000000a5', id FROM roles
 SET ROLE tester;
 SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
 SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a3';
 INSERT INTO money_accounts (id, church_id, name, kind, ledger_account_id, custodian_user_id)
 SELECT '00000000-0000-0000-0000-0000000000d5', current_church_id(), 'Teller 2', 'cash_drawer', id, '00000000-0000-0000-0000-0000000000a5'
 FROM ledger_accounts WHERE system_tag = 'cash';
 INSERT INTO money_accounts (id, church_id, name, kind, ledger_account_id, institution_name, account_number)
 SELECT '00000000-0000-0000-0000-0000000000d6', current_church_id(), 'M-Pesa till', 'mobile_money', id, 'Vodacom', '555111'
 FROM ledger_accounts WHERE system_tag = 'mobile_money';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
 UPDATE people SET wants_paper_receipt = false WHERE id = '00000000-0000-0000-0000-000000000e03';  -- John asked to stop paper receipts
 
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
@@ -1281,11 +1298,13 @@ SELECT x.id::uuid, current_church_id(), x.code, x.name, 'local_restricted', a.id
 FROM (VALUES ('00000000-0000-0000-0000-000000001201', 'MAJENGO',  'Majengo (building)'),
              ('00000000-0000-0000-0000-000000001202', 'MABENCHI', 'Mabenchi (benches)')) x(id, code, name)
 CROSS JOIN ledger_accounts a WHERE a.system_tag = 'income_departments';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a3';
 INSERT INTO money_accounts (id, church_id, name, kind, ledger_account_id)
 SELECT '00000000-0000-0000-0000-000000001207', current_church_id(), 'Vault 2', 'safe', id FROM ledger_accounts WHERE system_tag = 'cash';
 INSERT INTO money_accounts (id, church_id, name, kind, ledger_account_id, custodian_user_id)
 SELECT '00000000-0000-0000-0000-000000001206', current_church_id(), 'Payer 1', 'petty_cash', id, '00000000-0000-0000-0000-0000000000a1'
 FROM ledger_accounts WHERE system_tag = 'cash';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
 -- 100,000 given to Majengo, kept in Vault 2 (a manual entry that raises a fund is never blocked)
 INSERT INTO journal_entries (id, church_id, entry_date, source_type, description)
 VALUES ('00000000-0000-0000-0000-000000001210', current_church_id(), church_today(), 'manual', 'Majengo harambee');
@@ -1498,7 +1517,8 @@ SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
 INSERT INTO church_settings (church_id, key, value) VALUES (current_church_id(), 'payments.allow_overdraft', 'true');
 \set ON_ERROR_STOP 0
 SELECT approve_payment('00000000-0000-0000-0000-000000001233');                         -- Mabenchi has 15,000: must ERROR
--- posted straight to the journal, the check at COMMIT still stops it
+-- posted straight to the journal (by the Treasurer, who may post), the check at COMMIT still stops it
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
 BEGIN;
 INSERT INTO journal_entries (id, church_id, entry_date, source_type, description)
 VALUES ('00000000-0000-0000-0000-000000001211', current_church_id(), church_today(), 'manual', 'Overspend');
@@ -1510,6 +1530,7 @@ SELECT current_church_id(), '00000000-0000-0000-0000-000000001211', 2, id, '0000
 FROM ledger_accounts WHERE code = '5400';
 UPDATE journal_entries SET status = 'posted' WHERE id = '00000000-0000-0000-0000-000000001211';
 COMMIT;                                                                                 -- must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
 \set ON_ERROR_STOP 1
 UPDATE payment_lines SET amount = 10000 WHERE payment_id = '00000000-0000-0000-0000-000000001233';
 UPDATE payments SET total_amount = 10000 WHERE id = '00000000-0000-0000-0000-000000001233';
@@ -2211,7 +2232,8 @@ RESET ROLE;
 \echo '--- finding 9: a new church is set up ready for its first receipt'
 INSERT INTO churches (id, name, code, conference_id, currency_code, default_language) VALUES
  ('00000000-0000-0000-0000-00000000eeee', 'Mikocheni SDA', 'mikocheni', '00000000-0000-0000-0000-0000000000c1', 'TZS', 'sw');
-INSERT INTO users (id, username, full_name) VALUES ('00000000-0000-0000-0000-0000000000ad', 'mikocheni.admin', 'Mikocheni Administrator');
+INSERT INTO users (id, username, full_name) VALUES ('00000000-0000-0000-0000-0000000000ad', 'mikocheni.admin', 'Mikocheni Administrator'),
+ ('00000000-0000-0000-0000-0000000000ae', 'mikocheni.treasurer', 'Mikocheni Treasurer');
 SET ROLE tester;
 SET app.current_church_id = '00000000-0000-0000-0000-00000000eeee';
 SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a4';
@@ -2225,14 +2247,26 @@ SELECT church_setup_status('00000000-0000-0000-0000-00000000eeee');             
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
 -- the first fiscal year is 2025 here, so that a year end can be shown below
 SELECT s ->> 'ready_for_first_receipt' AS ready, s -> 'missing' AS missing, s ->> 'money_accounts' AS money_accounts
-FROM onboard_church('00000000-0000-0000-0000-00000000eeee', '00000000-0000-0000-0000-0000000000ad', '2025-01-01') s;   -- true, [], 2
+FROM onboard_church('00000000-0000-0000-0000-00000000eeee', '00000000-0000-0000-0000-0000000000ad', '2025-01-01') s;   -- false, ["cash_drawer_with_custodian"], 2 (part 26)
 -- running it again changes nothing; a bank account is added with the church's details
 SELECT s ->> 'money_accounts' AS money_accounts, s ->> 'bank_or_mobile_money_account' AS has_bank
 FROM onboard_church('00000000-0000-0000-0000-00000000eeee', '00000000-0000-0000-0000-0000000000ad', NULL,
        '[{"name": "CRDB current", "kind": "bank", "institution_name": "CRDB", "account_number": "0150-1"}]') s;      -- 3, true
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000ad';
-SELECT has_permission('users.manage') AS first_administrator, church_setup_status() ->> 'ready_for_first_receipt' AS ready;
-SELECT name, kind, custodian_user_id = current_app_user_id() AS in_admins_name FROM money_accounts ORDER BY name;
+SELECT has_permission('users.manage') AS first_administrator, has_permission('receipts.create') AS administrator_takes_money,
+       church_setup_status() ->> 'ready_for_first_receipt' AS ready;                      -- t, f, false: the drawer has nobody yet
+-- the Administrator adds the church's Treasurer and puts the first drawer in their name (part 26)
+INSERT INTO church_users (church_id, user_id) VALUES (current_church_id(), '00000000-0000-0000-0000-0000000000ae');
+INSERT INTO church_user_roles (church_id, user_id, role_id)
+SELECT church_id, '00000000-0000-0000-0000-0000000000ae', id FROM roles WHERE name = 'Treasurer';
+UPDATE money_accounts SET custodian_user_id = '00000000-0000-0000-0000-0000000000ae' WHERE name = 'Cash drawer 1';
+SELECT church_setup_status() ->> 'ready_for_first_receipt' AS ready;                      -- true
+\set ON_ERROR_STOP 0
+INSERT INTO receipts (church_id, money_account_id, payer_type, payer_name, total_amount)
+SELECT current_church_id(), id, 'anonymous', 'By the Administrator', 100 FROM money_accounts WHERE name = 'Cash drawer 1';   -- no posting rights: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000ae';
+SELECT name, kind, custodian_user_id = current_app_user_id() AS in_treasurers_name FROM money_accounts ORDER BY name;
 SELECT name, status FROM fiscal_years ORDER BY start_date;                             -- 2025 and 2026: carried forward to today
 INSERT INTO receipts (id, church_id, money_account_id, payer_type, payer_name, total_amount)
 SELECT '00000000-0000-0000-0000-000000008a11', current_church_id(), id, 'anonymous', 'First offering', 5000
@@ -2282,5 +2316,104 @@ SELECT reopen_fiscal_year(:'fy25', 'A December invoice was missed');
 SELECT account_code, balance FROM v_trial_balance WHERE account_code IN ('3100', '4100', '5100') ORDER BY 1;   -- 0, 12100, 3000
 SELECT close_fiscal_year(:'fy25', 'Closed again') ->> 'result' AS result_again;        -- 7000
 SELECT status, times_closed, reopen_reason IS NULL AS reopen_cleared FROM fiscal_years WHERE id = :'fy25';   -- closed, 2, t
+RESET ROLE;
+
+\echo '--- part 24: the records of Phase 1 check their permission in the database'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';     -- a teller: may view members, nothing more
+\set ON_ERROR_STOP 0
+INSERT INTO people (church_id, first_name, last_name) VALUES (current_church_id(), 'Not', 'Allowed');   -- must ERROR
+UPDATE people SET notes = 'x' WHERE id = '00000000-0000-0000-0000-000000000e01';                       -- must ERROR
+INSERT INTO groups (church_id, group_type_id, name) SELECT church_id, id, 'Not allowed' FROM group_types LIMIT 1;   -- must ERROR
+INSERT INTO church_user_roles (church_id, user_id, role_id)
+SELECT church_id, current_app_user_id(), id FROM roles WHERE name = 'Administrator';                   -- gives oneself a role: must ERROR
+UPDATE church_settings SET value = '"immediate"' WHERE key = 'notifications.send_mode';                 -- must ERROR
+UPDATE users SET password_hash = 'x' WHERE id = '00000000-0000-0000-0000-0000000000a3';                 -- another's password: must ERROR
+INSERT INTO user_tokens (user_id, purpose, token_hash, expires_at)
+VALUES ('00000000-0000-0000-0000-0000000000a3', 'password_reset', 'stolen', now() + interval '1 hour'); -- a link for another login: must ERROR
+DELETE FROM users WHERE id = '00000000-0000-0000-0000-0000000000a3';                                    -- must ERROR
+\set ON_ERROR_STOP 1
+UPDATE users SET phone = '+255700000005' WHERE id = current_app_user_id() RETURNING 'own login' AS teller_may_change;
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';     -- the treasurer keeps members but not money accounts or users
+INSERT INTO people (church_id, first_name, last_name) VALUES (current_church_id(), 'Zawadi', 'Mrema') RETURNING 'added' AS treasurer_adds_a_person;
+\set ON_ERROR_STOP 0
+INSERT INTO money_accounts (church_id, name, kind, ledger_account_id)
+SELECT current_church_id(), 'Vault 3', 'safe', id FROM ledger_accounts WHERE system_tag = 'cash';       -- must ERROR
+INSERT INTO users (username, full_name) VALUES ('by-treasurer', 'Not Allowed');                         -- must ERROR
+\set ON_ERROR_STOP 1
+
+\echo '--- the Administrator invites a user; nobody sets another''s password'
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a3';
+INSERT INTO users (id, username, full_name) VALUES ('00000000-0000-0000-0000-000000002401', 'clerk24', 'New Clerk');
+INSERT INTO church_users (church_id, user_id) VALUES (current_church_id(), '00000000-0000-0000-0000-000000002401');
+INSERT INTO church_user_roles (church_id, user_id, role_id)
+SELECT church_id, '00000000-0000-0000-0000-000000002401', id FROM roles WHERE name = 'Clerk';
+INSERT INTO user_tokens (user_id, purpose, token_hash, expires_at)
+VALUES ('00000000-0000-0000-0000-000000002401', 'invite', 'hash-of-the-link', now() + interval '7 days');
+UPDATE users SET full_name = 'New Clerk Mushi' WHERE id = '00000000-0000-0000-0000-000000002401' RETURNING full_name;
+UPDATE churches SET phone = '+255 22 000 0000' RETURNING phone AS church_phone_by_its_admin;
+\set ON_ERROR_STOP 0
+INSERT INTO users (username, full_name, password_hash) VALUES ('with-password', 'Not Allowed', 'x');    -- a new login has no password: must ERROR
+UPDATE users SET password_hash = 'x' WHERE id = '00000000-0000-0000-0000-000000002401';                 -- must ERROR
+UPDATE users SET full_name = 'Taken over' WHERE id = '00000000-0000-0000-0000-0000000000a4';            -- not a user of this church: must ERROR
+INSERT INTO user_tokens (user_id, purpose, token_hash, expires_at)
+VALUES ('00000000-0000-0000-0000-0000000000a4', 'password_reset', 'x', now() + interval '1 hour');      -- the platform admin's login: must ERROR
+DELETE FROM roles WHERE name = 'Clerk';                                                                 -- a system role: must ERROR
+DELETE FROM role_permissions rp USING roles r
+ WHERE r.id = rp.role_id AND r.name = 'Administrator' AND rp.permission_code = 'users.manage';          -- must ERROR
+UPDATE church_users SET is_active = false WHERE user_id = current_app_user_id();                        -- the only Administrator: must ERROR
+UPDATE churches SET currency_code = 'USD';                                                              -- the platform admin's: must ERROR
+SELECT save_church('{"name": "Sneaked in", "code": "sneaked"}');                                        -- not a platform admin: must ERROR
+SELECT * FROM church_administrators(current_church_id());                                               -- not a platform admin: must ERROR
+\set ON_ERROR_STOP 1
+SELECT (SELECT count(*) FROM church_user_roles cur JOIN roles r ON r.id = cur.role_id AND r.name = 'Administrator') AS administrators,
+       (SELECT is_active FROM church_users WHERE user_id = current_app_user_id()) AS still_active;      -- 1, t
+
+\echo '--- the platform admin adds a conference and a church from the app'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
+SELECT save_organization('Northern Field', 'field', 'NF') IS NOT NULL AS organization_added;
+SELECT save_church('{"name": "Kinondoni SDA", "code": "Kinondoni", "city": "Dar es Salaam"}') AS kin \gset
+SELECT name, code, currency_code, timezone, default_language, church_has_service(id, 'platform') AS default_package
+FROM churches WHERE id = :'kin';                                        -- kinondoni, TZS, Africa/Dar_es_Salaam, sw, t
+SELECT save_church('{"phone": "+255 700 000 024", "default_language": "en"}', :'kin') = :'kin' AS changed;
+SELECT name, phone, default_language, city FROM churches WHERE id = :'kin';   -- the name and city stay
+\set ON_ERROR_STOP 0
+SELECT save_church('{"name": "Second Kinondoni", "code": "kinondoni"}');                  -- the code is taken: must ERROR
+SELECT save_church('{"timezone": "Mars/Base"}', :'kin');                                  -- must ERROR
+SELECT save_church('{"currency_code": "USD"}', '00000000-0000-0000-0000-00000000aaaa');   -- Temeke has posted in TZS: must ERROR
+\set ON_ERROR_STOP 1
+SELECT username, has_password, is_active FROM church_administrators('00000000-0000-0000-0000-00000000aaaa');
+SELECT count(*) > 0 AS sees_sender_id_requests FROM church_sms_sender_ids;
+RESET ROLE;
+
+\echo '--- part 25: a teller adds a new giver at the desk, marked as a visitor for the Clerk to confirm'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';     -- the teller
+SELECT add_giver('Mgeni', 'Mpya', '0755 123 456') AS visitor \gset
+SELECT first_name, membership_status, is_active, is_provisional, provisional_by = current_app_user_id() AS by_the_teller
+FROM people WHERE id = :'visitor';                                      -- Mgeni, non_member, t, t, t
+SELECT full_name, match_kind FROM search_people('mgeni');               -- found at once, for the receipt
+\set ON_ERROR_STOP 0
+SELECT add_giver('Mgeni', 'Tena', '+255 755 123 456');                  -- that phone is on record: must ERROR
+SELECT add_giver(' ', 'Mpya');                                          -- no first name: must ERROR
+UPDATE people SET last_name = 'Changed' WHERE id = :'visitor';          -- a teller changes nobody: must ERROR
+SELECT confirm_person(:'visitor');                                      -- the Clerk's step: must ERROR
+INSERT INTO people (church_id, first_name, last_name, is_provisional)
+VALUES (current_church_id(), 'By', 'Hand', true);                       -- must ERROR
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';     -- the elder has no role in this church
+SELECT add_giver('Not', 'Allowed');                                     -- must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';     -- holds members.manage
+SELECT first_name, last_name, added_by_name, receipts FROM v_people_to_confirm;   -- Mgeni Mpya, by the teller, 0
+UPDATE people SET middle_name = 'J', date_of_birth = '1992-04-04' WHERE id = :'visitor';
+SELECT confirm_person(:'visitor');
+SELECT is_provisional, provisional_by IS NOT NULL AS still_says_who FROM people WHERE id = :'visitor';   -- f, t
+\set ON_ERROR_STOP 0
+SELECT confirm_person(:'visitor');                                      -- not waiting any more: must ERROR
+UPDATE people SET is_provisional = true WHERE id = :'visitor';          -- only add_giver marks: must ERROR
+\set ON_ERROR_STOP 1
+SELECT count(*) AS waiting FROM v_people_to_confirm;                    -- 0
 RESET ROLE;
 \echo '=== smoke test finished'

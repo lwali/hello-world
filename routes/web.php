@@ -6,7 +6,14 @@ use App\Livewire\Auth\ChooseChurch;
 use App\Livewire\Auth\ForgotPassword;
 use App\Livewire\Auth\Login;
 use App\Livewire\Auth\SetPassword;
+use App\Livewire\Groups;
 use App\Livewire\Home;
+use App\Livewire\Households;
+use App\Livewire\People;
+use App\Livewire\Platform;
+use App\Livewire\Settings;
+use App\Livewire\Users;
+use App\People\MemberSheet;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
@@ -29,8 +36,39 @@ Route::middleware('auth')->group(function () {
         return redirect()->route('login');
     })->name('logout');
 
-    // The staff frame. Every staff screen from Phase 1 on is added in this group.
+    // The staff frame. Every staff screen is in this group.
     Route::middleware(EnsureChurchChosen::class)->group(function () {
         Route::get('/', Home::class)->name('home');
+
+        // Phase 1: the church's people. Each screen asks the database for its
+        // permission on every request, and the database checks each write again.
+        Route::get('/people', People\Index::class)->name('people.index');
+        Route::get('/people/new', People\Form::class)->name('people.create');
+        Route::get('/people/load', People\Import::class)->name('people.import');
+        Route::get('/people/load/template', function () {
+            $path = tempnam(sys_get_temp_dir(), 'members');
+            MemberSheet::write($path);
+
+            return response()->download($path, 'members-template.xlsx', [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            ])->deleteFileAfterSend();
+        })->middleware('can:members.manage')->name('people.import.template');
+        Route::get('/people/{person}', People\Show::class)->name('people.show');
+        Route::get('/people/{person}/change', People\Form::class)->name('people.edit');
+        Route::get('/households', Households\Index::class)->name('households.index');
+        Route::get('/households/{household}', Households\Show::class)->name('households.show');
+        Route::get('/groups', Groups\Index::class)->name('groups.index');
+        Route::get('/groups/{group}', Groups\Show::class)->name('groups.show');
+
+        // Phase 1: the church's own setup
+        Route::get('/users', Users\Index::class)->name('users.index');
+        Route::get('/users/roles', Users\Roles::class)->name('roles.index');
+        Route::get('/settings', Settings\Church::class)->name('settings.church');
+        Route::get('/settings/money-accounts', Settings\MoneyAccounts::class)->name('money-accounts.index');
+
+        // Phase 1: the platform admin
+        Route::get('/platform/churches', Platform\Churches::class)->name('platform.churches');
+        Route::get('/platform/churches/{church}', Platform\Church::class)->name('platform.churches.show');
+        Route::get('/platform/packages', Platform\Packages::class)->name('platform.packages');
     });
 });

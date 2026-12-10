@@ -1,0 +1,108 @@
+<?php
+
+namespace App\Livewire\Concerns;
+
+use App\Auth\Permissions;
+use App\Database\DatabaseFunction;
+use App\Database\Write;
+use App\Exceptions\DatabaseRefusal;
+use Closure;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * What every staff screen shares.
+ *
+ * A screen names the permission that opens it (PERMISSION, asked of the
+ * database on every request) or says it is for platform admins (PLATFORM).
+ * That only decides what is shown: each write is checked again by the
+ * database, whose refusal is shown to the user in its own words.
+ */
+trait StaffScreen
+{
+    /** A line telling the user what was just done. */
+    public ?string $notice = null;
+
+    public function bootStaffScreen(): void
+    {
+        if (defined(static::class.'::PLATFORM')) {
+            abort_unless((bool) Auth::user()?->is_platform_admin, 403);
+
+            return;
+        }
+
+        abort_unless(session('church_id') !== null, 403);
+
+        if (defined(static::class.'::PERMISSION')) {
+            abort_unless($this->allowed(constant(static::class.'::PERMISSION')), 403);
+        }
+    }
+
+    protected function allowed(string $permission): bool
+    {
+        return app(Permissions::class)->has($permission);
+    }
+
+    protected function churchId(): string
+    {
+        return (string) session('church_id');
+    }
+
+    protected function db()
+    {
+        return DB::connection('staff');
+    }
+
+    /** Do a piece of work; on a refusal show the database's message and return false. */
+    protected function attempt(Closure $work, ?string $done = null): bool
+    {
+        $this->resetErrorBag('database');
+        $this->notice = null;
+
+        try {
+            Write::run($work);
+        } catch (DatabaseRefusal $e) {
+            $this->addError('database', $e->getMessage());
+
+            return false;
+        }
+
+        $this->notice = $done;
+
+        return true;
+    }
+
+    /** Call a database step; on a refusal show its message and return null. */
+    protected function step(string $function, array $arguments = [], ?string $done = null): mixed
+    {
+        $this->resetErrorBag('database');
+        $this->notice = null;
+
+        try {
+            $rows = DatabaseFunction::call($function, $arguments);
+        } catch (DatabaseRefusal $e) {
+            $this->addError('database', $e->getMessage());
+
+            return null;
+        }
+
+        $this->notice = $done;
+        $first = $rows[0] ?? null;
+
+        return $first === null ? true : (array_values((array) $first)[0] ?? true);
+    }
+
+    /** '' becomes null, text is trimmed: the database keeps no empty strings. */
+    protected function clean(array $values): array
+    {
+        return array_map(function ($value) {
+            if (is_string($value)) {
+                $value = trim($value);
+
+                return $value === '' ? null : $value;
+            }
+
+            return $value;
+        }, $values);
+    }
+}
