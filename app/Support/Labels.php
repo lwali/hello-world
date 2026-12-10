@@ -102,6 +102,22 @@ class Labels
         'cancelled' => 'Withdrawn', 'reversed' => 'Voided',
     ];
 
+    public const TRANSFER_KIND = [
+        'bank_deposit' => 'Deposit to the bank', 'bank_withdrawal' => 'Withdrawal from the bank',
+        'teller_close' => 'Teller hand-over', 'float_issue' => 'Float to a payer', 'float_return' => 'Float returned',
+        'internal' => 'Transfer',
+    ];
+
+    /** The kinds asked for on the Transfers and banking screen. */
+    public const TRANSFER_KIND_ASK = ['bank_deposit' => 'Deposit to the bank', 'bank_withdrawal' => 'Withdrawal from the bank'];
+
+    /** What a line of an account statement is, from the ledger's source. */
+    public const STATEMENT_SOURCE = [
+        'receipt' => 'Receipt', 'receipt_void' => 'Receipt voided', 'payment' => 'Payment', 'payment_void' => 'Payment voided',
+        'transfer' => 'Transfer', 'reversal' => 'Reversal', 'fund_transfer' => 'Move between funds',
+        'opening_balance' => 'Opening balance', 'manual' => 'Journal entry', 'year_end' => 'Year end',
+    ];
+
     public const MESSAGE_STATUS = [
         'held' => 'Held until the day is closed', 'queued' => 'Waiting to be sent', 'sending' => 'Being sent', 'sent' => 'Sent',
         'delivered' => 'Delivered', 'failed' => 'Failed', 'cancelled' => 'Cancelled',
@@ -118,6 +134,16 @@ class Labels
     public const MESSAGE_EVENT = ['receipt_issued' => 'A receipt is issued', 'receipt_voided' => 'A receipt is voided after its message went out'];
 
     public const MESSAGE_AUDIENCE = ['giver' => 'The giver', 'contact' => 'A parent, guardian or other contact'];
+
+    /** What one line of money_account_statement() is, in the screen's words. */
+    public static function statementWhat(object $line): string
+    {
+        if ($line->transfer_kind !== null) {
+            return self::TRANSFER_KIND[$line->transfer_kind].($line->what === 'reversal' ? ' reversed' : '');
+        }
+
+        return self::STATEMENT_SOURCE[$line->what] ?? ucfirst(str_replace('_', ' ', $line->what));
+    }
 
     public static function money(mixed $amount): string
     {

@@ -33,7 +33,8 @@ Extensions used (all standard contrib, available on RDS, Azure, Cloud SQL and Su
 | `025_teller_adds_giver.sql` | A teller adds a new giver at the desk (`add_giver`); the person is a visitor marked `is_provisional` until the Clerk confirms them (`confirm_person`, `v_people_to_confirm`) |
 | `026_administrator_no_posting_rights.sql` | The Administrator role keeps administration, people and reading, and loses every right that records, approves, moves or closes money; the Assistant Treasurer and the Pastor / Elder become the second person on approvals; a new church's first cash drawer waits for a teller |
 | `027_collections_desk_checks.sql` | What the Phase 2 screens (the teller's desk to the Sabbath close) need: a receipt goes only into a money account its teller may receive into (`may_receive_into`), and pledge campaigns and pledges get a permission check (`pledges.manage`) |
-| `tests/smoke_test.sql` | End-to-end test: two churches, people search, receipts, voids, deposit, remittance, expense, budget, notifications held until the teller closes the day, subscriptions and the SMS rule, SMS credit, teller position, bulk printing, reconciliation by reference, member logins, member collections, the members' chat and self sign-up, Sabbath report dates and closing a Sabbath, fund transfers, payer floats, voiding one payment line, the fund statement, no negative fund balances, the member statement, member pledges and their lock, the process flow defects and decisions of parts 15 to 18 (permissions on every money step, closes in order, the cash count, the teller's hand-over, two-person voids and reversals, the grace after a lapse), the review's other recommendations of parts 20 to 23 (supervising tellers, the active person rule, fulfilled pledges, the fiscal year roll-over and year end, church setup, expense request steps, reconciliation of deposits, payments and charges), where a receipt's money may go and who may record pledges (part 27), and the checks that must fail |
+| `028_bank_transfers_statement.sql` | What the Phase 3 screens (safe to bank and back) need: the Pastor / Elder role approves transfers; refusing a transfer needs a reason and refusing and withdrawing are recorded; a deposit goes to a bank account and a withdrawal comes from one; a reversed deposit frees its batches; the statement of each money account with its running balance, for those who may see the account |
+| `tests/smoke_test.sql` | End-to-end test: two churches, people search, receipts, voids, deposit, remittance, expense, budget, notifications held until the teller closes the day, subscriptions and the SMS rule, SMS credit, teller position, bulk printing, reconciliation by reference, member logins, member collections, the members' chat and self sign-up, Sabbath report dates and closing a Sabbath, fund transfers, payer floats, voiding one payment line, the fund statement, no negative fund balances, the member statement, member pledges and their lock, the process flow defects and decisions of parts 15 to 18 (permissions on every money step, closes in order, the cash count, the teller's hand-over, two-person voids and reversals, the grace after a lapse), the review's other recommendations of parts 20 to 23 (supervising tellers, the active person rule, fulfilled pledges, the fiscal year roll-over and year end, church setup, expense request steps, reconciliation of deposits, payments and charges), where a receipt's money may go and who may record pledges (part 27), deposits and withdrawals with a second person, refusals on record, a reversed deposit and account statements (part 28), and the checks that must fail |
 
 Run the files in order on an empty database. They create three database roles without login: `app_user` (the staff web app), `notification_worker` (the message sender) and `member_app` (the future member app). Give each deployed login role membership in the one it needs. Then, for each new church:
 
@@ -583,13 +584,35 @@ The member app's own steps (part 14) and the database marking a pledge fulfilled
 | Add a giver who is not on record | `add_giver` (part 25) |
 | Ask for, approve, refuse a void | `request_receipt_void`, `approve_receipt_void`, `reject_receipt_void` |
 | Open and count a batch | insert `collection_batches`; `close_collection_batch` |
-| Hand the cash to the safe | `request_cash_handover`; `approve_money_transfer` by someone else; refusing or withdrawing sets the transfer's status |
+| Hand the cash to the safe | `request_cash_handover`; `approve_money_transfer` by someone else; `reject_money_transfer` with a reason, or `cancel_money_transfer` by the teller (part 28) |
 | Close the teller's day | `teller_closing_position`, `close_teller_day` |
 | Send a message early, send it again | `release_held_notifications`, `resend_notification` |
 | Print | `print_receipt`, `create_receipt_print_run`, `v_receipt_print_items` |
 | Move a receipt to another Sabbath | `move_receipt_report_date` |
 | Close and reopen a Sabbath | `v_sabbath_reports`, `v_sabbath_close_blockers`, `open_teller_days`, `close_sabbath`, `reopen_sabbath` |
 | The church's message wording | `notification_templates` rows of the church, guarded by `notifications.templates` |
+
+
+## What the banking screens need (part 28)
+
+Part 28 was written with the Phase 3 screens: money between the safe and the bank under two-person control, and the statement of each money account. Asking, approving and reversing a transfer were already database steps (parts 5, 15, 17 and 23).
+
+- **The Elder approves transfers too.** Part 26 made the Pastor / Elder role a second person for receipt voids, payments and moves between funds, but not for transfers between money accounts. The role now holds `transfers.approve`, so the Treasurer, the Assistant Treasurer and the Elder can each be the second person. It does not hold `transfers.create`: an elder approves, refuses and reverses, and does not ask. The same permission lets an elder receive a teller's hand-over. The Administrator still holds neither.
+- **Refusing and withdrawing are on record.** `reject_money_transfer(id, reason)` needs `transfers.approve` and a reason, and is not for the person who asked. `cancel_money_transfer(id [, note])` is for the person who asked. The transfer keeps `decided_by`, `decided_at` and `decision_note`; the guard asks for the reason on a direct write as well.
+- **A deposit goes to the bank and a withdrawal comes from it.** A `bank_deposit` leaves a drawer, safe or petty cash box for a bank or mobile money account; a `bank_withdrawal` goes the other way. The guard checks it.
+- **`request_money_transfer(kind, from, to, amount [, reference, description, date, batches])`** is the step the screen calls. It refuses at once to ask for more than the source holds after what is already waiting to leave it (`money_account_waiting_out`), and names the counted batches a deposit carries. `set_money_transfer_reference(id, reference)` adds the slip number later; a bank or mobile money transfer cannot be approved without it (part 23).
+- **A reversed deposit gives its batches back.** A batch is marked deposited when its deposit is approved (part 23). When that deposit is reversed, the batch goes back to counted and is free for the deposit that is really made.
+- **The statement of a money account.** `money_account_statement(account [, from, to])` lists every movement, oldest first: what it was, its receipt, transfer or voucher number, the reference, the other account of a transfer, money in, money out and the balance before and after. `money_account_balance_on(account, date)` gives the opening and closing figures. Both ask `may_see_money_account(account)`: `ledger.view`, `transfers.create` or `transfers.approve`, or the account is in the user's name, or the Administrator let the user see it. A teller therefore reads their own drawer and no other account.
+- **`v_money_transfers`** lists transfers with account names, who asked, approved, refused or withdrew, and the latest reversal request.
+
+| On the screen | In the database |
+|---|---|
+| Ask for a deposit or a withdrawal | `request_money_transfer` |
+| Add the slip number | `set_money_transfer_reference` |
+| Approve, refuse, withdraw | `approve_money_transfer`, `reject_money_transfer`, `cancel_money_transfer` |
+| Ask to reverse; approve, refuse, withdraw the reversal | `request_money_transfer_reversal`; `approve_void_request`, `reject_void_request`, `cancel_void_request` |
+| What each account holds | `money_account_balance`, `money_account_waiting_out` |
+| Account statement | `money_account_statement`, `money_account_balance_on`, `may_see_money_account` |
 
 
 ## Reports to build at the reporting stage

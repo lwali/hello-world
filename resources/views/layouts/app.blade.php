@@ -7,7 +7,7 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="min-h-screen bg-slate-100 text-slate-900 antialiased">
-    <header class="flex flex-wrap items-center justify-between gap-3 bg-teal-800 px-4 py-3 text-white">
+    <header class="print:hidden flex flex-wrap items-center justify-between gap-3 bg-teal-800 px-4 py-3 text-white">
         <div>
             <span class="text-lg font-semibold">{{ config('app.name') }}</span>
             @if ($churchName)
@@ -43,7 +43,7 @@
     @endif
 
     <div class="mx-auto flex max-w-7xl flex-col gap-6 p-4 md:flex-row">
-        <nav class="md:w-60 md:shrink-0" aria-label="Main menu">
+        <nav class="print:hidden md:w-60 md:shrink-0" aria-label="Main menu">
             <ul class="rounded-lg bg-white p-2 shadow">
                 @foreach ($menu as $item)
                     <li>

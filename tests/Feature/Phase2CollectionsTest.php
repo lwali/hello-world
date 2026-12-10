@@ -115,8 +115,8 @@ class Phase2CollectionsTest extends TestCase
         $this->get('/sabbaths')->assertForbidden();
         $this->get('/settings/messages')->assertOk()->assertSee('Built-in');
 
-        // an Elder is a second person on voids, and nothing more at the desk
-        $this->signedIn('pastor')->get('/approvals')->assertOk()->assertSee('Receipt voids to decide')->assertDontSee('Cash hand-overs to receive');
+        // an Elder is a second person on voids and, from part 28, on hand-overs and transfers; nothing more at the desk
+        $this->signedIn('pastor')->get('/approvals')->assertOk()->assertSee('Receipt voids to decide')->assertSee('Cash hand-overs to receive');
         $this->get('/receipts/new')->assertForbidden();
 
         $this->signedIn('clerk')->get('/receipts')->assertForbidden();

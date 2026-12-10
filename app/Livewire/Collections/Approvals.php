@@ -30,10 +30,24 @@ class Approvals extends Component
         }
     }
 
-    public function refuseHandover(string $transferId): void
+    /** The hand-over being refused, while its reason is typed. */
+    public ?string $refusing = null;
+
+    public string $refuseReason = '';
+
+    public function startRefusal(string $transferId): void
     {
-        $this->attempt(fn () => $this->db()->table('money_transfers')->where('id', $transferId)
-            ->where('status', 'pending_approval')->update(['status' => 'rejected']), 'The hand-over was refused. The cash stays in the teller\'s drawer.');
+        $this->refusing = $this->refusing === $transferId ? null : $transferId;
+        $this->reset('refuseReason');
+        $this->resetErrorBag();
+    }
+
+    public function refuseHandover(): void
+    {
+        if ($this->step('reject_money_transfer', [$this->refusing, $this->refuseReason],
+            'The hand-over was refused. The cash stays in the teller\'s drawer.') !== null) {
+            $this->reset('refusing', 'refuseReason');
+        }
     }
 
     public function render()
