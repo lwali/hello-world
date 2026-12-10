@@ -2,10 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Database\DatabaseFunction;
+use App\Database\Write;
+use App\Exceptions\DatabaseRefusal;
 use App\Livewire\Platform;
 use App\Livewire\Settings;
 use App\Livewire\Users;
+use App\Models\User;
 use Database\Seeders\DatabaseSeeder as Demo;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
 use Tests\Support\Phase1Data;
@@ -111,7 +116,7 @@ class ChurchSetupScreensTest extends TestCase
 
         // put the teller's roles back for the tests that follow
         $owner->delete('delete from church_user_roles where user_id = ? and role_id = ?', [$teller, $roles['Assistant Treasurer']]);
-        $owner->statement("insert into role_permissions (church_id, role_id, permission_code) select ?, ?, code from permissions where code <> 'receipts.report_date' on conflict do nothing", [Demo::CHURCH_A, $roles['Administrator']]);
+        $owner->statement('insert into role_permissions (church_id, role_id, permission_code) select ?, ?, unnest(administrator_permissions()) on conflict do nothing', [Demo::CHURCH_A, $roles['Administrator']]);
     }
 
     public function test_money_accounts_and_settings(): void
@@ -149,12 +154,12 @@ class ChurchSetupScreensTest extends TestCase
         // the treasurer runs the treasury but does not set up money accounts: the screen is closed
         // to them, and so is the table behind it
         try {
-            $this->asUser('treasurer', fn () => \App\Database\Write::run(fn () => \Illuminate\Support\Facades\DB::connection('staff')->insert(
+            $this->asUser('treasurer', fn () => Write::run(fn () => DB::connection('staff')->insert(
                 "insert into money_accounts (church_id, name, kind, ledger_account_id)
                  select current_church_id(), 'P1 Sneaked', 'safe', id from ledger_accounts where system_tag = 'cash'"
             )));
             $this->fail('A treasurer added a money account.');
-        } catch (\App\Exceptions\DatabaseRefusal $e) {
+        } catch (DatabaseRefusal $e) {
             $this->assertStringContainsString('You do not have permission to change money accounts', $e->getMessage());
         }
         $this->assertFalse($owner->table('money_accounts')->where('name', 'P1 Sneaked')->exists());
@@ -189,7 +194,7 @@ class ChurchSetupScreensTest extends TestCase
             $screen->set('adminName', 'Mariamu Msimamizi')->set('adminEmail', 'mariamu@example.org')
                 ->set('bankName', 'CRDB current')->set('bankInstitution', 'CRDB')->set('bankNumber', '0150-9')
                 ->call('setUp')->assertHasNoErrors()
-                ->assertSee('Ready: the church can issue its first receipt.')
+                ->assertSee('Not ready for its first receipt yet.')     // the first drawer waits for a teller (part 26)
                 ->assertSee('Pass this link to')
                 ->assertSee('Mariamu Msimamizi');
 
@@ -204,7 +209,7 @@ class ChurchSetupScreensTest extends TestCase
         }, null);
 
         $status = json_decode($owner->scalar('select church_setup_status(?)', [$church->id]), true);
-        $this->assertTrue($status['ready_for_first_receipt']);
+        $this->assertSame(['cash_drawer_with_custodian'], $status['missing']);
         $this->assertTrue($status['bank_or_mobile_money_account']);
         $this->assertTrue($status['sms_subscription']);
         $this->assertSame(3, $status['money_accounts']);
@@ -213,7 +218,7 @@ class ChurchSetupScreensTest extends TestCase
         $admin = $owner->table('users')->where('username', 'p1-msimamizi')->first();
         $this->assertNull($admin->password_hash);
         $this->assertSame(1, $owner->table('user_tokens')->where('user_id', $admin->id)->count());
-        $this->assertSame($admin->id, $owner->table('money_accounts')->where('church_id', $church->id)->where('kind', 'cash_drawer')->value('custodian_user_id'));
+        $this->assertNull($owner->table('money_accounts')->where('church_id', $church->id)->where('kind', 'cash_drawer')->value('custodian_user_id'));
 
         // the platform subscription: renewed for a year, then suspended and resumed
         $subscription = $owner->table('church_subscriptions')->where('church_id', $church->id)->where('service_code', 'platform')->value('id');
@@ -233,8 +238,9 @@ class ChurchSetupScreensTest extends TestCase
 
         // the new Administrator's own view of the church they now run, once she has set her password
         $owner->update('update users set password_hash = ?, must_change_password = false where id = ?', [self::demoHash(), $admin->id]);
-        $this->actingAs(\App\Models\User::findOrFail($admin->id))->withSession(['church_id' => $church->id])
-            ->get('/settings')->assertOk()->assertSee('The church can issue receipts.');
+        $this->actingAs(User::findOrFail($admin->id))->withSession(['church_id' => $church->id])
+            ->get('/settings')->assertOk()->assertSee('The church cannot issue receipts yet.');
+        $this->get('/settings/money-accounts')->assertOk()->assertSee('Teller 1')->assertSee('Nobody yet');
         $this->get('/users')->assertOk()->assertSee('Mariamu Msimamizi');
 
         // clean up the logins this test made in the new church
@@ -266,9 +272,47 @@ class ChurchSetupScreensTest extends TestCase
 
         // a church Administrator is not a platform admin: the database refuses the step itself
         $this->onScreen('admin', fn () => $this->assertNull(
-            rescue(fn () => \App\Database\DatabaseFunction::call('save_church', ['{"name": "X", "code": "xx"}']), null, false)
+            rescue(fn () => DatabaseFunction::call('save_church', ['{"name": "X", "code": "xx"}']), null, false)
         ));
 
         $owner->unprepared("update platform_settings set value = '14' where key = 'subscriptions.lapse_grace_days'; update service_plans set is_active = false where code = 'p1-yearly';");
+    }
+
+    public function test_the_administrator_sets_things_up_and_records_no_money(): void
+    {
+        // part 26: users, settings and money accounts, but no posting rights
+        $this->asUser('admin', function () {
+            $admin = $this->user('admin');
+            foreach (['users.manage', 'settings.manage', 'members.manage', 'audit.view', 'receipts.view', 'ledger.view'] as $kept) {
+                $this->assertTrue($admin->can($kept), $kept);
+            }
+            foreach (['receipts.create', 'receipts.void.approve', 'batches.close', 'sabbath.close', 'payments.create', 'payments.approve',
+                'transfers.approve', 'funds.transfer.approve', 'expenses.approve', 'ledger.post', 'ledger.close_period', 'bank.reconcile'] as $gone) {
+                $this->assertFalse($admin->can($gone), $gone);
+            }
+        });
+
+        // the Assistant Treasurer is the second person on approvals in the Administrator's place
+        $this->asUser('assistant', function () {
+            foreach (['receipts.void.approve', 'payments.approve', 'funds.transfer.approve', 'tellers.supervise'] as $gained) {
+                $this->assertTrue($this->user('assistant')->can($gained), $gained);
+            }
+            $this->assertFalse($this->user('assistant')->can('settings.manage'));
+        });
+
+        $this->signedIn('admin')->get('/')->assertOk()
+            ->assertSee('Money accounts')->assertSee('Users and roles')
+            ->assertDontSee('Issue a receipt')->assertDontSee('Sabbath close')->assertDontSee('Payment vouchers')->assertDontSee('Month close');
+
+        // and the database refuses the Administrator a receipt, whatever the screen shows
+        try {
+            $this->asUser('admin', fn () => Write::run(fn () => DB::connection('staff')->insert(
+                "insert into receipts (church_id, money_account_id, payer_type, payer_name, total_amount)
+                 select current_church_id(), id, 'anonymous', 'By the Administrator', 100 from money_accounts where name = 'Cash drawer 1'"
+            )));
+            $this->fail('The Administrator recorded a receipt.');
+        } catch (DatabaseRefusal $e) {
+            $this->assertStringContainsString('receipts.create', $e->getMessage());
+        }
     }
 }

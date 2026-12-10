@@ -133,7 +133,9 @@ class Church extends Component
     /**
      * The database's onboard_church does the work: roles, chart of accounts,
      * funds, the first fiscal year, the money accounts and the first
-     * Administrator. Run again it only adds what is missing.
+     * Administrator. Run again it only adds what is missing. The first
+     * teller's drawer has nobody responsible yet: the Administrator invites
+     * the tellers and names one for it, and only then is the church ready.
      */
     public function setUp(Invitations $invitations): void
     {
@@ -156,9 +158,10 @@ class Church extends Component
         $status = json_decode((string) $db->scalar('select church_setup_status(?)', [$this->churchId]), true);
         $accounts = [];
         if ((int) $status['money_accounts'] === 0) {
-            // nothing yet: a safe and a first drawer in the Administrator's name, enough for the first receipt
+            // nothing yet: a safe and a first drawer. The Administrator has no posting rights (part 26),
+            // so the drawer waits for the teller they name under Money accounts.
             $accounts[] = ['name' => 'Main safe', 'kind' => 'safe'];
-            $accounts[] = ['name' => 'Teller 1', 'kind' => 'cash_drawer', 'custodian_user_id' => '@admin'];
+            $accounts[] = ['name' => 'Teller 1', 'kind' => 'cash_drawer'];
         }
         if (trim($this->bankName) !== '') {
             $accounts[] = ['name' => trim($this->bankName), 'kind' => 'bank', 'institution_name' => trim($this->bankInstitution) ?: null, 'account_number' => trim($this->bankNumber) ?: null];
@@ -177,9 +180,6 @@ class Church extends Component
                 $admin = $db->table('users')->where('id', $id)->first();
                 $created = true;
             }
-
-            $accounts = array_map(fn ($account) => ($account['custodian_user_id'] ?? null) === '@admin'
-                ? ['custodian_user_id' => $admin->id] + $account : $account, $accounts);
 
             $db->select('select onboard_church(?, ?, ?, ?::jsonb)', [
                 $this->churchId, $admin->id, $this->fiscalYearStart, $accounts ? json_encode($accounts) : null,

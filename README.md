@@ -31,8 +31,8 @@ Phase 0 is the frame: sign-in, choosing a church, the menu by permission and the
 
 | Who | Screens | Where |
 | --- | --- | --- |
-| Platform admin | Churches and subscriptions: add a church, set it up to the point of its first receipt (first Administrator, fiscal year, money accounts), subscribe it, renew, suspend or cancel, add SMS credit, answer its SMS sender ID. Service packages and platform settings. | `app/Livewire/Platform` |
-| Church Administrator | Users and roles: invite staff (each sets their own password through a link), give roles, end access, change what a role may do, add roles. Money accounts and who may use each. Church settings: details, when receipt messages go out, SMS sender ID, the setup checklist. | `app/Livewire/Users`, `app/Livewire/Settings` |
+| Platform admin | Churches and subscriptions: add a church, set it up (first Administrator, fiscal year, money accounts; the church is ready for its first receipt once that Administrator has named a teller for the first drawer), subscribe it, renew, suspend or cancel, add SMS credit, answer its SMS sender ID. Service packages and platform settings. | `app/Livewire/Platform` |
+| Church Administrator (sets up, records no money: part 26) | Users and roles: invite staff (each sets their own password through a link), give roles, end access, change what a role may do, add roles. Money accounts and who may use each. Church settings: details, when receipt messages go out, SMS sender ID, the setup checklist. | `app/Livewire/Users`, `app/Livewire/Settings` |
 | Clerk | People: add and change, parents, children, marriages, households, groups, membership events (baptism, transfer, death and so on), who is told when a child gives. Households and groups. Loading members from a spreadsheet. | `app/Livewire/People`, `Households`, `Groups` |
 | Anyone with "view members" | Find a person by part of a name, a phone number or a member number (the database's `search_people`). | `app/Livewire/People/Index.php` |
 

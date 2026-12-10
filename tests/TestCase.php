@@ -2,6 +2,7 @@
 
 namespace Tests;
 
+use App\Auth\Permissions;
 use App\Models\User;
 use App\Tenancy\ChurchContext;
 use Closure;
@@ -73,6 +74,8 @@ abstract class TestCase extends BaseTestCase
     /** Do something on the staff connection as a user of a church. */
     protected function asUser(string $username, Closure $work, string $church = Demo::CHURCH_A)
     {
+        app(Permissions::class)->forget();     // asked afresh for each user, as on each request
+
         return app(ChurchContext::class)->run($church, $this->userId($username), $work);
     }
 
@@ -85,12 +88,12 @@ abstract class TestCase extends BaseTestCase
     protected function onScreen(string $username, Closure $work, ?string $church = Demo::CHURCH_A)
     {
         $this->signedIn($username, $church);
-        app(\App\Auth\Permissions::class)->forget();
+        app(Permissions::class)->forget();
 
         try {
             return app(ChurchContext::class)->run($church, $this->userId($username), $work);
         } finally {
-            app(\App\Auth\Permissions::class)->forget();
+            app(Permissions::class)->forget();
         }
     }
 

@@ -54,7 +54,7 @@
 
                 <form wire:submit="setUp" class="mt-5 space-y-4 border-t border-slate-200 pt-4">
                     <h3 class="text-sm font-semibold">{{ $status['ready_for_first_receipt'] ? 'Add an Administrator or a money account' : 'Set the church up' }}</h3>
-                    <p class="hint">This gives the church its roles, chart of accounts, funds and giving categories, its first fiscal year, a safe and a first teller's drawer, and its first Administrator. What is already in place is left alone.</p>
+                    <p class="hint">This gives the church its roles, chart of accounts, funds and giving categories, its first fiscal year, a safe and a first teller's drawer, and its first Administrator. What is already in place is left alone. The Administrator records no money: they invite the Treasurer and the tellers and name a teller for the drawer, and then the church is ready for its first receipt.</p>
                     <div class="grid gap-4 md:grid-cols-4">
                         <x-input label="Administrator's username" name="adminUsername" hint="An existing login, or a new one" autocomplete="off" />
                         <x-input label="Full name" name="adminName" hint="For a new login" />

@@ -31,6 +31,7 @@ Extensions used (all standard contrib, available on RDS, Azure, Cloud SQL and Su
 | `023_reconcile_deposits_payments_charges.sql` | Bank deposits and payments by bank or mobile money carry a reference and are matched to the statement like receipts; bank charges are recorded from the statement; a batch is marked deposited when its deposit is approved |
 | `024_church_setup_users_members_steps.sql` | What the Phase 1 screens need: a permission check in the database on members, users, roles, settings and money accounts; guarded logins and invitation links; a church always keeps an Administrator; `save_church`, `save_organization` and `church_administrators` for the platform admin |
 | `025_teller_adds_giver.sql` | A teller adds a new giver at the desk (`add_giver`); the person is a visitor marked `is_provisional` until the Clerk confirms them (`confirm_person`, `v_people_to_confirm`) |
+| `026_administrator_no_posting_rights.sql` | The Administrator role keeps administration, people and reading, and loses every right that records, approves, moves or closes money; the Assistant Treasurer becomes the second person on approvals; a new church's first cash drawer waits for a teller |
 | `tests/smoke_test.sql` | End-to-end test: two churches, people search, receipts, voids, deposit, remittance, expense, budget, notifications held until the teller closes the day, subscriptions and the SMS rule, SMS credit, teller position, bulk printing, reconciliation by reference, member logins, member collections, the members' chat and self sign-up, Sabbath report dates and closing a Sabbath, fund transfers, payer floats, voiding one payment line, the fund statement, no negative fund balances, the member statement, member pledges and their lock, the process flow defects and decisions of parts 15 to 18 (permissions on every money step, closes in order, the cash count, the teller's hand-over, two-person voids and reversals, the grace after a lapse), the review's other recommendations of parts 20 to 23 (supervising tellers, the active person rule, fulfilled pledges, the fiscal year roll-over and year end, church setup, expense request steps, reconciliation of deposits, payments and charges), and the checks that must fail |
 
 Run the files in order on an empty database. They create three database roles without login: `app_user` (the staff web app), `notification_worker` (the message sender) and `member_app` (the future member app). Give each deployed login role membership in the one it needs. Then, for each new church:
@@ -40,8 +41,8 @@ INSERT INTO churches (name, code, conference_id, currency_code, default_language
 VALUES ('Temeke SDA Church', 'temeke', '<conference id>', 'TZS', 'sw') RETURNING id;
 -- the church is subscribed to the 30-day default platform package automatically
 -- one call by a platform admin (part 21): group types, roles, chart of accounts, funds, giving and
--- expense categories, settings (setup_church), the first fiscal year, a safe and a first cash drawer,
--- and the church's first Administrator. It returns the checklist church_setup_status() also gives.
+-- expense categories, settings (setup_church), the first fiscal year, a safe and a first cash drawer
+-- (which waits for the teller the Administrator names: part 26), and the church's first Administrator. It returns the checklist church_setup_status() also gives.
 SELECT onboard_church('<that id>', '<user id of the first Administrator>', '2027-01-01');
 -- bank and mobile money accounts need the church's own details:
 SELECT onboard_church('<that id>', '<user id>', NULL,
@@ -527,6 +528,23 @@ Decided 10 December 2026: a teller can issue a receipt to someone who is not on 
 - **`confirm_person(person)`** is the Clerk's step (`members.manage`): after checking and completing the details it clears the mark. Who added the person stays on record. If the visitor was already on record under another entry, the Clerk archives the new entry; a receipt already issued stays as it is.
 - **`v_people_to_confirm`** is the Clerk's list: each person waiting, who added them, and how many receipts they have had since.
 - The mark is set only by `add_giver`; it cannot be set by a direct write.
+
+
+## The Administrator has no posting rights (part 26)
+
+Decided 10 December 2026: money accounts are set up by the Administrator only, and the Administrator has no posting rights. Until part 26 the Administrator role held every permission but one, so whoever created users, roles and money accounts could also issue receipts, approve payments and post to the ledger.
+
+| Role | From part 26 |
+|---|---|
+| Administrator | Keeps `users.manage`, `settings.manage`, `notifications.templates`, `audit.view`, `members.view`, `members.manage`, `members.portal`, `notifications.manage`, and reading with `receipts.view` and `ledger.view` (the list is `administrator_permissions()`). Loses everything else: receipts, voids, batches, teller supervision, Sabbath, month and year closes, expense requests, vouchers, transfers, moves between funds, reconciliation, remittances, budgets, journal entries, assets. |
+| Assistant Treasurer | Gains `receipts.void.approve`, `tellers.supervise`, `payments.approve`, `funds.transfer.request` and `funds.transfer.approve`. |
+| Others | Unchanged. |
+
+**Why the Assistant Treasurer.** For approving a receipt void, a payment and its void, and a move between funds, and for supervising tellers, the Administrator was the only second person besides the Treasurer. Nobody approves what they asked for themselves (parts 15 and 17), so without a second holder those steps could not be finished. Now the Treasurer and the Assistant Treasurer check each other. Expense requests and budgets are still approved by the Treasurer or the Pastor / Elder, and transfers between money accounts by the Treasurer or the Assistant Treasurer, as before. A church with no Assistant Treasurer gives the role to someone, or adjusts its roles (`role_permissions`, with `users.manage`).
+
+The change is made in every existing church's system roles when the part is installed, and in `seed_church_roles` for new churches.
+
+**Church setup.** `onboard_church` no longer puts the default *Cash drawer 1* in the first Administrator's name. It is created with nobody responsible, and `church_setup_status` shows `cash_drawer_with_custodian` as missing until the Administrator has added a teller and named them for the drawer; only then is the church ready for its first receipt. A drawer already in an Administrator's name when the part is installed is left as it is; the Administrator should hand it to a teller.
 
 
 ## Reports to build at the reporting stage

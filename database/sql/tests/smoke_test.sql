@@ -1,4 +1,4 @@
--- Smoke test: run on a fresh database after 001-025 as a superuser.
+-- Smoke test: run on a fresh database after 001-026 as a superuser.
 -- Sabbath report dates are tested at the end; that part expects to run after Saturday 5 December 2026.
 -- Creates roles "tester", "worker" and "member_tester". Lines marked must ERROR are expected to fail.
 \set ON_ERROR_STOP 1
@@ -29,9 +29,11 @@ INSERT INTO church_users (church_id, user_id) VALUES
  ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-0000000000a1'),
  ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-0000000000a2'),
  ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-0000000000a3');
+-- The Administrator role has no posting rights (part 26). In this small church, church admin C is
+-- also the Assistant Treasurer (the second person on money approvals) and an elder (approves expense requests).
 INSERT INTO church_user_roles (church_id, user_id, role_id)
 SELECT church_id, '00000000-0000-0000-0000-0000000000a3', id FROM roles
- WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND name = 'Administrator';
+ WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND name IN ('Administrator', 'Assistant Treasurer', 'Pastor / Elder');
 INSERT INTO church_user_roles (church_id, user_id, role_id)
 SELECT church_id, '00000000-0000-0000-0000-0000000000a1', id FROM roles
  WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND name = 'Treasurer';
@@ -268,6 +270,7 @@ SELECT sum(total_debit) dr, sum(total_credit) cr FROM v_trial_balance;
 UPDATE journal_lines SET debit = 1 WHERE line_no = 1;
 DELETE FROM journal_entries;
 UPDATE receipts SET total_amount = 1 WHERE id = '00000000-0000-0000-0000-000000000f01';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';   -- the Treasurer may post; the entry still has to balance
 BEGIN;
 INSERT INTO journal_entries (id, church_id, entry_date, description, status)
 VALUES ('00000000-0000-0000-0000-0000000000ee', current_church_id(), '2026-11-30', 'unbalanced', 'draft');
@@ -275,6 +278,7 @@ INSERT INTO journal_lines (church_id, entry_id, line_no, account_id, debit)
 SELECT current_church_id(), '00000000-0000-0000-0000-0000000000ee', 1, id, 5 FROM ledger_accounts WHERE code='1100';
 UPDATE journal_entries SET status='posted' WHERE id='00000000-0000-0000-0000-0000000000ee';
 COMMIT;
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
 BEGIN;
 UPDATE giving_category_allocations SET percentage = 50 WHERE percentage = 58;
 COMMIT;
@@ -1513,7 +1517,8 @@ SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
 INSERT INTO church_settings (church_id, key, value) VALUES (current_church_id(), 'payments.allow_overdraft', 'true');
 \set ON_ERROR_STOP 0
 SELECT approve_payment('00000000-0000-0000-0000-000000001233');                         -- Mabenchi has 15,000: must ERROR
--- posted straight to the journal, the check at COMMIT still stops it
+-- posted straight to the journal (by the Treasurer, who may post), the check at COMMIT still stops it
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
 BEGIN;
 INSERT INTO journal_entries (id, church_id, entry_date, source_type, description)
 VALUES ('00000000-0000-0000-0000-000000001211', current_church_id(), church_today(), 'manual', 'Overspend');
@@ -1525,6 +1530,7 @@ SELECT current_church_id(), '00000000-0000-0000-0000-000000001211', 2, id, '0000
 FROM ledger_accounts WHERE code = '5400';
 UPDATE journal_entries SET status = 'posted' WHERE id = '00000000-0000-0000-0000-000000001211';
 COMMIT;                                                                                 -- must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
 \set ON_ERROR_STOP 1
 UPDATE payment_lines SET amount = 10000 WHERE payment_id = '00000000-0000-0000-0000-000000001233';
 UPDATE payments SET total_amount = 10000 WHERE id = '00000000-0000-0000-0000-000000001233';
@@ -2226,7 +2232,8 @@ RESET ROLE;
 \echo '--- finding 9: a new church is set up ready for its first receipt'
 INSERT INTO churches (id, name, code, conference_id, currency_code, default_language) VALUES
  ('00000000-0000-0000-0000-00000000eeee', 'Mikocheni SDA', 'mikocheni', '00000000-0000-0000-0000-0000000000c1', 'TZS', 'sw');
-INSERT INTO users (id, username, full_name) VALUES ('00000000-0000-0000-0000-0000000000ad', 'mikocheni.admin', 'Mikocheni Administrator');
+INSERT INTO users (id, username, full_name) VALUES ('00000000-0000-0000-0000-0000000000ad', 'mikocheni.admin', 'Mikocheni Administrator'),
+ ('00000000-0000-0000-0000-0000000000ae', 'mikocheni.treasurer', 'Mikocheni Treasurer');
 SET ROLE tester;
 SET app.current_church_id = '00000000-0000-0000-0000-00000000eeee';
 SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a4';
@@ -2240,14 +2247,26 @@ SELECT church_setup_status('00000000-0000-0000-0000-00000000eeee');             
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
 -- the first fiscal year is 2025 here, so that a year end can be shown below
 SELECT s ->> 'ready_for_first_receipt' AS ready, s -> 'missing' AS missing, s ->> 'money_accounts' AS money_accounts
-FROM onboard_church('00000000-0000-0000-0000-00000000eeee', '00000000-0000-0000-0000-0000000000ad', '2025-01-01') s;   -- true, [], 2
+FROM onboard_church('00000000-0000-0000-0000-00000000eeee', '00000000-0000-0000-0000-0000000000ad', '2025-01-01') s;   -- false, ["cash_drawer_with_custodian"], 2 (part 26)
 -- running it again changes nothing; a bank account is added with the church's details
 SELECT s ->> 'money_accounts' AS money_accounts, s ->> 'bank_or_mobile_money_account' AS has_bank
 FROM onboard_church('00000000-0000-0000-0000-00000000eeee', '00000000-0000-0000-0000-0000000000ad', NULL,
        '[{"name": "CRDB current", "kind": "bank", "institution_name": "CRDB", "account_number": "0150-1"}]') s;      -- 3, true
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000ad';
-SELECT has_permission('users.manage') AS first_administrator, church_setup_status() ->> 'ready_for_first_receipt' AS ready;
-SELECT name, kind, custodian_user_id = current_app_user_id() AS in_admins_name FROM money_accounts ORDER BY name;
+SELECT has_permission('users.manage') AS first_administrator, has_permission('receipts.create') AS administrator_takes_money,
+       church_setup_status() ->> 'ready_for_first_receipt' AS ready;                      -- t, f, false: the drawer has nobody yet
+-- the Administrator adds the church's Treasurer and puts the first drawer in their name (part 26)
+INSERT INTO church_users (church_id, user_id) VALUES (current_church_id(), '00000000-0000-0000-0000-0000000000ae');
+INSERT INTO church_user_roles (church_id, user_id, role_id)
+SELECT church_id, '00000000-0000-0000-0000-0000000000ae', id FROM roles WHERE name = 'Treasurer';
+UPDATE money_accounts SET custodian_user_id = '00000000-0000-0000-0000-0000000000ae' WHERE name = 'Cash drawer 1';
+SELECT church_setup_status() ->> 'ready_for_first_receipt' AS ready;                      -- true
+\set ON_ERROR_STOP 0
+INSERT INTO receipts (church_id, money_account_id, payer_type, payer_name, total_amount)
+SELECT current_church_id(), id, 'anonymous', 'By the Administrator', 100 FROM money_accounts WHERE name = 'Cash drawer 1';   -- no posting rights: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000ae';
+SELECT name, kind, custodian_user_id = current_app_user_id() AS in_treasurers_name FROM money_accounts ORDER BY name;
 SELECT name, status FROM fiscal_years ORDER BY start_date;                             -- 2025 and 2026: carried forward to today
 INSERT INTO receipts (id, church_id, money_account_id, payer_type, payer_name, total_amount)
 SELECT '00000000-0000-0000-0000-000000008a11', current_church_id(), id, 'anonymous', 'First offering', 5000
