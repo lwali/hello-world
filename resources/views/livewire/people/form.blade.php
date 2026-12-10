@@ -1,6 +1,6 @@
 @use('App\Support\Labels')
 <div>
-    <h1 class="h1 mb-4">{{ $personId ? 'Change a person' : 'Add a person' }}</h1>
+    <h1 class="h1 mb-4">{{ $personId ? __('Change a person') : __('Add a person') }}</h1>
     <x-notice :notice="$notice" />
 
     <form wire:submit="save" class="card space-y-6">
@@ -20,9 +20,9 @@
                          hint="Later changes are recorded as membership events (baptism, transfer and so on)." />
             @else
                 <div>
-                    <span class="label">Standing in this church</span>
-                    <p class="text-sm">{{ Labels::MEMBERSHIP_STATUS_SHORT[$membership_status] }}</p>
-                    <p class="mt-1 text-xs text-slate-500">Changed by recording a membership event on the person's page.</p>
+                    <span class="label">{{ __('Standing in this church') }}</span>
+                    <p class="text-sm">{{ Labels::of('MEMBERSHIP_STATUS_SHORT', $membership_status) }}</p>
+                    <p class="mt-1 text-xs text-slate-500">{{ __('Changed by recording a membership event on the person\'s page.') }}</p>
                 </div>
             @endif
         </div>
@@ -37,15 +37,15 @@
             <x-input label="Region" name="f.region" />
             <x-input label="Occupation" name="f.occupation" />
             <label class="flex items-center gap-2 self-end pb-2 text-sm">
-                <input type="checkbox" wire:model="wants_paper_receipt"> Wants paper receipts
+                <input type="checkbox" wire:model="wants_paper_receipt"> {{ __('Wants paper receipts') }}
             </label>
         </div>
 
         <x-input label="Notes" name="f.notes" type="textarea" />
 
         <div class="flex gap-2">
-            <button type="submit" class="btn" wire:loading.attr="disabled">Save</button>
-            <a href="{{ $personId ? route('people.show', $personId) : route('people.index') }}" class="btn-light">Cancel</a>
+            <button type="submit" class="btn" wire:loading.attr="disabled">{{ __('Save') }}</button>
+            <a href="{{ $personId ? route('people.show', $personId) : route('people.index') }}" class="btn-light">{{ __('Cancel') }}</a>
         </div>
     </form>
 </div>

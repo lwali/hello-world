@@ -85,9 +85,9 @@ class Transfers extends Component
             'transferDate' => 'required|date', 'reference' => 'nullable|string|max:60', 'description' => 'nullable|string|max:200',
             'batchIds' => 'array', 'batchIds.*' => 'uuid',
         ], [
-            'amount.regex' => 'Write the amount as a number, such as 125000.',
-            'fromId.required' => 'Choose the account the money leaves.',
-            'toId.required' => 'Choose the account the money goes to.',
+            'amount.regex' => __('Write the amount as a number, such as 125000.'),
+            'fromId.required' => __('Choose the account the money leaves.'),
+            'toId.required' => __('Choose the account the money goes to.'),
         ], ['transferDate' => 'date']);
 
         $batches = $this->kind === 'bank_deposit' && $this->batchIds
@@ -98,7 +98,7 @@ class Transfers extends Component
             'p_amount' => (float) str_replace(',', '', $this->amount),
             'p_reference' => trim($this->reference) ?: null, 'p_description' => trim($this->description) ?: null,
             'p_transfer_date' => $this->transferDate, 'p_batch_ids' => $batches,
-        ], 'The transfer is waiting for a second person to approve it.') !== null) {
+        ], __('The transfer is waiting for a second person to approve it.')) !== null) {
             $this->reset('amount', 'reference', 'description', 'batchIds');
         }
     }
@@ -125,45 +125,45 @@ class Transfers extends Component
         $number = $this->step('approve_money_transfer', [$transferId]);
 
         if ($number !== null) {
-            $this->notice = "The transfer was approved and posted as {$number}.";
+            $this->notice = __('The transfer was approved and posted as :number.', ['number' => $number]);
         }
     }
 
     public function refuse(string $transferId): void
     {
         $this->done($this->step('reject_money_transfer', [$transferId, $this->reason],
-            'The transfer was refused. No money moved.'));
+            __('The transfer was refused. No money moved.')));
     }
 
     public function withdraw(string $transferId): void
     {
-        $this->step('cancel_money_transfer', [$transferId], 'The transfer was withdrawn. No money moved.');
+        $this->step('cancel_money_transfer', [$transferId], __('The transfer was withdrawn. No money moved.'));
     }
 
     public function saveSlip(string $transferId): void
     {
-        $this->done($this->step('set_money_transfer_reference', [$transferId, $this->reason], 'The slip or transaction number was saved.'));
+        $this->done($this->step('set_money_transfer_reference', [$transferId, $this->reason], __('The slip or transaction number was saved.')));
     }
 
     public function askReversal(string $transferId): void
     {
         $this->done($this->step('request_money_transfer_reversal', [$transferId, $this->reason],
-            'The reversal is waiting for a second person to approve it.'));
+            __('The reversal is waiting for a second person to approve it.')));
     }
 
     public function approveReversal(string $requestId): void
     {
-        $this->step('approve_void_request', [$requestId], 'The transfer was reversed: the money is back where it came from.');
+        $this->step('approve_void_request', [$requestId], __('The transfer was reversed: the money is back where it came from.'));
     }
 
     public function refuseReversal(string $requestId): void
     {
-        $this->done($this->step('reject_void_request', [$requestId, $this->reason], 'The reversal was refused. The transfer stands.'));
+        $this->done($this->step('reject_void_request', [$requestId, $this->reason], __('The reversal was refused. The transfer stands.')));
     }
 
     public function withdrawReversal(string $requestId): void
     {
-        $this->step('cancel_void_request', [$requestId], 'The reversal request was withdrawn. The transfer stands.');
+        $this->step('cancel_void_request', [$requestId], __('The reversal request was withdrawn. The transfer stands.'));
     }
 
     public function render()

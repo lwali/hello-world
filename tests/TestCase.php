@@ -34,8 +34,9 @@ abstract class TestCase extends BaseTestCase
             self::$installed = true;
         }
 
-        // Each test starts with clean sign-in state for the demo users.
-        $this->owner()->update('update users set failed_login_count = 0, locked_until = null, must_change_password = false, is_active = true, password_hash = ? ', [self::demoHash()]);
+        // Each test starts with clean sign-in state for the demo users, working in English
+        // (the demo church is a Swahili one; LanguageTest sets a user or the church to Swahili).
+        $this->owner()->update('update users set failed_login_count = 0, locked_until = null, must_change_password = false, is_active = true, language = ?, password_hash = ? ', ['en', self::demoHash()]);
         $this->owner()->delete('delete from user_tokens');
     }
 

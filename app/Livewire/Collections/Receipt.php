@@ -71,21 +71,21 @@ class Receipt extends Component
         $this->validate(['voidReason' => 'required|string|max:300'], attributes: ['voidReason' => 'reason']);
 
         if ($this->step('request_receipt_void', [$this->receiptId, $this->voidReason],
-            'The void was asked for. A second person has to approve it.') !== null) {
+            __('The void was asked for. A second person has to approve it.')) !== null) {
             $this->reset('voidReason');
         }
     }
 
     public function approveVoid(): void
     {
-        $this->step('approve_receipt_void', [$this->receiptId], 'The receipt is voided and reversed in the ledger.');
+        $this->step('approve_receipt_void', [$this->receiptId], __('The receipt is voided and reversed in the ledger.'));
     }
 
     public function rejectVoid(): void
     {
         $this->validate(['rejectReason' => 'required|string|max:300'], attributes: ['rejectReason' => 'reason']);
 
-        if ($this->step('reject_receipt_void', [$this->receiptId, $this->rejectReason], 'The void was refused. The receipt stands.') !== null) {
+        if ($this->step('reject_receipt_void', [$this->receiptId, $this->rejectReason], __('The void was refused. The receipt stands.')) !== null) {
             $this->reset('rejectReason');
         }
     }
@@ -96,7 +96,7 @@ class Receipt extends Component
             attributes: ['newSabbath' => 'Sabbath', 'moveReason' => 'reason']);
 
         if ($this->step('move_receipt_report_date', [$this->receiptId, $this->newSabbath, $this->moveReason],
-            'The receipt was moved to the other Sabbath\'s report.') !== null) {
+            __('The receipt was moved to the other Sabbath\'s report.')) !== null) {
             $this->reset('newSabbath', 'moveReason');
         }
     }
@@ -121,7 +121,7 @@ class Receipt extends Component
     {
         $this->validate(['resendAddress' => 'required|string|max:160'], attributes: ['resendAddress' => 'phone number or email address']);
 
-        if ($this->step('resend_notification', [$this->resending, $this->resendAddress], 'A fresh copy of the message was handed to the sender.') !== null) {
+        if ($this->step('resend_notification', [$this->resending, $this->resendAddress], __('A fresh copy of the message was handed to the sender.')) !== null) {
             $this->reset('resending', 'resendAddress');
         }
     }

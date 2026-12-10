@@ -23,12 +23,12 @@ class ChangePassword extends Component
         $this->validate([
             'current' => 'required|string',
             'password' => 'required|string|min:'.Passwords::MIN_LENGTH.'|max:1024|confirmed|different:current',
-        ], [], ['current' => 'current password', 'password' => 'new password']);
+        ], [], ['current' => __('current password'), 'password' => __('new password')]);
 
         $user = Auth::user();
 
         if (! Passwords::matches($this->current, $user->password_hash)) {
-            $this->addError('current', 'The current password is not correct.');
+            $this->addError('current', __('The current password is not correct.'));
 
             return null;
         }
@@ -36,7 +36,7 @@ class ChangePassword extends Component
         Passwords::set($user->id, $this->password);
         session()->regenerate();
 
-        return redirect()->route('home')->with('status', 'Your password is changed.');
+        return redirect()->route('home')->with('status', __('Your password is changed.'));
     }
 
     public function render()

@@ -77,7 +77,7 @@ class Churches extends Component
         ])]);
 
         if ($id !== null) {
-            session()->flash('status', 'The church was added with the default platform package. Set it up next.');
+            session()->flash('status', __('The church was added with the default platform package. Set it up next.'));
 
             return $this->redirectRoute('platform.churches.show', $id);
         }

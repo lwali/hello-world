@@ -83,8 +83,8 @@ class Index extends Component
             'phone' => 'nullable|string|max:30',
             'roleIds' => 'required|array|min:1',
         ], [
-            'username.regex' => 'A username is letters, digits, dots, hyphens and underscores, with no spaces.',
-            'roleIds.required' => 'Choose at least one role.',
+            'username.regex' => __('A username is letters, digits, dots, hyphens and underscores, with no spaces.'),
+            'roleIds.required' => __('Choose at least one role.'),
         ], ['full_name' => 'name', 'roleIds' => 'roles']);
 
         $db = $this->db();
@@ -134,7 +134,7 @@ class Index extends Component
             'full_name' => 'required|string|max:120',
             'email' => 'nullable|email',
             'roleIds' => 'required|array|min:1',
-        ], ['roleIds.required' => 'Choose at least one role.'], ['full_name' => 'name', 'roleIds' => 'roles']);
+        ], ['roleIds.required' => __('Choose at least one role.')], ['full_name' => 'name', 'roleIds' => 'roles']);
 
         $details = $this->clean(['full_name' => $this->full_name, 'email' => $this->email,
             'phone' => Phone::normalize($this->phone, $this->db()->table('churches')->where('id', $this->churchId())->value('country_code') ?: 'TZ')]);
@@ -145,7 +145,7 @@ class Index extends Component
                 $this->db()->table('users')->where('id', $userId)->update($changed);
             }
             $this->syncRoles($userId);
-        }, 'The changes were saved.');
+        }, __('The changes were saved.'));
 
         if ($done) {
             $this->editing = null;
@@ -173,14 +173,14 @@ class Index extends Component
         $this->attempt(fn () => $this->db()->table('church_users')->where('user_id', $userId)->update([
             'is_active' => $active,
             'end_date' => $active ? null : $this->db()->scalar('select church_today()'),
-        ]), $active ? 'Their access was restored.' : 'Their access to this church was ended.');
+        ]), $active ? __('Their access was restored.') : __('Their access to this church was ended.'));
     }
 
     public function unlock(string $userId): void
     {
         $this->member($userId);
         $this->attempt(fn () => $this->db()->table('users')->where('id', $userId)
-            ->update(['failed_login_count' => 0, 'locked_until' => null]), 'The login was unlocked.');
+            ->update(['failed_login_count' => 0, 'locked_until' => null]), __('The login was unlocked.'));
     }
 
     public function sendLink(string $userId, Invitations $invitations): void

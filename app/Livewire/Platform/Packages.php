@@ -88,7 +88,7 @@ class Packages extends Component
             'price' => 'required|numeric|min:0',
             'included_units' => 'nullable|integer|min:1',
             'duration_days' => 'nullable|integer|min:1',
-        ], ['code.regex' => 'A code is small letters, digits and hyphens, such as yearly.'],
+        ], ['code.regex' => __('A code is small letters, digits and hyphens, such as yearly.')],
             ['included_units' => 'SMS included', 'duration_days' => 'length in days']);
 
         $saved = $this->step('save_service_plan', [
@@ -97,7 +97,7 @@ class Packages extends Component
             $this->included_units === '' ? null : (int) $this->included_units,
             $this->duration_days === '' ? null : (int) $this->duration_days,
             $this->is_default ? 'true' : 'false', $this->is_active ? 'true' : 'false',
-        ], 'The package was saved.');
+        ], __('The package was saved.'));
 
         if ($saved !== null) {
             $this->editing = false;
@@ -111,7 +111,7 @@ class Packages extends Component
 
         if ($this->step('set_default_sms_sender_id', [trim($this->defaultSenderId)]) !== null
             && $this->step('set_lapse_grace_days', [(int) $this->graceDays]) !== null) {
-            $this->notice = 'The platform settings were saved.';
+            $this->notice = __('The platform settings were saved.');
         }
     }
 

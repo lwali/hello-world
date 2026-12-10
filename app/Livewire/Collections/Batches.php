@@ -56,12 +56,12 @@ class Batches extends Component
 
         $this->validate([
             'label' => 'required|string|max:80', 'batchDate' => 'required|date', 'drawerId' => 'required|uuid',
-        ], ['drawerId.required' => 'You have no cash drawer in your name to collect into.'], ['label' => 'name', 'batchDate' => 'date', 'drawerId' => 'drawer']);
+        ], ['drawerId.required' => __('You have no cash drawer in your name to collect into.')], ['label' => 'name', 'batchDate' => 'date', 'drawerId' => 'drawer']);
 
         if ($this->attempt(fn () => $this->db()->table('collection_batches')->insert([
             'id' => (string) Str::uuid(), 'church_id' => $this->churchId(), 'batch_date' => $this->batchDate,
             'label' => trim($this->label), 'money_account_id' => $this->drawerId,
-        ]), 'The batch is open. Choose it on the receipt screen for each receipt of this collection.')) {
+        ]), __('The batch is open. Choose it on the receipt screen for each receipt of this collection.'))) {
             $this->reset('label');
         }
     }
@@ -69,7 +69,7 @@ class Batches extends Component
     public function remove(string $batchId): void
     {
         $this->attempt(fn () => $this->db()->table('collection_batches')->where('id', $batchId)->where('status', 'open')->delete(),
-            'The empty batch was removed.');
+            __('The empty batch was removed.'));
     }
 
     public function count(string $batchId): void
@@ -84,12 +84,12 @@ class Batches extends Component
         $this->validate([
             'counted' => ['required', 'regex:/^\d[\d,]*(\.\d{1,2})?$/'], 'counter2' => 'required|uuid',
         ], [
-            'counted.regex' => 'Write the amount as a number, such as 125000.',
-            'counter2.required' => 'A batch is counted by two people. Choose who counted it with you.',
+            'counted.regex' => __('Write the amount as a number, such as 125000.'),
+            'counter2.required' => __('A batch is counted by two people. Choose who counted it with you.'),
         ], ['counted' => 'cash counted']);
 
         if ($this->step('close_collection_batch', [$this->counting, (float) str_replace(',', '', $this->counted), $this->counter2],
-            'The batch is counted. It takes no more receipts.') !== null) {
+            __('The batch is counted. It takes no more receipts.')) !== null) {
             $this->counting = null;
             $this->reset('counted', 'counter2');
         }

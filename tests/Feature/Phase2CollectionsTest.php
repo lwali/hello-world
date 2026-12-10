@@ -388,7 +388,7 @@ class Phase2CollectionsTest extends TestCase
         $copy = $this->onScreen('teller1', fn () => Livewire::test(Collections\Receipt::class, ['receipt' => $receipt])
             ->call('printCopy')->assertHasErrors('database')
             ->set('printReason', 'Lost on the way home')->call('printCopy')->assertHasNoErrors()->get('printUrl'));
-        $this->signedIn('teller1')->get($copy)->assertOk()->assertSee('COPY / NAKALA 2');
+        $this->signedIn('teller1')->get($copy)->assertOk()->assertSee('NAKALA 2')->assertSee('Risiti');     // the slip is in the church's language (Swahili)
     }
 
     public function test_a_message_is_sent_early_and_resent_to_a_corrected_address(): void
@@ -534,12 +534,13 @@ class Phase2CollectionsTest extends TestCase
 
     public function test_the_administrator_words_the_churchs_messages(): void
     {
-        $key = 'receipt_issued|email|en|contact';
+        // Mikocheni is a Swahili church, so its Swahili wording is the one its messages use
+        $key = 'receipt_issued|email|sw|contact';
         $this->owner()->delete('delete from notification_templates where church_id = ?', [Demo::CHURCH_A]);
 
         try {
             $this->onScreen('admin', fn () => Livewire::test(Settings\Messages::class)
-                ->call('edit', $key)->assertSet('subject', '{{giver_name}} gave at {{church_name}}')
+                ->call('edit', $key)->assertSet('subject', '{{giver_name}} ametoa {{church_name}}')
                 ->set('body', 'Shalom {{recipient_name}}, {{giver_nam}} gave {{total}}.')
                 ->call('save')->assertHasErrors('body')                                     // a name the database does not fill in
                 ->set('body', "Shalom {{recipient_name}},\n{{giver_name}} gave {{currency}} {{total}}. Receipt {{receipt_number}}.")

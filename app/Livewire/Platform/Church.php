@@ -125,7 +125,7 @@ class Church extends Component
         $details = $this->f + ['is_active' => $this->is_active];
         $details['phone'] = (string) Phone::normalize($details['phone'], $details['country_code'] ?: 'TZ');
 
-        $this->step('save_church', [json_encode($details), $this->churchId], 'The church\'s details were saved.');
+        $this->step('save_church', [json_encode($details), $this->churchId], __('The church\'s details were saved.'));
     }
 
     // ---- setup ---------------------------------------------------------------
@@ -143,14 +143,14 @@ class Church extends Component
             'adminUsername' => ['required', 'string', 'min:3', 'max:60', 'regex:/^[A-Za-z0-9._-]+$/'],
             'adminEmail' => 'nullable|email',
             'fiscalYearStart' => 'required|date',
-        ], ['adminUsername.regex' => 'A username is letters, digits, dots, hyphens and underscores, with no spaces.'],
+        ], ['adminUsername.regex' => __('A username is letters, digits, dots, hyphens and underscores, with no spaces.')],
             ['adminUsername' => 'username', 'adminEmail' => 'email', 'fiscalYearStart' => 'start of the first fiscal year']);
 
         $db = $this->db();
         $admin = $db->table('users')->where('username', trim($this->adminUsername))->first();
 
         if (! $admin && trim($this->adminName) === '') {
-            $this->addError('adminName', 'No login has that username yet. Give the person\'s name to create it.');
+            $this->addError('adminName', __('No login has that username yet. Give the person\'s name to create it.'));
 
             return;
         }
@@ -184,7 +184,7 @@ class Church extends Component
             $db->select('select onboard_church(?, ?, ?, ?::jsonb)', [
                 $this->churchId, $admin->id, $this->fiscalYearStart, $accounts ? json_encode($accounts) : null,
             ]);
-        }, 'The church was set up.');
+        }, __('The church was set up.'));
 
         if (! $done) {
             return;
@@ -195,7 +195,7 @@ class Church extends Component
         if ($admin->password_hash === null) {
             $this->passLink($invitations, $admin);
         } elseif (! $created) {
-            $this->notice = "The church was set up. {$admin->full_name} already has a login and signs in with the password they already use.";
+            $this->notice = __('The church was set up. :name already has a login and signs in with the password they already use.', ['name' => $admin->full_name]);
         }
     }
 
@@ -232,7 +232,7 @@ class Church extends Component
             'p_church_id' => $this->churchId, 'p_service_code' => $this->service, 'p_plan_code' => $this->plan ?: null,
             'p_starts_on' => $this->startsOn ?: null, 'p_ends_on' => $this->endsOn ?: null, 'p_status' => $this->subStatus,
             'p_notes' => trim($this->subNotes) ?: null,
-        ], 'The church was subscribed.');
+        ], __('The church was subscribed.'));
 
         if ($done !== null) {
             $this->reset('plan', 'startsOn', 'endsOn', 'subNotes');
@@ -250,7 +250,7 @@ class Church extends Component
     {
         $this->validate(['renewTo' => 'required|date'], attributes: ['renewTo' => 'new end date']);
 
-        if ($this->step('renew_church_subscription', [$this->subId, $this->renewTo, trim($this->reason) ?: null], 'The subscription was renewed.') !== null) {
+        if ($this->step('renew_church_subscription', [$this->subId, $this->renewTo, trim($this->reason) ?: null], __('The subscription was renewed.')) !== null) {
             $this->subId = null;
         }
     }
@@ -259,14 +259,14 @@ class Church extends Component
     {
         abort_unless(in_array($status, ['active', 'past_due', 'suspended', 'cancelled'], true), 404);
 
-        if ($this->step('set_church_subscription_status', [$this->subId, $status, trim($this->reason) ?: null], 'The subscription was changed.') !== null) {
+        if ($this->step('set_church_subscription_status', [$this->subId, $status, trim($this->reason) ?: null], __('The subscription was changed.')) !== null) {
             $this->subId = null;
         }
     }
 
     public function resume(string $id): void
     {
-        $this->step('set_church_subscription_status', [$id, 'active', 'resumed'], 'The subscription was resumed.');
+        $this->step('set_church_subscription_status', [$id, 'active', 'resumed'], __('The subscription was resumed.'));
     }
 
     // ---- SMS -----------------------------------------------------------------
@@ -290,7 +290,7 @@ class Church extends Component
     public function reviewSenderId(bool $approved): void
     {
         $this->step('review_sms_sender_id', [$this->churchId, $approved ? 'true' : 'false', trim($this->provider) ?: null, trim($this->reviewNote) ?: null],
-            $approved ? 'The sender ID was approved.' : 'The sender ID was rejected.');
+            $approved ? __('The sender ID was approved.') : __('The sender ID was rejected.'));
     }
 
     public function render()

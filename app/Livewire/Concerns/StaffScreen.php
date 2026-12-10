@@ -18,6 +18,9 @@ use Illuminate\Support\Facades\DB;
  * database on every request) or says it is for platform admins (PLATFORM).
  * That only decides what is shown: each write is checked again by the
  * database, whose refusal is shown to the user in its own words.
+ *
+ * Every sentence a screen shows is written in English inside __('...') and
+ * has its Swahili in lang/sw.json (docs/languages.md).
  */
 trait StaffScreen
 {
@@ -37,6 +40,17 @@ trait StaffScreen
         if (defined(static::class.'::PERMISSION')) {
             abort_unless($this->allowed(constant(static::class.'::PERMISSION')), 403);
         }
+    }
+
+    /**
+     * The field names a screen gives for its validation messages ("reason",
+     * "cash counted") are written in English and shown in the user's language,
+     * so "The reason field is required" reads right in Swahili too. A field
+     * with no name given is looked up in lang/sw/validation.php (attributes).
+     */
+    public function validate($rules = null, $messages = [], $attributes = [])
+    {
+        return parent::validate($rules, $messages, array_map(fn ($name) => __($name), $attributes));
     }
 
     /** "a|b" asks for either permission. */

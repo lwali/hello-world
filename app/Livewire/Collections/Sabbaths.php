@@ -3,6 +3,7 @@
 namespace App\Livewire\Collections;
 
 use App\Livewire\Concerns\StaffScreen;
+use App\Support\Labels;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -45,7 +46,7 @@ class Sabbaths extends Component
         $closed = $this->step('close_sabbath', [$date, trim($this->closeNotes) ?: null]);
 
         if ($closed !== null) {
-            $this->notice = 'The report for Sabbath '.date('j M Y', strtotime((string) $closed)).' is closed. Anything recorded from now on goes to the next Sabbath.';
+            $this->notice = __('The report for Sabbath :date is closed. Anything recorded from now on goes to the next Sabbath.', ['date' => Labels::day((string) $closed)]);
             $this->reset('closeNotes');
         }
     }
@@ -54,7 +55,7 @@ class Sabbaths extends Component
     {
         $this->validate(['reopenReason' => 'required|string|max:300'], attributes: ['reopenReason' => 'reason']);
 
-        if ($this->step('reopen_sabbath', [$date, $this->reopenReason], 'The Sabbath is open again. Close it once the correction is made.') !== null) {
+        if ($this->step('reopen_sabbath', [$date, $this->reopenReason], __('The Sabbath is open again. Close it once the correction is made.')) !== null) {
             $this->reset('reopenReason');
         }
     }

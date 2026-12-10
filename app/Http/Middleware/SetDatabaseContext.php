@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Auth\Permissions;
+use App\Support\Language;
 use App\Tenancy\ChurchContext;
 use Closure;
 use Illuminate\Http\Request;
@@ -14,6 +15,7 @@ use Throwable;
  * Wraps each signed-in staff request in one database transaction and sets the
  * church, the user and the client address on it. The request's work is
  * committed when it succeeds and rolled back when it ends in an error.
+ * It also sets the language of the request (English or Swahili).
  */
 class SetDatabaseContext
 {
@@ -24,6 +26,8 @@ class SetDatabaseContext
         $user = $request->user();
 
         if (! $user) {
+            Language::apply($request, false);
+
             return $next($request);
         }
 
@@ -43,6 +47,7 @@ class SetDatabaseContext
 
         try {
             $this->context->apply('staff', $churchId, $user->getAuthIdentifier(), $request->ip());
+            Language::apply($request, true);     // the user's own language, else the church's
 
             $response = $next($request);
         } catch (Throwable $e) {

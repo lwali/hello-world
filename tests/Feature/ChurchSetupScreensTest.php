@@ -237,7 +237,8 @@ class ChurchSetupScreensTest extends TestCase
         $this->assertSame(now()->addYear()->toDateString(), $row->ends_on);
 
         // the new Administrator's own view of the church they now run, once she has set her password
-        $owner->update('update users set password_hash = ?, must_change_password = false where id = ?', [self::demoHash(), $admin->id]);
+        // (she reads English here; left to itself her screen would follow the new church's language, Swahili)
+        $owner->update('update users set password_hash = ?, must_change_password = false, language = ? where id = ?', [self::demoHash(), 'en', $admin->id]);
         $this->actingAs(User::findOrFail($admin->id))->withSession(['church_id' => $church->id])
             ->get('/settings')->assertOk()->assertSee('The church cannot issue receipts yet.');
         $this->get('/settings/money-accounts')->assertOk()->assertSee('Teller 1')->assertSee('Nobody yet');

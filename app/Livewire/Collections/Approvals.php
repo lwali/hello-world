@@ -26,7 +26,7 @@ class Approvals extends Component
         $number = $this->step('approve_money_transfer', [$transferId]);
 
         if ($number !== null) {
-            $this->notice = "The hand-over was received and posted as {$number}.";
+            $this->notice = __('The hand-over was received and posted as :number.', ['number' => $number]);
         }
     }
 
@@ -45,7 +45,7 @@ class Approvals extends Component
     public function refuseHandover(): void
     {
         if ($this->step('reject_money_transfer', [$this->refusing, $this->refuseReason],
-            'The hand-over was refused. The cash stays in the teller\'s drawer.') !== null) {
+            __('The hand-over was refused. The cash stays in the teller\'s drawer.')) !== null) {
             $this->reset('refusing', 'refuseReason');
         }
     }

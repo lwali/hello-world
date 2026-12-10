@@ -16,9 +16,19 @@ use App\Livewire\Platform;
 use App\Livewire\Settings;
 use App\Livewire\Users;
 use App\People\MemberSheet;
+use App\Support\Language;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
+
+// English or Swahili, from the sign-in page or the frame. A signed-in user's
+// choice is kept by the database (set_my_language, part 29).
+Route::post('/language/{code}', function (Request $request, string $code) {
+    abort_unless(Language::has($code), 404);
+    Language::choose($code, $request->user() !== null);
+
+    return back();
+})->name('language');
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', Login::class)->name('login');

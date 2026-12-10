@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ $title ?? '' }} · {{ config('app.name') }}</title>
+    <title>{{ __($title ?? '') }} · {{ config('app.name') }}</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="min-h-screen bg-slate-100 text-slate-900 antialiased">
@@ -16,11 +16,12 @@
         </div>
         <div class="flex items-center gap-4 text-sm">
             <span>{{ $frameUser->full_name }}</span>
-            <a href="{{ route('church.choose') }}" class="underline">Change church</a>
-            <a href="{{ route('password.change') }}" class="underline">Password</a>
+            @include('layouts.language')
+            <a href="{{ route('church.choose') }}" class="underline">{{ __('Change church') }}</a>
+            <a href="{{ route('password.change') }}" class="underline">{{ __('Password') }}</a>
             <form method="POST" action="{{ route('logout') }}">
                 @csrf
-                <button type="submit" class="underline">Sign out</button>
+                <button type="submit" class="underline">{{ __('Sign out') }}</button>
             </form>
         </div>
     </header>
@@ -28,32 +29,32 @@
     {{-- Subscription lapsed: the database already refuses the writes; this tells the user why. --}}
     @if ($access === 'read_only')
         <p class="bg-red-700 px-4 py-2 text-sm font-medium text-white" role="alert" data-test="banner-read-only">
-            This church's subscription has ended. Records can be read but nothing new can be entered until it is renewed.
+            {{ __('This church\'s subscription has ended. Records can be read but nothing new can be entered until it is renewed.') }}
         </p>
     @elseif ($access === 'finish_only')
         <p class="bg-amber-500 px-4 py-2 text-sm font-medium text-slate-900" role="alert" data-test="banner-finish-only">
-            This church's subscription has ended. Work already started can still be finished for a short time; nothing new can be started until it is renewed.
+            {{ __('This church\'s subscription has ended. Work already started can still be finished for a short time; nothing new can be started until it is renewed.') }}
         </p>
     @endif
 
     @if ($smsCredit && $smsCredit->is_low)
         <p class="bg-amber-100 px-4 py-2 text-sm text-amber-900" role="status" data-test="banner-sms-low">
-            SMS credit is low: {{ number_format($smsCredit->balance) }} left. Messages stop going out when it reaches zero.
+            {{ __('SMS credit is low: :count left. Messages stop going out when it reaches zero.', ['count' => number_format($smsCredit->balance)]) }}
         </p>
     @endif
 
     <div class="mx-auto flex max-w-7xl flex-col gap-6 p-4 md:flex-row">
-        <nav class="print:hidden md:w-60 md:shrink-0" aria-label="Main menu">
+        <nav class="print:hidden md:w-60 md:shrink-0" aria-label="{{ __('Main menu') }}">
             <ul class="rounded-lg bg-white p-2 shadow">
                 @foreach ($menu as $item)
                     <li>
                         @if ($item['route'] ?? null)
                             <a href="{{ route($item['route']) }}"
-                               class="block rounded px-3 py-2 hover:bg-slate-100 {{ request()->routeIs($item['active'] ?? $item['route']) ? 'bg-slate-100 font-medium' : '' }}">{{ $item['label'] }}</a>
+                               class="block rounded px-3 py-2 hover:bg-slate-100 {{ request()->routeIs($item['active'] ?? $item['route']) ? 'bg-slate-100 font-medium' : '' }}">{{ __($item['label']) }}</a>
                         @else
-                            <span class="flex items-center justify-between rounded px-3 py-2 text-slate-500" title="This screen is built in Phase {{ $item['phase'] }}">
-                                {{ $item['label'] }}
-                                <span class="rounded bg-slate-100 px-1.5 text-xs">Phase {{ $item['phase'] }}</span>
+                            <span class="flex items-center justify-between rounded px-3 py-2 text-slate-500" title="{{ __('This screen is built in Phase :phase', ['phase' => $item['phase']]) }}">
+                                {{ __($item['label']) }}
+                                <span class="rounded bg-slate-100 px-1.5 text-xs">{{ __('Phase :phase', ['phase' => $item['phase']]) }}</span>
                             </span>
                         @endif
                     </li>

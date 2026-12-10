@@ -90,7 +90,7 @@ class Form extends Component
         });
 
         if ($saved) {
-            session()->flash('status', $this->personId === null ? 'The person was added.' : 'The changes were saved.');
+            session()->flash('status', $this->personId === null ? __('The person was added.') : __('The changes were saved.'));
 
             return $this->redirectRoute('people.show', $id);
         }

@@ -16,6 +16,7 @@ class Roles extends Component
 
     public const PERMISSION = 'users.manage';
 
+    /** The headings the permissions are grouped under. @translated */
     public const MODULES = [
         'members' => 'Members', 'receipts' => 'Receipts and collections', 'expenses' => 'Expenses and payments',
         'cash' => 'Cash, bank and mobile money', 'funds' => 'Funds', 'remittance' => 'Remittance', 'budgets' => 'Budgets',
@@ -60,7 +61,7 @@ class Roles extends Component
             if ($remove = array_diff($held, $wanted)) {
                 $db->table('role_permissions')->where('role_id', $role->id)->whereIn('permission_code', $remove)->delete();
             }
-        }, "What {$role->name} may do was saved.");
+        }, __('What :name may do was saved.', ['name' => __($role->name)]));
 
         $this->codes = $db->table('role_permissions')->where('role_id', $role->id)->pluck('permission_code')->all();
     }
@@ -74,7 +75,7 @@ class Roles extends Component
             $id = $this->db()->table('roles')->insertGetId($this->clean([
                 'church_id' => $this->churchId(), 'name' => $this->newName, 'description' => $this->newDescription,
             ]));
-        }, 'The role was added. Tick what it may do and save.');
+        }, __('The role was added. Tick what it may do and save.'));
 
         if ($done) {
             $this->reset('newName', 'newDescription');
@@ -85,9 +86,9 @@ class Roles extends Component
 
     public function remove(): void
     {
-        if ($this->attempt(fn () => $this->db()->table('roles')->where('id', $this->roleId)->delete(), 'The role was removed.')) {
+        if ($this->attempt(fn () => $this->db()->table('roles')->where('id', $this->roleId)->delete(), __('The role was removed.'))) {
             $this->mount();
-            $this->notice = 'The role was removed.';
+            $this->notice = __('The role was removed.');
         }
     }
 

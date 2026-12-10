@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ $title ?? 'Receipts' }} · {{ config('app.name') }}</title>
+    <title>{{ __($title ?? 'Receipts') }} · {{ config('app.name') }}</title>
     {{-- Paper receipts for a thermal printer (80 mm roll). Kept free of the app's styles so it prints the same everywhere. --}}
     <style>
         * { box-sizing: border-box; }

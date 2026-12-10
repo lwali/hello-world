@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ $title ?? '' }} · {{ config('app.name') }}</title>
+    <title>{{ __($title ?? '') }} · {{ config('app.name') }}</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="min-h-screen bg-slate-100 text-slate-900 antialiased">
@@ -15,6 +15,7 @@
             @endif
             {{ $slot }}
         </div>
+        <div class="mt-4 flex justify-center text-sm text-slate-600">@include('layouts.language')</div>
     </main>
 </body>
 </html>

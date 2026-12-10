@@ -100,7 +100,7 @@ class MoneyAccounts extends Component
             } else {
                 $db->table('money_accounts')->where('id', $this->editing)->update($values);
             }
-        }, 'The money account was saved.');
+        }, __('The money account was saved.'));
 
         if ($done) {
             $this->editing = null;
