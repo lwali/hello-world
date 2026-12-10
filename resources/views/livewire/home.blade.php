@@ -12,5 +12,6 @@
         <p class="mt-3 text-slate-700">The menu shows what your role allows. Screens marked with a phase are not built yet.</p>
     @else
         <p class="mt-3 text-slate-700">You are signed in as a platform admin and are not working in a church.</p>
+        <p class="mt-3"><a class="link" href="{{ route('platform.churches') }}">Churches and subscriptions</a></p>
     @endif
 </div>

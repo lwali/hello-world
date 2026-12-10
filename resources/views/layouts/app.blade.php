@@ -49,7 +49,7 @@
                     <li>
                         @if ($item['route'] ?? null)
                             <a href="{{ route($item['route']) }}"
-                               class="block rounded px-3 py-2 hover:bg-slate-100 {{ request()->routeIs($item['route']) ? 'bg-slate-100 font-medium' : '' }}">{{ $item['label'] }}</a>
+                               class="block rounded px-3 py-2 hover:bg-slate-100 {{ request()->routeIs($item['active'] ?? $item['route']) ? 'bg-slate-100 font-medium' : '' }}">{{ $item['label'] }}</a>
                         @else
                             <span class="flex items-center justify-between rounded px-3 py-2 text-slate-500" title="This screen is built in Phase {{ $item['phase'] }}">
                                 {{ $item['label'] }}

@@ -76,6 +76,24 @@ abstract class TestCase extends BaseTestCase
         return app(ChurchContext::class)->run($church, $this->userId($username), $work);
     }
 
+    /**
+     * Drive a Livewire screen as a signed-in user. Livewire's test helper skips
+     * the web middleware, so this does what SetDatabaseContext does for a real
+     * request: one transaction with the church and user set, committed at the end.
+     * Look at the result through owner() after it returns.
+     */
+    protected function onScreen(string $username, Closure $work, ?string $church = Demo::CHURCH_A)
+    {
+        $this->signedIn($username, $church);
+        app(\App\Auth\Permissions::class)->forget();
+
+        try {
+            return app(ChurchContext::class)->run($church, $this->userId($username), $work);
+        } finally {
+            app(\App\Auth\Permissions::class)->forget();
+        }
+    }
+
     /** Sign in for HTTP tests, already inside a church. */
     protected function signedIn(string $username, ?string $church = Demo::CHURCH_A): static
     {
