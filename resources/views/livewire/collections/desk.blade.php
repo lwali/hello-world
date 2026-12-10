@@ -168,7 +168,7 @@
                                 @error("lines.$i.category") <p class="error" role="alert">{{ $message }}</p> @enderror
                             </td>
                             <td>
-                                <input type="text" inputmode="decimal" class="field-sm text-right tabular-nums" wire:model.blur="lines.{{ $i }}.amount" aria-label="Amount, line {{ $i + 1 }}">
+                                <input type="text" inputmode="decimal" class="field-sm text-right tabular-nums" wire:model.live.debounce.400ms="lines.{{ $i }}.amount" aria-label="Amount, line {{ $i + 1 }}">
                                 @error("lines.$i.amount") <p class="error" role="alert">{{ $message }}</p> @enderror
                             </td>
                             @if ($pledges->isNotEmpty())

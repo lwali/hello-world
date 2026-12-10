@@ -32,7 +32,8 @@ Extensions used (all standard contrib, available on RDS, Azure, Cloud SQL and Su
 | `024_church_setup_users_members_steps.sql` | What the Phase 1 screens need: a permission check in the database on members, users, roles, settings and money accounts; guarded logins and invitation links; a church always keeps an Administrator; `save_church`, `save_organization` and `church_administrators` for the platform admin |
 | `025_teller_adds_giver.sql` | A teller adds a new giver at the desk (`add_giver`); the person is a visitor marked `is_provisional` until the Clerk confirms them (`confirm_person`, `v_people_to_confirm`) |
 | `026_administrator_no_posting_rights.sql` | The Administrator role keeps administration, people and reading, and loses every right that records, approves, moves or closes money; the Assistant Treasurer and the Pastor / Elder become the second person on approvals; a new church's first cash drawer waits for a teller |
-| `tests/smoke_test.sql` | End-to-end test: two churches, people search, receipts, voids, deposit, remittance, expense, budget, notifications held until the teller closes the day, subscriptions and the SMS rule, SMS credit, teller position, bulk printing, reconciliation by reference, member logins, member collections, the members' chat and self sign-up, Sabbath report dates and closing a Sabbath, fund transfers, payer floats, voiding one payment line, the fund statement, no negative fund balances, the member statement, member pledges and their lock, the process flow defects and decisions of parts 15 to 18 (permissions on every money step, closes in order, the cash count, the teller's hand-over, two-person voids and reversals, the grace after a lapse), the review's other recommendations of parts 20 to 23 (supervising tellers, the active person rule, fulfilled pledges, the fiscal year roll-over and year end, church setup, expense request steps, reconciliation of deposits, payments and charges), and the checks that must fail |
+| `027_collections_desk_checks.sql` | What the Phase 2 screens (the teller's desk to the Sabbath close) need: a receipt goes only into a money account its teller may receive into (`may_receive_into`), and pledge campaigns and pledges get a permission check (`pledges.manage`) |
+| `tests/smoke_test.sql` | End-to-end test: two churches, people search, receipts, voids, deposit, remittance, expense, budget, notifications held until the teller closes the day, subscriptions and the SMS rule, SMS credit, teller position, bulk printing, reconciliation by reference, member logins, member collections, the members' chat and self sign-up, Sabbath report dates and closing a Sabbath, fund transfers, payer floats, voiding one payment line, the fund statement, no negative fund balances, the member statement, member pledges and their lock, the process flow defects and decisions of parts 15 to 18 (permissions on every money step, closes in order, the cash count, the teller's hand-over, two-person voids and reversals, the grace after a lapse), the review's other recommendations of parts 20 to 23 (supervising tellers, the active person rule, fulfilled pledges, the fiscal year roll-over and year end, church setup, expense request steps, reconciliation of deposits, payments and charges), where a receipt's money may go and who may record pledges (part 27), and the checks that must fail |
 
 Run the files in order on an empty database. They create three database roles without login: `app_user` (the staff web app), `notification_worker` (the message sender) and `member_app` (the future member app). Give each deployed login role membership in the one it needs. Then, for each new church:
 
@@ -546,6 +547,49 @@ Decided 10 December 2026: money accounts are set up by the Administrator only, a
 The change is made in every existing church's system roles when the part is installed, and in `seed_church_roles` for new churches.
 
 **Church setup.** `onboard_church` no longer puts the default *Cash drawer 1* in the first Administrator's name. It is created with nobody responsible, and `church_setup_status` shows `cash_drawer_with_custodian` as missing until the Administrator has added a teller and named them for the drawer; only then is the church ready for its first receipt. A drawer already in an Administrator's name when the part is installed is left as it is; the Administrator should hand it to a teller.
+
+
+## What the collections screens need (part 27)
+
+Part 27 was written with the Phase 2 screens: issuing receipts at the teller's desk, voids, batch counts, the teller's day close with its hand-over, printing, the Sabbath close, pledges and the church's message wording. Every step those screens take was already a database step. Two things were still decided by the screen alone.
+
+### Where a receipt's money goes
+
+`money_account_users.can_receive` ("record receipts into it") and a drawer's custodian were kept since part 3 but never checked: any teller could record cash into another teller's drawer, or straight into the safe. Now, for a signed-in staff user:
+
+- **Cash** goes into a cash drawer, safe or petty cash box, never into a bank or mobile money account.
+- **A drawer, safe or petty cash box** takes a receipt only from the person responsible for it (its custodian) or from a user the Administrator allowed to receive into it under Money accounts.
+- **A bank or mobile money account** takes a receipt that is not cash from anyone who may issue receipts. The money is already there, and its reference is matched to the statement.
+
+The check is in the receipts guard (`receipts_entry_guard`), so it holds for a direct write, for a draft moved to another account, and for `verify_member_collection`. `may_receive_into(money_account [, payment_method])` returns NULL when the signed-in user may, and otherwise the reason in words; the receipt screen uses it to offer only the accounts that will pass. A refusal raises SQLSTATE 42501: *You may not receive money into Teller 1: it is not in your name. The Administrator can allow it under Money accounts*.
+
+### Pledge campaigns and pledges
+
+Until part 27 any staff user of a church could change its pledge campaigns and pledges with a direct write.
+
+| Permission | What it allows |
+|---|---|
+| `pledges.manage` (new; Treasurer and Assistant Treasurer) | Add, change and remove pledge campaigns |
+| `pledges.manage` or `receipts.create` | Record, change and withdraw a pledge. `receipts.create` is what `confirm_pledge` already asks for, so a teller can write down a pledge made at the desk |
+
+The member app's own steps (part 14) and the database marking a pledge fulfilled (part 20) are not affected. A church can give `pledges.manage` to another role under Users and roles.
+
+### What the screens call, step by step
+
+| On the screen | In the database |
+|---|---|
+| Issue a receipt | insert `receipts` and `receipt_lines` as a draft and `post_receipt` in one transaction, so no draft is ever left behind |
+| Systematic giving | the screen writes two lines, half to `TITHE` and half to `COMBINED` |
+| Add a giver who is not on record | `add_giver` (part 25) |
+| Ask for, approve, refuse a void | `request_receipt_void`, `approve_receipt_void`, `reject_receipt_void` |
+| Open and count a batch | insert `collection_batches`; `close_collection_batch` |
+| Hand the cash to the safe | `request_cash_handover`; `approve_money_transfer` by someone else; refusing or withdrawing sets the transfer's status |
+| Close the teller's day | `teller_closing_position`, `close_teller_day` |
+| Send a message early, send it again | `release_held_notifications`, `resend_notification` |
+| Print | `print_receipt`, `create_receipt_print_run`, `v_receipt_print_items` |
+| Move a receipt to another Sabbath | `move_receipt_report_date` |
+| Close and reopen a Sabbath | `v_sabbath_reports`, `v_sabbath_close_blockers`, `open_teller_days`, `close_sabbath`, `reopen_sabbath` |
+| The church's message wording | `notification_templates` rows of the church, guarded by `notifications.templates` |
 
 
 ## Reports to build at the reporting stage

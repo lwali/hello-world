@@ -156,7 +156,7 @@
             <h2 class="h2">What happened to it</h2>
             <ul class="mt-2 space-y-1 text-sm">
                 @foreach ($trail as $step)
-                    <li>{{ Labels::time($step->acted_at, $tz, 'j M Y') }} · {{ $step->full_name }}: {{ $step->comment }}</li>
+                    <li>{{ Labels::time($step->acted_at, $tz, 'j M Y') }} · {{ $step->full_name }}: {{ $step->action === 'voided' ? 'Void approved: ' : '' }}{{ $step->comment }}</li>
                 @endforeach
                 @foreach ($moves as $move)
                     <li>{{ Labels::time($move->moved_at, $tz, 'j M Y') }} · {{ $move->full_name }} moved it from Sabbath {{ Labels::date($move->old_report_date) }} to {{ Labels::date($move->new_report_date) }}: {{ $move->reason }}</li>
