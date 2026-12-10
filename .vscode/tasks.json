@@ -8,6 +8,7 @@
         { "label": "Ghala: rebuild the database with demo data", "type": "shell", "command": "php artisan schema:rebuild --seed", "problemMatcher": [] },
         { "label": "Ghala: load made-up members into the demo church", "type": "shell", "command": "php artisan members:sample --church=mikocheni-demo", "problemMatcher": [] },
         { "label": "Ghala: build the styles (npm run build)", "type": "shell", "command": "npm run build", "problemMatcher": [] },
+        { "label": "Ghala: run the database smoke test (asks for the postgres password)", "type": "shell", "command": "bash bin/smoke-test.sh", "options": { "env": { "PSQL": "psql -h 127.0.0.1 -U postgres" } }, "problemMatcher": [] },
         { "label": "Ghala: run the message sender once", "type": "shell", "command": "php artisan notifications:work --once", "problemMatcher": [] }
     ]
 }

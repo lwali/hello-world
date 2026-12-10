@@ -1,4 +1,4 @@
--- Smoke test: run on a fresh database after 001-026 as a superuser.
+-- Smoke test: run on a fresh database after 001-027 as a superuser.
 -- Sabbath report dates are tested at the end; that part expects to run after Saturday 5 December 2026.
 -- Creates roles "tester", "worker" and "member_tester". Lines marked must ERROR are expected to fail.
 \set ON_ERROR_STOP 1
@@ -533,6 +533,9 @@ SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a3';
 INSERT INTO money_accounts (id, church_id, name, kind, ledger_account_id, custodian_user_id)
 SELECT '00000000-0000-0000-0000-0000000000d5', current_church_id(), 'Teller 2', 'cash_drawer', id, '00000000-0000-0000-0000-0000000000a5'
 FROM ledger_accounts WHERE system_tag = 'cash';
+-- the Treasurer also takes cash into Teller 2 in this test: the Administrator allows it (part 27)
+INSERT INTO money_account_users (church_id, money_account_id, user_id, can_receive)
+VALUES (current_church_id(), '00000000-0000-0000-0000-0000000000d5', '00000000-0000-0000-0000-0000000000a1', true);
 INSERT INTO money_accounts (id, church_id, name, kind, ledger_account_id, institution_name, account_number)
 SELECT '00000000-0000-0000-0000-0000000000d6', current_church_id(), 'M-Pesa till', 'mobile_money', id, 'Vodacom', '555111'
 FROM ledger_accounts WHERE system_tag = 'mobile_money';
@@ -2415,5 +2418,57 @@ SELECT confirm_person(:'visitor');                                      -- not w
 UPDATE people SET is_provisional = true WHERE id = :'visitor';          -- only add_giver marks: must ERROR
 \set ON_ERROR_STOP 1
 SELECT count(*) AS waiting FROM v_people_to_confirm;                    -- 0
+RESET ROLE;
+
+\echo '--- part 27: a receipt goes only into a money account its teller may receive into; pledges need a permission'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';     -- the teller, custodian of Teller 2
+SELECT may_receive_into('00000000-0000-0000-0000-0000000000d5') IS NULL AS own_drawer,
+       may_receive_into('00000000-0000-0000-0000-0000000000d1') AS another_tellers_drawer,
+       may_receive_into('00000000-0000-0000-0000-0000000000d3', 'cash') AS cash_into_the_bank,
+       may_receive_into('00000000-0000-0000-0000-0000000000d3', 'bank_transfer') IS NULL AS transfer_into_the_bank;
+INSERT INTO receipts (id, church_id, money_account_id, payer_type, payer_name, total_amount)
+VALUES ('00000000-0000-0000-0000-000000002701', current_church_id(), '00000000-0000-0000-0000-0000000000d5', 'anonymous', 'Plate', 100);
+\set ON_ERROR_STOP 0
+UPDATE receipts SET money_account_id = '00000000-0000-0000-0000-0000000000d1'
+ WHERE id = '00000000-0000-0000-0000-000000002701';                     -- a draft moved to another teller's drawer: must ERROR
+INSERT INTO receipts (church_id, money_account_id, payer_type, payer_name, total_amount)
+VALUES (current_church_id(), '00000000-0000-0000-0000-0000000000d1', 'anonymous', 'Plate', 100);   -- another teller's drawer: must ERROR
+INSERT INTO receipts (church_id, money_account_id, payer_type, payer_name, total_amount)
+VALUES (current_church_id(), '00000000-0000-0000-0000-0000000000d2', 'anonymous', 'Plate', 100);   -- straight into the safe: must ERROR
+INSERT INTO receipts (church_id, money_account_id, payer_type, payer_name, total_amount)
+VALUES (current_church_id(), '00000000-0000-0000-0000-0000000000d3', 'anonymous', 'Plate', 100);   -- cash into the bank: must ERROR
+INSERT INTO pledge_campaigns (church_id, name, category_id, start_date)
+SELECT current_church_id(), 'Teller''s own campaign', id, church_today() FROM giving_categories WHERE code = 'BUILDING';   -- must ERROR
+\set ON_ERROR_STOP 1
+SELECT money_account_id = '00000000-0000-0000-0000-0000000000d5' AS draft_stayed_in_own_drawer
+FROM receipts WHERE id = '00000000-0000-0000-0000-000000002701';        -- t
+DELETE FROM receipts WHERE id = '00000000-0000-0000-0000-000000002701';
+-- the Administrator allows the teller to receive into Teller 1 as well
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a3';
+INSERT INTO money_account_users (church_id, money_account_id, user_id, can_receive)
+VALUES (current_church_id(), '00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000a5', true);
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';
+SELECT may_receive_into('00000000-0000-0000-0000-0000000000d1') IS NULL AS allowed_now;   -- t
+-- pledges: the Treasurer and Assistant Treasurer set up campaigns; a teller writes down a pledge
+SELECT has_permission('pledges.manage') AS teller_manages_pledges;      -- f
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT has_permission('pledges.manage') AS treasurer_manages_pledges;   -- t
+INSERT INTO pledge_campaigns (id, church_id, name, category_id, start_date)
+SELECT '00000000-0000-0000-0000-000000002711', current_church_id(), 'Church van', id, church_today()
+FROM giving_categories WHERE code = 'BUILDING';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';
+INSERT INTO pledges (id, church_id, campaign_id, person_id, amount)
+VALUES ('00000000-0000-0000-0000-000000002712', current_church_id(), '00000000-0000-0000-0000-000000002711',
+        '00000000-0000-0000-0000-000000000e03', 5000);
+SELECT entered_via, entered_by = current_app_user_id() AS by_the_teller FROM pledges
+ WHERE id = '00000000-0000-0000-0000-000000002712';                     -- office, t
+\set ON_ERROR_STOP 0
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';     -- the elder has no role in this church
+UPDATE pledges SET amount = 1 WHERE id = '00000000-0000-0000-0000-000000002712';           -- must ERROR
+DELETE FROM pledge_campaigns WHERE id = '00000000-0000-0000-0000-000000002711';            -- must ERROR
+\set ON_ERROR_STOP 1
+SELECT amount FROM pledges WHERE id = '00000000-0000-0000-0000-000000002712';              -- 5000.00
 RESET ROLE;
 \echo '=== smoke test finished'
