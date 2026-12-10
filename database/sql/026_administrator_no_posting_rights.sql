@@ -20,11 +20,16 @@
 --    reconciliation, remittances, budgets, journal entries and assets.
 -- 2. The Administrator was the only second person, besides the Treasurer, for
 --    approving a receipt void, a payment and its void, and a move between
---    funds, and for supervising tellers. The Assistant Treasurer takes that
---    place, so the Treasurer and the Assistant Treasurer check each other
---    (nobody approves what they asked for themselves: parts 15 and 17). The
---    Assistant Treasurer gains receipts.void.approve, tellers.supervise,
---    payments.approve, funds.transfer.request and funds.transfer.approve.
+--    funds, and for supervising tellers. Both the Assistant Treasurer and the
+--    Elder take that place (decided the same day), so there is always a
+--    second person (nobody approves what they asked for themselves: parts 15
+--    and 17):
+--      Assistant Treasurer gains receipts.void.approve, payments.approve,
+--                          funds.transfer.request, funds.transfer.approve and
+--                          tellers.supervise
+--      Pastor / Elder      (who already approves expense requests and
+--                          budgets) gains receipts.void.approve,
+--                          payments.approve and funds.transfer.approve
 -- 3. Both changes are made in every existing church's system roles and in
 --    seed_church_roles for new churches. A church can still adjust its roles
 --    (role_permissions, with 'users.manage').
@@ -54,10 +59,10 @@ BEGIN
     INSERT INTO roles (church_id, name, description, is_system) VALUES
         (p_church_id, 'Administrator',       'Sets up the church, its users and money accounts; records no money', true),
         (p_church_id, 'Treasurer',           'Runs the treasury', true),
-        (p_church_id, 'Assistant Treasurer', 'Records giving, prepares payments, and is the second person on approvals', true),
+        (p_church_id, 'Assistant Treasurer', 'Records giving, prepares payments, and is a second person on approvals', true),
         (p_church_id, 'Receiver / Teller',   'Records tithes and offerings only', true),
         (p_church_id, 'Clerk',               'Keeps the membership records', true),
-        (p_church_id, 'Pastor / Elder',      'Views members and reports, approves expenses', true),
+        (p_church_id, 'Pastor / Elder',      'Views members and reports; a second person on approvals', true),
         (p_church_id, 'Auditor',             'Read-only access to everything incl. audit log', true)
     ON CONFLICT DO NOTHING;
 
@@ -81,7 +86,9 @@ BEGIN
      OR (r.name = 'Clerk'               AND p.code IN ('members.view', 'members.manage', 'members.portal',
                                                       'notifications.manage'))
      OR (r.name = 'Pastor / Elder'      AND p.code IN ('members.view', 'receipts.view', 'expenses.request',
-                                                      'expenses.approve', 'budgets.approve', 'ledger.view'))
+                                                      'expenses.approve', 'budgets.approve', 'ledger.view',
+                                                      'receipts.void.approve', 'payments.approve',
+                                                      'funds.transfer.approve'))
      OR (r.name = 'Auditor'             AND (p.code LIKE '%.view'))
     WHERE r.church_id = p_church_id
     ON CONFLICT DO NOTHING;
@@ -100,15 +107,20 @@ WHERE r.church_id = rp.church_id AND r.id = rp.role_id
 INSERT INTO role_permissions (church_id, role_id, permission_code)
 SELECT r.church_id, r.id, c.code
 FROM roles r
-CROSS JOIN unnest(ARRAY['receipts.void.approve', 'tellers.supervise', 'payments.approve',
-                        'funds.transfer.request', 'funds.transfer.approve']) AS c(code)
-WHERE r.name = 'Assistant Treasurer' AND r.is_system
+JOIN (VALUES ('Assistant Treasurer', 'receipts.void.approve'), ('Assistant Treasurer', 'payments.approve'),
+             ('Assistant Treasurer', 'funds.transfer.request'), ('Assistant Treasurer', 'funds.transfer.approve'),
+             ('Assistant Treasurer', 'tellers.supervise'),
+             ('Pastor / Elder', 'receipts.void.approve'), ('Pastor / Elder', 'payments.approve'),
+             ('Pastor / Elder', 'funds.transfer.approve')) AS c(role_name, code) ON c.role_name = r.name
+WHERE r.is_system
 ON CONFLICT DO NOTHING;
 
 UPDATE roles SET description = 'Sets up the church, its users and money accounts; records no money'
  WHERE name = 'Administrator' AND is_system;
-UPDATE roles SET description = 'Records giving, prepares payments, and is the second person on approvals'
+UPDATE roles SET description = 'Records giving, prepares payments, and is a second person on approvals'
  WHERE name = 'Assistant Treasurer' AND is_system;
+UPDATE roles SET description = 'Views members and reports; a second person on approvals'
+ WHERE name = 'Pastor / Elder' AND is_system;
 
 
 -- =============================================================================

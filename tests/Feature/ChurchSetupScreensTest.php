@@ -292,12 +292,18 @@ class ChurchSetupScreensTest extends TestCase
             }
         });
 
-        // the Assistant Treasurer is the second person on approvals in the Administrator's place
+        // the Assistant Treasurer and the Elder are the second person on approvals in the Administrator's place
         $this->asUser('assistant', function () {
             foreach (['receipts.void.approve', 'payments.approve', 'funds.transfer.approve', 'tellers.supervise'] as $gained) {
                 $this->assertTrue($this->user('assistant')->can($gained), $gained);
             }
             $this->assertFalse($this->user('assistant')->can('settings.manage'));
+        });
+        $this->asUser('pastor', function () {
+            foreach (['receipts.void.approve', 'payments.approve', 'funds.transfer.approve', 'expenses.approve'] as $held) {
+                $this->assertTrue($this->user('pastor')->can($held), $held);
+            }
+            $this->assertFalse($this->user('pastor')->can('receipts.create'));
         });
 
         $this->signedIn('admin')->get('/')->assertOk()

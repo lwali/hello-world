@@ -30,7 +30,7 @@ INSERT INTO church_users (church_id, user_id) VALUES
  ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-0000000000a2'),
  ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-0000000000a3');
 -- The Administrator role has no posting rights (part 26). In this small church, church admin C is
--- also the Assistant Treasurer (the second person on money approvals) and an elder (approves expense requests).
+-- also its Assistant Treasurer and an elder, the two roles that are the second person on approvals.
 INSERT INTO church_user_roles (church_id, user_id, role_id)
 SELECT church_id, '00000000-0000-0000-0000-0000000000a3', id FROM roles
  WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND name IN ('Administrator', 'Assistant Treasurer', 'Pastor / Elder');
