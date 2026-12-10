@@ -10,7 +10,7 @@ use Illuminate\Support\Str;
 trait IssuesReceipts
 {
     /** @return string the receipt id */
-    protected function issueReceipt(string $teller = 'teller1', string $personId = '00000000-0000-4000-8000-000000000e02', float $amount = 3000): string
+    protected function issueReceipt(string $teller = 'teller1', string $personId = '00000000-0000-4000-8000-000000000e02', float $amount = 3000, string $category = 'TITHE'): string
     {
         $tellerId = $this->userId($teller);
 
@@ -31,7 +31,7 @@ trait IssuesReceipts
             return $id;
         });
 
-        return $this->asUser($teller, function () use ($drawer, $personId, $amount) {
+        return $this->asUser($teller, function () use ($drawer, $personId, $amount, $category) {
             $db = DB::connection('staff');
             $batch = (string) Str::uuid();
             $receipt = (string) Str::uuid();
@@ -47,9 +47,9 @@ trait IssuesReceipts
                 [$receipt, $batch, $drawer, $personId, $amount]
             );
             $db->insert(
-                "insert into receipt_lines (church_id, receipt_id, line_no, category_id, amount)
-                 select current_church_id(), ?, 1, id, ? from giving_categories where code = 'TITHE'",
-                [$receipt, $amount]
+                'insert into receipt_lines (church_id, receipt_id, line_no, category_id, amount)
+                 select current_church_id(), ?, 1, id, ? from giving_categories where code = ?',
+                [$receipt, $amount, $category]
             );
 
             DatabaseFunction::call('post_receipt', [$receipt]);

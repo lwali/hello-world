@@ -61,6 +61,12 @@ These terms are used throughout. If one of them should be another word, search f
 | SMS credit | Salio la SMS | | SMS sender ID | Jina la mtumaji wa SMS |
 | Role | Jukumu | | Username / Password | Jina la mtumiaji / Nenosiri |
 | Slip number (bank) | Namba ya hati ya benki | | Transaction code | Namba ya muamala |
+| Payee | Mlipwaji | | Expense category | Aina ya matumizi |
+| Prepare (a voucher) | Andaa | | Send back (a voucher) | Rudisha |
+| Discard (a voucher) | Tupa | | Void (a payment) | Kufuta |
+| Pay / Paid | Lipa / Imelipwa | | Owed (to the conference) | Zinazodaiwa |
+| Ledger account | Akaunti ya leja | | Cheque | Hundi |
+| Board (of the church) | Baraza la kanisa | | Supplier | Mtoa huduma au bidhaa |
 
 ## Checking that nothing is left in English
 
@@ -89,5 +95,6 @@ lists every sentence the screens show that has no Swahili yet. `php artisan lang
 ## What is not in Swahili yet
 
 - The members spreadsheet template (its column headings and the line of guidance) is in English, because the loader reads the headings. The messages about a sheet are in both languages.
-- Database refusals of steps whose screens are not built yet (expenses, payments, budgets, the month and year close, the member app). They are shown in English until their phase adds them.
+- Database refusals of steps whose screens are not built yet (payer floats, moves between funds, reconciliation, budgets, the month and year close, the member app). They are shown in English until their phase adds them.
+- What a person typed (a request's description, a note, a reason) and the notes the database writes into a voucher's trail ("Void requested: ...") are shown as they were written.
 - The names of the platform's services and packages, which the platform admin types.

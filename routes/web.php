@@ -11,6 +11,7 @@ use App\Livewire\Collections;
 use App\Livewire\Groups;
 use App\Livewire\Home;
 use App\Livewire\Households;
+use App\Livewire\Payments;
 use App\Livewire\People;
 use App\Livewire\Platform;
 use App\Livewire\Settings;
@@ -89,6 +90,16 @@ Route::middleware('auth')->group(function () {
         // and the statement of each money account.
         Route::get('/transfers', Banking\Transfers::class)->name('transfers');
         Route::get('/statements', Banking\Statement::class)->name('statements');
+
+        Route::get('/funds', Banking\Funds::class)->name('funds');
+
+        // Phase 4: paying out. Requests, vouchers, voids and the remittance are
+        // database steps; two different people are on every payment.
+        Route::get('/expenses', Payments\Requests::class)->name('expenses.index');
+        Route::get('/payments', Payments\Vouchers::class)->name('payments.index');
+        Route::get('/payments/{payment}', Payments\Voucher::class)->name('payments.show');
+        Route::get('/remittance', Payments\Remittance::class)->name('remittance');
+        Route::get('/payees', Payments\Payees::class)->name('payees');
 
         // Phase 1: the church's own setup
         Route::get('/users', Users\Index::class)->name('users.index');

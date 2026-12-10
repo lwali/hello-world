@@ -2638,4 +2638,138 @@ SELECT name_local FROM giving_categories WHERE church_id = '00000000-0000-0000-0
 -- Swahili email wording is built in now
 SELECT subject FROM render_notification('00000000-0000-0000-0000-00000000aaaa', 'receipt_issued', 'email', 'sw', 'giver',
        '{"receipt_number": "R-1", "church_name": "Temeke SDA"}'::jsonb);   -- Risiti yako R-1 kutoka Temeke SDA
+\echo '--- part 30: asking for an expense in one step, preparing a voucher, sending it back, paying it; the remittance; permissions on payees, categories and voucher lines'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+-- a teller keeps no payees or expense categories and asks for no expense
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';
+\set ON_ERROR_STOP 0
+INSERT INTO payees (church_id, name) VALUES (current_church_id(), 'By a teller');                          -- must ERROR
+UPDATE expense_categories SET name = 'Changed by a teller' WHERE name = 'Transport';                       -- must ERROR
+SELECT request_expense((SELECT id FROM funds WHERE code = 'LOCAL'), 'By a teller',
+                       (SELECT jsonb_build_array(jsonb_build_object('category_id', id, 'amount', 10)) FROM expense_categories WHERE name = 'Transport'));   -- must ERROR
+\set ON_ERROR_STOP 1
+-- the Treasurer: a category points at an expense account; conference money is not asked for; a request has lines
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+\set ON_ERROR_STOP 0
+UPDATE expense_categories SET account_id = (SELECT id FROM ledger_accounts WHERE code = '2100') WHERE name = 'Transport';   -- must ERROR
+SELECT request_expense((SELECT id FROM funds WHERE code = 'TITHE'), 'From tithe',
+                       (SELECT jsonb_build_array(jsonb_build_object('category_id', id, 'amount', 10)) FROM expense_categories WHERE name = 'Transport'));   -- must ERROR
+SELECT request_expense((SELECT id FROM funds WHERE code = 'LOCAL'), 'No lines', '[]');                     -- must ERROR
+SELECT request_expense((SELECT id FROM funds WHERE code = 'LOCAL'), ' ', '[{"amount": 5}]');               -- must ERROR
+\set ON_ERROR_STOP 1
+SELECT request_expense((SELECT id FROM funds WHERE code = 'LOCAL'), 'Choir trip to Morogoro',
+                       (SELECT jsonb_agg(jsonb_build_object('category_id', id, 'amount', CASE name WHEN 'Transport' THEN 150 ELSE 50 END,
+                                                            'description', lower(name)) ORDER BY name DESC)
+                          FROM expense_categories WHERE name IN ('Transport', 'Stationery and printing'))) AS req30 \gset
+SELECT status, total_amount, request_number IS NOT NULL AS numbered,
+       (SELECT count(*) FROM expense_request_lines WHERE request_id = :'req30') AS lines
+FROM expense_requests WHERE id = :'req30';                                                                  -- submitted, 200.00, t, 2
+\set ON_ERROR_STOP 0
+SELECT prepare_payment_voucher('00000000-0000-0000-0000-0000000000d2', 'cash',
+                               jsonb_build_array(jsonb_build_object('expense_request_id', :'req30', 'amount', 200)));   -- not approved yet: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';
+SELECT approve_expense_request(:'req30', 'Board minute 30') IS NOT NULL AS approved;
+SELECT expense_request_uncommitted(:'req30') AS free_before;                                                -- 200.00
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+\set ON_ERROR_STOP 0
+SELECT prepare_payment_voucher('00000000-0000-0000-0000-0000000000d2', 'cheque',
+                               jsonb_build_array(jsonb_build_object('expense_request_id', :'req30', 'amount', 200)),
+                               p_cheque_number => 'CHQ 30');                                                -- a cheque from the safe: must ERROR
+SELECT prepare_payment_voucher('00000000-0000-0000-0000-0000000000d3', 'cheque',
+                               jsonb_build_array(jsonb_build_object('expense_request_id', :'req30', 'amount', 200)));   -- a cheque with no number: must ERROR
+SELECT prepare_payment_voucher('00000000-0000-0000-0000-0000000000d2', 'cash',
+                               jsonb_build_array(jsonb_build_object('expense_request_id', :'req30', 'amount', 201)));   -- more than the request: must ERROR
+\set ON_ERROR_STOP 1
+SELECT prepare_payment_voucher('00000000-0000-0000-0000-0000000000d2', 'cash',
+                               jsonb_build_array(jsonb_build_object('expense_request_id', :'req30', 'amount', 200))) AS pay30 \gset
+-- the voucher waits; its lines are on the ledger accounts of the request's own categories, in the request's order
+SELECT status, total_amount, description FROM payments WHERE id = :'pay30';                                 -- pending_approval, 200.00
+SELECT l.line_no, a.code, l.amount, f.code AS fund FROM payment_lines l JOIN ledger_accounts a ON a.id = l.account_id
+  JOIN funds f ON f.id = l.fund_id WHERE l.payment_id = :'pay30' ORDER BY l.line_no;                        -- 5800 150, 5600 50, LOCAL
+SELECT expense_request_uncommitted(:'req30') AS free_while_waiting;                                         -- 0.00
+\set ON_ERROR_STOP 0
+SELECT prepare_payment_voucher('00000000-0000-0000-0000-0000000000d2', 'cash',
+                               jsonb_build_array(jsonb_build_object('expense_request_id', :'req30', 'amount', 1)));     -- already on a waiting voucher: must ERROR
+SELECT approve_payment(:'pay30');                                                                           -- the preparer: must ERROR
+SELECT return_payment_voucher(:'pay30', 'I prepared it');                                                   -- the preparer: must ERROR
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';
+SELECT return_payment_voucher(:'pay30', 'A teller');                                                        -- no permission: must ERROR
+INSERT INTO payment_lines (church_id, payment_id, line_no, account_id, fund_id, amount)
+SELECT current_church_id(), :'pay30', 9, a.id, f.id, 1 FROM ledger_accounts a, funds f WHERE a.code = '5800' AND f.code = 'LOCAL';   -- a teller adds a line: must ERROR
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_payment(:'pay30');                                                                           -- the Administrator has no posting rights: must ERROR
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';
+SELECT return_payment_voucher(:'pay30', ' ');                                                               -- no reason: must ERROR
+\set ON_ERROR_STOP 1
+-- an Elder, who approves and does not prepare, sends it back; the preparer sends it again; approved; the approval is withdrawn; sent and approved again
+SELECT return_payment_voucher(:'pay30', 'Attach the quotation');
+SELECT status, returned_note, returned_by_name FROM v_payments WHERE id = :'pay30';                         -- draft, Attach the quotation, Elder B
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT resend_payment_voucher(:'pay30');
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';
+SELECT approve_payment(:'pay30');
+SELECT withdraw_payment_approval(:'pay30', 'Wrong date');
+SELECT status, approved_by, returned_note FROM v_payments WHERE id = :'pay30';                              -- draft, NULL, Approval withdrawn: Wrong date
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT resend_payment_voucher(:'pay30');
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';
+SELECT approve_payment(:'pay30');
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT pay_payment_voucher(:'pay30') IS NOT NULL AS paid_and_numbered;
+SELECT p.status, p.request_numbers IS NOT NULL AS names_its_request, r.status AS request, r.left_to_pay
+FROM v_payments p, v_expense_requests r WHERE p.id = :'pay30' AND r.request_id = :'req30';                  -- paid, t, paid, 0.00
+SELECT action, comment FROM approval_actions WHERE document_type = 'payment' AND document_id = :'pay30' ORDER BY id;   -- submitted, returned, submitted, returned, submitted
+\set ON_ERROR_STOP 0
+SELECT discard_payment_voucher(:'pay30');                                                                   -- paid: must ERROR
+\set ON_ERROR_STOP 1
+
+-- the remittance: what is owed, less what is already waiting; from the fund's own money in the paying account
+SELECT code, conference, amount_due, waiting FROM v_remittance_owed ORDER BY code;
+\set ON_ERROR_STOP 0
+SELECT prepare_remittance('00000000-0000-0000-0000-0000000000d3', 'bank_transfer', '2026-12-01', '2026-12-05',
+                          (SELECT jsonb_build_array(jsonb_build_object('fund_id', id, 'amount', 1)) FROM funds WHERE code = 'LOCAL'));        -- not a conference fund: must ERROR
+SELECT prepare_remittance('00000000-0000-0000-0000-0000000000d3', 'bank_transfer', '2026-12-01', '2026-12-05',
+                          (SELECT jsonb_build_array(jsonb_build_object('fund_id', id, 'amount', 999999)) FROM funds WHERE code = 'TITHE'));   -- more than is owed: must ERROR
+SELECT prepare_remittance('00000000-0000-0000-0000-0000000000d3', 'bank_transfer', '2026-12-05', '2026-12-01',
+                          (SELECT jsonb_build_array(jsonb_build_object('fund_id', id, 'amount', 1)) FROM funds WHERE code = 'TITHE'));        -- the period ends before it starts: must ERROR
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';
+SELECT prepare_remittance('00000000-0000-0000-0000-0000000000d3', 'bank_transfer', '2026-12-01', '2026-12-05',
+                          (SELECT jsonb_build_array(jsonb_build_object('fund_id', id, 'amount', 1)) FROM funds WHERE code = 'TITHE'));        -- a teller: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT prepare_remittance('00000000-0000-0000-0000-0000000000d3', 'bank_transfer', '2026-12-01', '2026-12-05',
+                          (SELECT jsonb_agg(jsonb_build_object('fund_id', id, 'amount', CASE code WHEN 'TITHE' THEN 10000 ELSE 1000 END) ORDER BY code DESC)
+                             FROM funds WHERE code IN ('TITHE', 'CONF_OFF'))) AS rem30 \gset
+SELECT p.kind, p.status, p.total_amount, p.payee_name, p.period_start, p.period_end, p.description FROM v_payments p WHERE p.id = :'rem30';   -- remittance, pending_approval, 11000.00, South-East Conference
+SELECT l.line_no, a.code, f.code AS fund, l.amount FROM payment_lines l JOIN ledger_accounts a ON a.id = l.account_id
+  JOIN funds f ON f.id = l.fund_id WHERE l.payment_id = :'rem30' ORDER BY l.line_no;                        -- 2100 TITHE 10000, 2110 CONF_OFF 1000
+SELECT code, amount_due, waiting FROM v_remittance_owed WHERE waiting > 0 ORDER BY code;                    -- CONF_OFF 1000, TITHE 10000
+SELECT count(*) AS conference_is_one_payee FROM payees WHERE organization_id IS NOT NULL;                   -- 1
+\set ON_ERROR_STOP 0
+SELECT prepare_remittance('00000000-0000-0000-0000-0000000000d3', 'bank_transfer', '2026-12-01', '2026-12-05',
+                          (SELECT jsonb_build_array(jsonb_build_object('fund_id', id, 'amount', 45000)) FROM funds WHERE code = 'TITHE'));    -- owed less what is waiting: must ERROR
+SELECT approve_payment(:'rem30');                                                                           -- the preparer: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';
+SELECT approve_payment(:'rem30');
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+\set ON_ERROR_STOP 0
+SELECT pay_payment_voucher(:'rem30');                                                                       -- by bank with no reference: must ERROR
+\set ON_ERROR_STOP 1
+SELECT pay_payment_voucher(:'rem30', 'TT-30') IS NOT NULL AS remitted;
+SELECT reference, status FROM payments WHERE id = :'rem30';                                                 -- TT-30, paid
+SELECT code, amount_due, waiting FROM v_remittance_owed ORDER BY code;                                      -- tithe and conference offerings are down by what was remitted; nothing waits
+-- a voucher that is not approved is discarded by someone who may prepare one
+SELECT prepare_remittance('00000000-0000-0000-0000-0000000000d3', 'bank_transfer', '2026-12-06', '2026-12-10',
+                          (SELECT jsonb_build_array(jsonb_build_object('fund_id', id, 'amount', 5)) FROM funds WHERE code = 'TITHE')) AS rem31 \gset
+\set ON_ERROR_STOP 0
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';
+SELECT discard_payment_voucher(:'rem31');                                                                   -- a teller: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT discard_payment_voucher(:'rem31');
+SELECT count(*) AS discarded FROM payments WHERE id = :'rem31';                                             -- 0
+RESET ROLE;
 \echo '=== smoke test finished'
