@@ -8,12 +8,15 @@ use App\Livewire\Auth\Login;
 use App\Livewire\Auth\SetPassword;
 use App\Livewire\Banking;
 use App\Livewire\Collections;
+use App\Livewire\GoLive;
 use App\Livewire\Groups;
 use App\Livewire\Home;
 use App\Livewire\Households;
+use App\Livewire\Ledger;
 use App\Livewire\Payments;
 use App\Livewire\People;
 use App\Livewire\Platform;
+use App\Livewire\Reports;
 use App\Livewire\Settings;
 use App\Livewire\Users;
 use App\People\MemberSheet;
@@ -100,6 +103,15 @@ Route::middleware('auth')->group(function () {
         Route::get('/payments/{payment}', Payments\Voucher::class)->name('payments.show');
         Route::get('/remittance', Payments\Remittance::class)->name('remittance');
         Route::get('/payees', Payments\Payees::class)->name('payees');
+
+        // Phase 5: going live and closing the month. Opening balances, the month
+        // close and the year end are database steps; the two reports are read
+        // from the ledger by database functions.
+        Route::get('/go-live', GoLive::class)->name('go-live');
+        Route::get('/opening-balances', Ledger\OpeningBalances::class)->name('opening-balances');
+        Route::get('/month-close', Ledger\MonthClose::class)->name('month-close');
+        Route::get('/reports/treasurer', Reports\TreasurerReport::class)->name('reports.treasurer');
+        Route::get('/reports/balances', Reports\CurrentBalances::class)->name('reports.balances');
 
         // Phase 1: the church's own setup
         Route::get('/users', Users\Index::class)->name('users.index');

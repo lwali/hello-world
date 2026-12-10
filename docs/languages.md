@@ -67,6 +67,10 @@ These terms are used throughout. If one of them should be another word, search f
 | Pay / Paid | Lipa / Imelipwa | | Owed (to the conference) | Zinazodaiwa |
 | Ledger account | Akaunti ya leja | | Cheque | Hundi |
 | Board (of the church) | Baraza la kanisa | | Supplier | Mtoa huduma au bidhaa |
+| Opening balances | Salio la kuanzia | | Sign off | Tia saini |
+| Month close | Kufunga mwezi | | Fiscal year | Mwaka wa fedha |
+| Treasurer report | Taarifa ya Mhazini | | Current balances | Salio la sasa |
+| Draft | Rasimu | | Entry (in the ledger) | Ingizo |
 
 ## Checking that nothing is left in English
 
