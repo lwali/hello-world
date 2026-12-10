@@ -16,6 +16,7 @@ class SignIn
 
     public const LOCK_MINUTES = 15;
 
+    /** @translated */
     private const GENERIC = 'The username or password is not correct.';
 
     /** @throws SignInFailed */
@@ -33,7 +34,7 @@ class SignIn
             // reveal whether the username exists.
             password_verify($password, '$2y$12$C6UzMDM.H6dfI/f/IKcEeO6RwhA0KYqgZ5F0eF3J0nq1F8bXxbXxG');
 
-            throw new SignInFailed(self::GENERIC);
+            throw new SignInFailed(__(self::GENERIC));
         }
 
         if ($user->locked_until?->isFuture()) {
@@ -52,7 +53,7 @@ class SignIn
 
             $user->refresh();
 
-            throw new SignInFailed($user->locked_until?->isFuture() ? $this->lockedMessage($user) : self::GENERIC);
+            throw new SignInFailed($user->locked_until?->isFuture() ? $this->lockedMessage($user) : __(self::GENERIC));
         }
 
         $changes = ['failed_login_count' => 0, 'locked_until' => null, 'last_login_at' => DB::raw('now()')];
@@ -70,6 +71,6 @@ class SignIn
     {
         $minutes = max(1, (int) ceil(now()->diffInSeconds($user->locked_until) / 60));
 
-        return "Too many wrong tries. This account is locked for {$minutes} more ".($minutes === 1 ? 'minute' : 'minutes').'.';
+        return trans_choice('Too many wrong tries. This account is locked for :count more minute.|Too many wrong tries. This account is locked for :count more minutes.', $minutes);
     }
 }

@@ -35,8 +35,8 @@ class Import extends Component
         $this->resetErrorBag();
 
         $this->validate(['file' => 'required|file|max:10240|extensions:xlsx,csv'], [
-            'file.extensions' => 'Choose an Excel file (.xlsx) or a CSV file.',
-            'file.max' => 'The file is larger than 10 MB.',
+            'file.extensions' => __('Choose an Excel file (.xlsx) or a CSV file.'),
+            'file.max' => __('The file is larger than 10 MB.'),
         ]);
 
         $checked = $this->read();
@@ -82,13 +82,13 @@ class Import extends Component
             $read = MemberSheet::read($this->file->getRealPath(), $this->file->getClientOriginalExtension());
         } catch (\Throwable $e) {
             report($e);
-            $this->addError('file', 'The file could not be read. Save it as an Excel workbook (.xlsx) and try again.');
+            $this->addError('file', __('The file could not be read. Save it as an Excel workbook (.xlsx) and try again.'));
 
             return null;
         }
 
         if ($read['rows'] === []) {
-            $this->addError('file', $read['problems'][0] ?? 'The sheet has no people in it.');
+            $this->addError('file', $read['problems'][0] ?? __('The sheet has no people in it.'));
 
             return null;
         }

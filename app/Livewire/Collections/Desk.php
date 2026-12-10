@@ -186,13 +186,13 @@ class Desk extends Component
         $categories = $this->db()->table('giving_categories')->whereIn('code', ['TITHE', 'COMBINED'])->where('is_active', true)->pluck('id', 'code');
 
         if ($amount <= 0) {
-            $this->addError('systematic', 'Enter the amount of systematic giving.');
+            $this->addError('systematic', __('Enter the amount of systematic giving.'));
 
             return;
         }
 
         if (count($categories) < 2) {
-            $this->addError('systematic', 'This church has no active Tithe and Combined offering categories to split between.');
+            $this->addError('systematic', __('This church has no active Tithe and Combined offering categories to split between.'));
 
             return;
         }
@@ -227,7 +227,7 @@ class Desk extends Component
         $country = $this->db()->table('churches')->where('id', $this->churchId())->value('country_code');
         $id = $this->step('add_giver', [
             $this->g_first, $this->g_last, Phone::normalize($this->g_phone, $country), $this->g_gender ?: null,
-        ], 'The giver was added as a visitor. The Clerk will confirm their details later.');
+        ], __('The giver was added as a visitor. The Clerk will confirm their details later.'));
 
         if ($id !== null) {
             $this->pick((string) $id);
@@ -262,12 +262,12 @@ class Desk extends Component
             'lines.*.amount' => ['required', 'regex:/^\d[\d,]*(\.\d{1,2})?$/'],
             'lines.*.pledge' => 'nullable|uuid',
         ], [
-            'pickedId.required' => 'Choose the giver, or say the gift has no name.',
-            'payerName.required' => 'Write the name to put on the receipt.',
-            'accountId.required' => 'There is no money account you may receive this into.',
-            'lines.*.category.required' => 'Choose what the amount is for.',
-            'lines.*.amount.required' => 'Enter the amount.',
-            'lines.*.amount.regex' => 'Write the amount as a number, such as 5000 or 5,000.50.',
+            'pickedId.required' => __('Choose the giver, or say the gift has no name.'),
+            'payerName.required' => __('Write the name to put on the receipt.'),
+            'accountId.required' => __('There is no money account you may receive this into.'),
+            'lines.*.category.required' => __('Choose what the amount is for.'),
+            'lines.*.amount.required' => __('Enter the amount.'),
+            'lines.*.amount.regex' => __('Write the amount as a number, such as 5000 or 5,000.50.'),
         ]);
 
         $id = (string) Str::uuid();
@@ -313,7 +313,7 @@ class Desk extends Component
             'id' => $id,
             'number' => $number,
             'total' => $values['total_amount'],
-            'giver' => $this->payerType === 'person' ? $this->pickedName : ($this->payerName ?: 'No name (loose offering)'),
+            'giver' => $this->payerType === 'person' ? $this->pickedName : ($this->payerName ?: __('No name (loose offering)')),
             'held' => (int) $this->db()->table('notification_outbox')->where('receipt_id', $id)->where('status', 'held')->count(),
         ];
 

@@ -4,7 +4,13 @@ namespace App\Support;
 
 use Illuminate\Support\Carbon;
 
-/** The words the screens use for the database's fixed lists. */
+/**
+ * The words the screens use for the database's fixed lists. They are written
+ * here in English; Labels::of() and Labels::all() give them in the user's
+ * language, and lang/sw.json holds the Swahili for each.
+ *
+ * @translated-all  (php artisan language:check reads every list in this class)
+ */
 class Labels
 {
     public const MEMBERSHIP_STATUS = [
@@ -135,14 +141,33 @@ class Labels
 
     public const MESSAGE_AUDIENCE = ['giver' => 'The giver', 'contact' => 'A parent, guardian or other contact'];
 
+    /**
+     * One word of a list above, in the user's language (lang/sw.json holds the
+     * Swahili for every word in this file). Null when the list has no such key.
+     */
+    public static function of(string $list, mixed $key): ?string
+    {
+        $text = constant(self::class.'::'.$list)[$key ?? ''] ?? null;
+
+        return $text === null ? null : __($text);
+    }
+
+    /** A whole list in the user's language, for a select. */
+    public static function all(string $list): array
+    {
+        return array_map(fn ($text) => __($text), constant(self::class.'::'.$list));
+    }
+
     /** What one line of money_account_statement() is, in the screen's words. */
     public static function statementWhat(object $line): string
     {
         if ($line->transfer_kind !== null) {
-            return self::TRANSFER_KIND[$line->transfer_kind].($line->what === 'reversal' ? ' reversed' : '');
+            $kind = self::of('TRANSFER_KIND', $line->transfer_kind);
+
+            return $line->what === 'reversal' ? __(':what reversed', ['what' => $kind]) : $kind;
         }
 
-        return self::STATEMENT_SOURCE[$line->what] ?? ucfirst(str_replace('_', ' ', $line->what));
+        return self::of('STATEMENT_SOURCE', $line->what) ?? ucfirst(str_replace('_', ' ', $line->what));
     }
 
     public static function money(mixed $amount): string
@@ -155,7 +180,7 @@ class Labels
     {
         return match ($receipt->payer_type) {
             'person' => self::name($receipt).(($receipt->member_number ?? null) ? " ({$receipt->member_number})" : ''),
-            'anonymous' => $receipt->payer_name ?: 'No name (loose offering)',
+            'anonymous' => $receipt->payer_name ?: __('No name (loose offering)'),
             default => (string) ($receipt->payer_name ?: ucfirst($receipt->payer_type)),
         };
     }
@@ -163,12 +188,19 @@ class Labels
     /** A moment, shown in the church's own time zone. */
     public static function time(?string $moment, string $timezone, string $format = 'j M Y H:i'): string
     {
-        return $moment ? Carbon::parse($moment)->timezone($timezone)->format($format) : '';
+        return $moment ? Carbon::parse($moment)->timezone($timezone)->translatedFormat($format) : '';
     }
 
+    /** A date with its weekday, in the user's language: "Sat 12 Dec 2026". */
     public static function date(?string $date): string
     {
-        return $date ? date('D j M Y', strtotime($date)) : '';
+        return $date ? Carbon::parse($date)->translatedFormat('D j M Y') : '';
+    }
+
+    /** A date without its weekday: "12 Dec 2026". */
+    public static function day(?string $date, string $format = 'j M Y'): string
+    {
+        return $date ? Carbon::parse($date)->translatedFormat($format) : '';
     }
 
     public static function name(object $person): string

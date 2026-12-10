@@ -26,7 +26,7 @@ class Login extends Component
         // per-account lock is kept in the database by SignIn.
         $key = 'sign-in:'.request()->ip();
         if (RateLimiter::tooManyAttempts($key, 30)) {
-            $this->addError('username', 'Too many tries from this device. Wait a few minutes and try again.');
+            $this->addError('username', __('Too many tries from this device. Wait a few minutes and try again.'));
 
             return null;
         }

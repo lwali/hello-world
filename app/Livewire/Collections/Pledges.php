@@ -88,7 +88,7 @@ class Pledges extends Component
             'c_name' => 'required|string|max:120', 'c_category' => 'required|uuid',
             'c_goal' => ['nullable', 'regex:/^\d[\d,]*(\.\d{1,2})?$/'],
             'c_start' => 'required|date', 'c_end' => 'nullable|date|after_or_equal:c_start',
-        ], ['c_goal.regex' => 'Write the goal as a number.'],
+        ], ['c_goal.regex' => __('Write the goal as a number.')],
             ['c_name' => 'name', 'c_category' => 'giving', 'c_goal' => 'goal', 'c_start' => 'start date', 'c_end' => 'end date']);
 
         $values = $this->clean([
@@ -99,7 +99,7 @@ class Pledges extends Component
 
         if ($this->attempt(fn () => $this->editing === 'new'
             ? $this->db()->table('pledge_campaigns')->insert($values + ['id' => (string) Str::uuid(), 'church_id' => $this->churchId()])
-            : $this->db()->table('pledge_campaigns')->where('id', $this->editing)->update($values), 'The campaign was saved.')) {
+            : $this->db()->table('pledge_campaigns')->where('id', $this->editing)->update($values), __('The campaign was saved.'))) {
             $this->editing = null;
         }
     }
@@ -117,14 +117,14 @@ class Pledges extends Component
             'pickedId' => 'required|uuid', 'p_campaign' => 'required|uuid',
             'p_amount' => ['required', 'regex:/^\d[\d,]*(\.\d{1,2})?$/'],
             'p_frequency' => [Rule::in(array_keys(Labels::PLEDGE_FREQUENCY))], 'p_due' => 'nullable|date',
-        ], ['pickedId.required' => 'Choose who is pledging.', 'p_amount.regex' => 'Write the amount as a number.'],
+        ], ['pickedId.required' => __('Choose who is pledging.'), 'p_amount.regex' => __('Write the amount as a number.')],
             ['p_campaign' => 'campaign', 'p_amount' => 'amount', 'p_due' => 'date']);
 
         if ($this->attempt(fn () => $this->db()->table('pledges')->insert($this->clean([
             'id' => (string) Str::uuid(), 'church_id' => $this->churchId(), 'campaign_id' => $this->p_campaign,
             'person_id' => $this->pickedId, 'amount' => (float) str_replace(',', '', $this->p_amount),
             'frequency' => $this->p_frequency, 'due_date' => $this->p_due, 'notes' => $this->p_notes,
-        ])), 'The pledge was recorded.')) {
+        ])), __('The pledge was recorded.'))) {
             $this->unpick();
             $this->reset('p_amount', 'p_due', 'p_notes');
         }
@@ -133,13 +133,13 @@ class Pledges extends Component
     public function withdraw(string $pledgeId): void
     {
         $this->attempt(fn () => $this->db()->table('pledges')->where('id', $pledgeId)->whereIn('status', ['active', 'fulfilled'])
-            ->update(['status' => 'cancelled']), 'The pledge was withdrawn. What was already given stays on its receipts.');
+            ->update(['status' => 'cancelled']), __('The pledge was withdrawn. What was already given stays on its receipts.'));
     }
 
     /** A pledge a member made in the app: the office confirms it (confirm_pledge), which locks it. */
     public function confirm(string $pledgeId): void
     {
-        $this->step('confirm_pledge', [$pledgeId], 'The pledge was confirmed.');
+        $this->step('confirm_pledge', [$pledgeId], __('The pledge was confirmed.'));
     }
 
     public function render()

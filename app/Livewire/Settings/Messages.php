@@ -92,7 +92,7 @@ class Messages extends Component
         $unknown = array_diff(array_unique($found[1]), array_keys(self::FIELDS));
 
         if ($unknown) {
-            $this->addError('body', 'The database does not fill in {{'.implode('}}, {{', $unknown).'}}. Use only the names listed below, written exactly so.');
+            $this->addError('body', __('The database does not fill in :names. Use only the names listed below, written exactly so.', ['names' => '{{'.implode('}}, {{', $unknown).'}}']));
 
             return;
         }
@@ -100,7 +100,7 @@ class Messages extends Component
         if ($this->attempt(fn () => $this->db()->table('notification_templates')->updateOrInsert(
             ['church_id' => $this->churchId()] + $parts,
             ['subject' => trim($this->subject) ?: null, 'body' => trim($this->body), 'is_active' => true],
-        ), 'The wording was saved. It is used for messages written from now on.')) {
+        ), __('The wording was saved. It is used for messages written from now on.'))) {
             $this->editing = null;
         }
     }
@@ -111,7 +111,7 @@ class Messages extends Component
         $parts = $this->parts($key);
 
         if ($this->attempt(fn () => $this->db()->table('notification_templates')->where('church_id', $this->churchId())->where($parts)->delete(),
-            'The church\'s own wording was removed. The built-in wording is used again.')) {
+            __('The church\'s own wording was removed. The built-in wording is used again.'))) {
             $this->editing = null;
         }
     }

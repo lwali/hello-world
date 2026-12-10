@@ -3,6 +3,7 @@
 namespace App\Database;
 
 use App\Exceptions\DatabaseRefusal;
+use App\Support\Language;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 
@@ -11,7 +12,8 @@ use Illuminate\Support\Facades\DB;
  * approve) is done this way; the application never repeats the step in PHP.
  *
  * The call runs in a savepoint, so when the database refuses, the request's
- * transaction stays usable and the screen can show the database's own message.
+ * transaction stays usable and the screen can show the database's own message
+ * (in the user's language: see Language::refusal).
  */
 class DatabaseFunction
 {
@@ -41,7 +43,7 @@ class DatabaseFunction
         try {
             return $db->transaction(fn () => $db->select($sql, array_values($arguments)));
         } catch (QueryException $e) {
-            throw new DatabaseRefusal(self::message($e), 0, $e);
+            throw new DatabaseRefusal(Language::refusal(self::message($e)), 0, $e);
         }
     }
 

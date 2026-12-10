@@ -53,7 +53,7 @@ class Index extends Component
         if ($this->attempt(fn () => $this->db()->table('group_types')->insert([
             'church_id' => $this->churchId(), 'name' => trim($this->newType),
             'sort_order' => 1 + (int) $this->db()->table('group_types')->max('sort_order'),
-        ]), 'The kind of group was added.')) {
+        ]), __('The kind of group was added.'))) {
             $this->reset('newType');
         }
     }
@@ -65,7 +65,7 @@ class Index extends Component
         if ($this->attempt(fn () => $this->db()->table('group_roles')->insert([
             'church_id' => $this->churchId(), 'name' => trim($this->newRole), 'is_leader' => $this->newRoleLeads,
             'sort_order' => 8,
-        ]), 'The role was added.')) {
+        ]), __('The role was added.'))) {
             $this->reset('newRole', 'newRoleLeads');
         }
     }

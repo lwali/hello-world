@@ -111,7 +111,7 @@ class Show extends Component
             $this->validate(['outsideName' => 'required|string|max:120', 'outsidePhone' => 'required|string|max:30'],
                 attributes: ['outsideName' => 'name', 'outsidePhone' => 'phone number']);
         } elseif ($this->pickedId === null) {
-            $this->addError('find', 'Choose a person first.');
+            $this->addError('find', __('Choose a person first.'));
 
             return;
         }
@@ -172,7 +172,7 @@ class Show extends Component
         abort_unless(in_array($this->personId, [$parentId, $childId], true), 404);
 
         $this->attempt(fn () => $this->db()->table('parent_child')
-            ->where('parent_id', $parentId)->where('child_id', $childId)->delete(), 'The link was removed.');
+            ->where('parent_id', $parentId)->where('child_id', $childId)->delete(), __('The link was removed.'));
     }
 
     public function endMarriage(string $marriageId): void
@@ -183,7 +183,7 @@ class Show extends Component
         ], attributes: ['endDate' => 'date']);
 
         $done = $this->attempt(fn () => $this->marriage($marriageId)
-            ->update(['end_date' => $this->endDate, 'end_reason' => $this->endReason]), 'The marriage was marked as ended.');
+            ->update(['end_date' => $this->endDate, 'end_reason' => $this->endReason]), __('The marriage was marked as ended.'));
 
         if ($done) {
             $this->reset('open', 'endDate');
@@ -193,7 +193,7 @@ class Show extends Component
     /** A marriage entered by mistake. */
     public function removeMarriage(string $marriageId): void
     {
-        $this->attempt(fn () => $this->marriage($marriageId)->delete(), 'The marriage was removed.');
+        $this->attempt(fn () => $this->marriage($marriageId)->delete(), __('The marriage was removed.'));
     }
 
     private function marriage(string $marriageId)
@@ -205,7 +205,7 @@ class Show extends Component
     public function removeContact(string $contactId): void
     {
         $this->attempt(fn () => $this->db()->table('notification_contacts')
-            ->where('id', $contactId)->where('subject_person_id', $this->personId)->delete(), 'They will no longer be told.');
+            ->where('id', $contactId)->where('subject_person_id', $this->personId)->delete(), __('They will no longer be told.'));
     }
 
     // ---- household -----------------------------------------------------------
@@ -215,7 +215,7 @@ class Show extends Component
         $this->validate([
             'householdRole' => [Rule::in(array_keys(Labels::HOUSEHOLD_ROLE))],
             'newHousehold' => 'required_without:householdId|nullable|string|max:120',
-        ], messages: ['newHousehold.required_without' => 'Choose a household or name a new one.']);
+        ], messages: ['newHousehold.required_without' => __('Choose a household or name a new one.')]);
 
         $church = $this->churchId();
         $today = $this->today();
@@ -239,7 +239,7 @@ class Show extends Component
             if ($this->householdRole === 'head') {
                 $db->table('households')->where('id', $household)->update(['head_person_id' => $this->personId]);
             }
-        }, 'The household was set.');
+        }, __('The household was set.'));
 
         if ($done) {
             $this->reset('open', 'householdId', 'newHousehold');
@@ -255,7 +255,7 @@ class Show extends Component
                 ->where('person_id', $this->personId)->update(['end_date' => $today]);
             $this->db()->table('households')->where('id', $householdId)
                 ->where('head_person_id', $this->personId)->update(['head_person_id' => null]);
-        }, 'They were taken out of the household.');
+        }, __('They were taken out of the household.'));
     }
 
     // ---- groups --------------------------------------------------------------
@@ -268,7 +268,7 @@ class Show extends Component
         $done = $this->attempt(fn () => $this->db()->table('group_memberships')->insert([
             'church_id' => $this->churchId(), 'group_id' => $this->groupId, 'person_id' => $this->personId,
             'role_id' => $this->groupRoleId, 'term_label' => trim($this->termLabel) ?: null, 'start_date' => $this->today(),
-        ]), 'They were placed in the group.');
+        ]), __('They were placed in the group.'));
 
         if ($done) {
             $this->reset('open', 'groupId', 'termLabel');
@@ -280,7 +280,7 @@ class Show extends Component
         $today = $this->today();
 
         $this->attempt(fn () => $this->db()->table('group_memberships')->where('id', $membershipId)
-            ->where('person_id', $this->personId)->update(['end_date' => $today]), 'They were taken out of the group.');
+            ->where('person_id', $this->personId)->update(['end_date' => $today]), __('They were taken out of the group.'));
     }
 
     // ---- membership ----------------------------------------------------------
@@ -298,7 +298,7 @@ class Show extends Component
             'event_type' => $this->eventType, 'event_date' => $this->eventDate,
             'place' => $this->eventPlace, 'officiated_by' => $this->eventBy,
             'other_church_name' => $this->eventOtherChurch, 'reason' => $this->eventReason,
-        ])), 'The membership event was recorded.');
+        ])), __('The membership event was recorded.'));
 
         if ($done) {
             $this->reset('open', 'eventDate', 'eventPlace', 'eventBy', 'eventOtherChurch', 'eventReason');
@@ -307,7 +307,7 @@ class Show extends Component
 
     public function correctStatus(): void
     {
-        if ($this->step('correct_membership_status', [$this->personId, $this->correctTo, $this->correctReason], 'The status was corrected.') !== null) {
+        if ($this->step('correct_membership_status', [$this->personId, $this->correctTo, $this->correctReason], __('The status was corrected.')) !== null) {
             $this->reset('open', 'correctReason');
         }
     }
@@ -315,13 +315,13 @@ class Show extends Component
     /** A visitor a teller added at the desk has been checked: the database's confirm_person (part 25). */
     public function confirm(): void
     {
-        $this->step('confirm_person', [$this->personId], 'The person was confirmed.');
+        $this->step('confirm_person', [$this->personId], __('The person was confirmed.'));
     }
 
     public function archive(bool $archived): void
     {
         $this->attempt(fn () => $this->db()->table('people')->where('id', $this->personId)
-            ->update(['is_archived' => $archived]), $archived ? 'The person was archived.' : 'The person was brought back.');
+            ->update(['is_archived' => $archived]), $archived ? __('The person was archived.') : __('The person was brought back.'));
     }
 
     public function render()

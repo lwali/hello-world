@@ -76,7 +76,7 @@ class Church extends Component
         $values['phone'] = Phone::normalize($values['phone'], $church->value('country_code') ?: 'TZ');
         $values['default_language'] = $this->default_language;
 
-        $this->attempt(fn () => $church->update($values), 'The church\'s details were saved.');
+        $this->attempt(fn () => $church->update($values), __('The church\'s details were saved.'));
     }
 
     public function saveSettings(): void
@@ -113,14 +113,14 @@ class Church extends Component
                     [$this->churchId(), $key, json_encode($value), auth()->id()]
                 );
             }
-        }, 'The settings were saved.');
+        }, __('The settings were saved.'));
     }
 
     public function requestSenderId(): void
     {
         $this->step('request_sms_sender_id', [trim($this->sender_id)], trim($this->sender_id) === ''
-            ? 'The church\'s own sender ID was removed.'
-            : 'The sender ID was sent to the platform for approval. Until then messages go out under the platform\'s name.');
+            ? __('The church\'s own sender ID was removed.')
+            : __('The sender ID was sent to the platform for approval. Until then messages go out under the platform\'s name.'));
     }
 
     public function render()

@@ -55,13 +55,13 @@ class Show extends Component
             $this->db()->table('churches')->where('id', $this->churchId())->value('country_code') ?: 'TZ');
         $values['is_active'] = $this->is_active;
 
-        $this->attempt(fn () => $this->db()->table('households')->where('id', $this->householdId)->update($values), 'The changes were saved.');
+        $this->attempt(fn () => $this->db()->table('households')->where('id', $this->householdId)->update($values), __('The changes were saved.'));
     }
 
     public function add(): void
     {
         if ($this->pickedId === null) {
-            $this->addError('find', 'Choose a person first.');
+            $this->addError('find', __('Choose a person first.'));
 
             return;
         }
@@ -82,7 +82,7 @@ class Show extends Component
             if ($this->role === 'head') {
                 $db->table('households')->where('id', $this->householdId)->update(['head_person_id' => $person]);
             }
-        }, 'They were added to the household.');
+        }, __('They were added to the household.'));
 
         if ($done) {
             $this->unpick();
@@ -111,7 +111,7 @@ class Show extends Component
         $this->attempt(function () use ($personId, $today) {
             $this->db()->table('household_members')->where('household_id', $this->householdId)->where('person_id', $personId)->update(['end_date' => $today]);
             $this->db()->table('households')->where('id', $this->householdId)->where('head_person_id', $personId)->update(['head_person_id' => null]);
-        }, 'They were taken out of the household.');
+        }, __('They were taken out of the household.'));
     }
 
     public function render()

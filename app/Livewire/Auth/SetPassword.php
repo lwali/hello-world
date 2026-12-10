@@ -31,12 +31,12 @@ class SetPassword extends Component
         $this->validate(['password' => 'required|string|min:'.Passwords::MIN_LENGTH.'|max:1024|confirmed']);
 
         if (! $tokens->redeem($this->token, $this->password)) {
-            $this->addError('password', 'This link has expired or was already used. Ask for a new one.');
+            $this->addError('password', __('This link has expired or was already used. Ask for a new one.'));
 
             return null;
         }
 
-        return redirect()->route('login')->with('status', 'Your password is set. You can sign in now.');
+        return redirect()->route('login')->with('status', __('Your password is set. You can sign in now.'));
     }
 
     public function render(UserTokens $tokens)

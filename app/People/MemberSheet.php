@@ -119,10 +119,10 @@ class MemberSheet
                         }
                         [$map, $unknown] = self::headings($cells);
                         if (! isset($map['first_name'], $map['last_name'])) {
-                            return ['rows' => [], 'problems' => ['The first row must hold the template\'s headings, with at least "First name" and "Last name". Download the template and copy the members into it.']];
+                            return ['rows' => [], 'problems' => [__('The first row must hold the template\'s headings, with at least "First name" and "Last name". Download the template and copy the members into it.')]];
                         }
                         foreach ($unknown as $heading) {
-                            $problems[] = "The column \"{$heading}\" is not in the template and was left out.";
+                            $problems[] = __('The column ":heading" is not in the template and was left out.', ['heading' => $heading]);
                         }
 
                         continue;
@@ -140,7 +140,7 @@ class MemberSheet
                     $rows[] = ['line' => $line, 'values' => $values + array_fill_keys(array_keys(self::COLUMNS), '')];
 
                     if (count($rows) > self::MAX_ROWS) {
-                        return ['rows' => [], 'problems' => ['The sheet has more than '.number_format(self::MAX_ROWS).' people. Load it in parts.']];
+                        return ['rows' => [], 'problems' => [__('The sheet has more than :count people. Load it in parts.', ['count' => number_format(self::MAX_ROWS)])]];
                     }
                 }
 
@@ -151,7 +151,7 @@ class MemberSheet
         }
 
         if ($map === null) {
-            $problems[] = 'The file is empty.';
+            $problems[] = __('The file is empty.');
         }
 
         return ['rows' => $rows, 'problems' => $problems];
@@ -247,34 +247,34 @@ class MemberSheet
             $p['address_line1'] = $v['address'] === '' ? null : $v['address'];
 
             if ($p['first_name'] === null || $p['last_name'] === null) {
-                $fail('The first name and the last name are both needed.');
+                $fail(__('The first name and the last name are both needed.'));
             }
 
-            $p['gender'] = $this->pick($v['gender'], self::GENDER, 'gender (M or F)', $fail);
-            $p['marital_status'] = $this->pick($v['marital_status'], self::MARITAL, 'marital status', $fail);
-            $isMember = $this->pick($v['standing'], self::YES_NO, '"Member" column (yes or no)', $fail);
+            $p['gender'] = $this->pick($v['gender'], self::GENDER, __('gender (M or F)'), $fail);
+            $p['marital_status'] = $this->pick($v['marital_status'], self::MARITAL, __('marital status'), $fail);
+            $isMember = $this->pick($v['standing'], self::YES_NO, __('"Member" column (yes or no)'), $fail);
             $p['membership_status'] = $isMember === false ? 'non_member' : 'member';
-            $p['household_role'] = $this->pick($v['household_role'], self::HOUSEHOLD_ROLE, 'place in household', $fail) ?? 'other';
+            $p['household_role'] = $this->pick($v['household_role'], self::HOUSEHOLD_ROLE, __('place in household'), $fail) ?? 'other';
 
-            $p['date_of_birth'] = $this->date($v['date_of_birth'], 'date of birth', $today, $fail);
-            $p['baptism_date'] = $this->date($v['baptism_date'], 'baptism date', $today, $fail);
+            $p['date_of_birth'] = $this->date($v['date_of_birth'], __('date of birth'), $today, $fail);
+            $p['baptism_date'] = $this->date($v['baptism_date'], __('baptism date'), $today, $fail);
             if ($p['date_of_birth'] && $p['baptism_date'] && $p['baptism_date'] < $p['date_of_birth']) {
-                $fail('The baptism date is before the date of birth.');
+                $fail(__('The baptism date is before the date of birth.'));
             }
             if ($p['baptism_date'] && $isMember === false) {
-                $fail('A baptism date is given but the "Member" column says no.');
+                $fail(__('A baptism date is given but the "Member" column says no.'));
             }
 
             $p['phone_mobile'] = Phone::normalize($v['phone_mobile'], $country);
             $p['phone_alt'] = Phone::normalize($v['phone_alt'], $country);
-            foreach (['phone_mobile' => 'mobile phone', 'phone_alt' => 'other phone'] as $key => $label) {
+            foreach (['phone_mobile' => __('mobile phone'), 'phone_alt' => __('other phone')] as $key => $label) {
                 if ($p[$key] !== null && ! preg_match('/^\+\d{9,15}$/', $p[$key])) {
-                    $fail("The {$label} \"{$v[$key]}\" is not a phone number.");
+                    $fail(__('The :what ":value" is not a phone number.', ['what' => __($label), 'value' => $v[$key]]));
                 }
             }
             $p['email'] = $v['email'] === '' ? null : $v['email'];
             if ($p['email'] !== null && ! filter_var($p['email'], FILTER_VALIDATE_EMAIL)) {
-                $fail("The email \"{$p['email']}\" is not an email address.");
+                $fail(__('The email ":value" is not an email address.', ['value' => $p['email']]));
             }
 
             $p['household'] = $v['household'] === '' ? null : $v['household'];
@@ -285,7 +285,7 @@ class MemberSheet
             if ($p['member_number'] !== null) {
                 $number = mb_strtolower($p['member_number']);
                 if (isset($sheetNumbers[$number])) {
-                    $fail("Member number {$p['member_number']} is also on row {$sheetNumbers[$number]}.");
+                    $fail(__('Member number :number is also on row :row.', ['number' => $p['member_number'], 'row' => $sheetNumbers[$number]]));
                 }
                 $sheetNumbers[$number] = $line;
 
@@ -295,7 +295,7 @@ class MemberSheet
                         $p['skip'] = true;
                         $p['existing_id'] = $there->id;
                     } else {
-                        $fail("Member number {$p['member_number']} already belongs to {$there->first_name} {$there->last_name}.");
+                        $fail(__('Member number :number already belongs to :name.', ['number' => $p['member_number'], 'name' => $there->first_name.' '.$there->last_name]));
                     }
                 }
             } elseif ($p['first_name'] !== null && $p['last_name'] !== null) {
@@ -307,7 +307,7 @@ class MemberSheet
                         $p['existing_id'] = $there->id;
                         break;
                     }
-                    $warnings[] = ['line' => $line, 'message' => "Someone called {$p['first_name']} {$p['last_name']} is already on record. This row is loaded as another person; if it is the same person, take the row out."];
+                    $warnings[] = ['line' => $line, 'message' => __('Someone called :name is already on record. This row is loaded as another person; if it is the same person, take the row out.', ['name' => $p['first_name'].' '.$p['last_name']])];
                 }
             }
 
@@ -340,7 +340,7 @@ class MemberSheet
                 if ($ref === '') {
                     continue;
                 }
-                $label = ['father' => 'father', 'mother' => 'mother', 'spouse' => 'husband or wife'][$kind];
+                $label = ['father' => __('father'), 'mother' => __('mother'), 'spouse' => __('husband or wife')][$kind];
                 $key = mb_strtolower($ref);
                 $nameKey = self::nameKey($ref, '', '');
                 $target = null;
@@ -355,22 +355,22 @@ class MemberSheet
                     if (count($inSheet) === 1) {
                         $target = ['row' => $inSheet[0]];
                     } elseif (count($inSheet) > 1) {
-                        $errors[] = ['line' => $p['line'], 'message' => "The {$label} \"{$ref}\" matches more than one row. Use the member number, or add a middle name to tell them apart."];
+                        $errors[] = ['line' => $p['line'], 'message' => __('The :what ":value" matches more than one row. Use the member number, or add a middle name to tell them apart.', ['what' => __($label), 'value' => $ref])];
 
                         continue;
                     } elseif (count($onRecord) === 1) {
                         $target = ['id' => $onRecord[0]->id];
                     } elseif (count($onRecord) > 1) {
-                        $errors[] = ['line' => $p['line'], 'message' => "The {$label} \"{$ref}\" matches more than one person already on record. Use the member number."];
+                        $errors[] = ['line' => $p['line'], 'message' => __('The :what ":value" matches more than one person already on record. Use the member number.', ['what' => __($label), 'value' => $ref])];
 
                         continue;
                     }
                 }
 
                 if ($target === null) {
-                    $errors[] = ['line' => $p['line'], 'message' => "The {$label} \"{$ref}\" is not a row of this sheet and is not on record. Write the name exactly as on that person's own row."];
+                    $errors[] = ['line' => $p['line'], 'message' => __('The :what ":value" is not a row of this sheet and is not on record. Write the name exactly as on that person\'s own row.', ['what' => __($label), 'value' => $ref])];
                 } elseif (($target['row'] ?? null) === $index) {
-                    $errors[] = ['line' => $p['line'], 'message' => "The {$label} is the person themself."];
+                    $errors[] = ['line' => $p['line'], 'message' => __('The :what is the person themself.', ['what' => __($label)])];
                 } else {
                     $p['links'][$kind] = $target;
                     $links++;
@@ -411,7 +411,7 @@ class MemberSheet
         }
         $key = mb_strtolower(trim($value));
         if (! array_key_exists($key, $choices)) {
-            $fail("\"{$value}\" is not understood as the {$what}.");
+            $fail(__('":value" is not understood as the :what.', ['value' => $value, 'what' => __($what)]));
 
             return null;
         }
@@ -431,25 +431,25 @@ class MemberSheet
         } elseif (preg_match('#^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$#', $value, $m)) {
             $date = [$m[3], $m[2], $m[1]];        // day first, as written in East Africa
         } elseif (preg_match('/^\d{4}$/', $value)) {
-            $fail("The {$what} \"{$value}\" is only a year; give the full date or leave it empty.");
+            $fail(__('The :what ":value" is only a year; give the full date or leave it empty.', ['what' => __($what), 'value' => $value]));
 
             return null;
         }
 
         if ($date === null || ! checkdate((int) $date[1], (int) $date[2], (int) $date[0])) {
-            $fail("The {$what} \"{$value}\" is not a date. Write it as day/month/year, such as 14/03/1985.");
+            $fail(__('The :what ":value" is not a date. Write it as day/month/year, such as 14/03/1985.', ['what' => __($what), 'value' => $value]));
 
             return null;
         }
 
         $iso = (new DateTimeImmutable)->setDate((int) $date[0], (int) $date[1], (int) $date[2])->format('Y-m-d');
         if ($iso > $today) {
-            $fail("The {$what} {$value} is in the future.");
+            $fail(__('The :what :value is in the future.', ['what' => __($what), 'value' => $value]));
 
             return null;
         }
         if ($iso < '1900-01-01') {
-            $fail("The {$what} {$value} is too long ago to be right.");
+            $fail(__('The :what :value is too long ago to be right.', ['what' => __($what), 'value' => $value]));
 
             return null;
         }

@@ -3,6 +3,7 @@
 namespace App\Livewire\Collections;
 
 use App\Livewire\Concerns\StaffScreen;
+use App\Support\Language;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
@@ -45,6 +46,8 @@ class PrintRun extends Component
             'items' => $db->table('v_receipt_print_items')->where('run_id', $run->id)->orderBy('seq')->get(),
             'church' => $church,
             'footer' => json_decode((string) $db->table('church_settings')->where('key', 'receipt.footer')->value('value'), true),
-        ])->title('Receipts '.$run->run_number);
+            // the slips are for the givers, so they are in the church's language, not the teller's
+            'language' => Language::ofChurch(),
+        ])->title(__('Receipts :number', ['number' => $run->run_number]));
     }
 }

@@ -102,20 +102,20 @@ class TellerDay extends Component
         $this->validate([
             'handTo' => 'required|uuid', 'handFrom' => 'required|uuid',
             'handAmount' => ['nullable', 'regex:/^\d[\d,]*(\.\d{1,2})?$/'],
-        ], ['handAmount.regex' => 'Write the amount as a number.', 'handTo.required' => 'Choose the safe the cash goes to.'],
+        ], ['handAmount.regex' => __('Write the amount as a number.'), 'handTo.required' => __('Choose the safe the cash goes to.')],
             ['handFrom' => 'drawer', 'handAmount' => 'amount']);
 
         $amount = trim($this->handAmount) === '' ? null : (float) str_replace(',', '', $this->handAmount);
 
         if ($this->step('request_cash_handover', [$this->handTo, $amount, $this->handFrom],
-            'The hand-over was asked for. The Treasurer or the Assistant Treasurer approves it when they have the cash.') !== null) {
+            __('The hand-over was asked for. The Treasurer or the Assistant Treasurer approves it when they have the cash.')) !== null) {
             $this->reset('handAmount');
         }
     }
 
     public function withdrawHandover(string $transferId): void
     {
-        $this->step('cancel_money_transfer', [$transferId], 'The hand-over request was withdrawn.');
+        $this->step('cancel_money_transfer', [$transferId], __('The hand-over request was withdrawn.'));
     }
 
     public function close(): void
@@ -123,7 +123,7 @@ class TellerDay extends Component
         $this->validate([
             'counted' => ['nullable', 'regex:/^\d[\d,]*(\.\d{1,2})?$/'],
             'differenceNote' => 'nullable|string|max:300', 'notes' => 'nullable|string|max:300',
-        ], ['counted.regex' => 'Write the cash counted as a number, such as 125000.'], ['counted' => 'cash counted']);
+        ], ['counted.regex' => __('Write the cash counted as a number, such as 125000.')], ['counted' => 'cash counted']);
 
         // the day's hand-over out of this teller's drawer, if one was asked for
         $handover = $this->db()->table('money_transfers')->where('kind', 'teller_close')
@@ -142,8 +142,8 @@ class TellerDay extends Component
 
         if ($released !== null) {
             $released = (int) $released;
-            $this->notice = 'The day is closed. '.($released === 0 ? 'No messages were waiting.'
-                : $released.' '.($released === 1 ? 'message was' : 'messages were').' handed to the sender.');
+            $this->notice = __('The day is closed.').' '.($released === 0 ? __('No messages were waiting.')
+                : trans_choice(':count message was handed to the sender.|:count messages were handed to the sender.', $released));
             $this->reset('counted', 'differenceNote', 'notes');
         }
     }

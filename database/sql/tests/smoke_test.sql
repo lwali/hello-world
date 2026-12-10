@@ -2588,4 +2588,54 @@ SELECT * FROM money_account_statement('00000000-0000-0000-0000-000000001207');  
 SELECT money_account_balance_on('00000000-0000-0000-0000-0000000000d3', church_today());    -- must ERROR
 \set ON_ERROR_STOP 1
 RESET ROLE;
+
+\echo '--- part 29: each user''s own language, the church''s language, Swahili names for the standard giving and funds'
+-- the churches that were Swahili when the part was installed got the names; the English one did not
+SELECT c.code, c.default_language,
+       (SELECT name_local FROM giving_categories g WHERE g.church_id = c.id AND g.code = 'TITHE') AS tithe,
+       (SELECT name_local FROM funds f WHERE f.church_id = c.id AND f.code = 'CONF_OFF') AS conference_fund
+FROM churches c WHERE c.code IN ('temeke', 'other') ORDER BY c.code;      -- other: en, NULL, NULL; temeke: sw, Zaka, Sadaka za Konferensi
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+-- a teller follows the church until they choose
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';
+SELECT my_language() AS follows_the_church;                              -- sw
+SELECT set_my_language('en');
+SELECT my_language() AS own_choice;                                      -- en
+SELECT set_my_language(' SW ');
+SELECT my_language() AS own_choice, (SELECT language FROM users WHERE id = current_app_user_id()) AS kept;   -- sw, sw
+\set ON_ERROR_STOP 0
+SELECT set_my_language('fr');                                            -- the screens have no French: must ERROR
+UPDATE users SET language = 'fr' WHERE id = current_app_user_id();       -- nor by a direct write: must ERROR
+UPDATE users SET language = 'en' WHERE id = '00000000-0000-0000-0000-0000000000a1';   -- someone else's: must ERROR
+\set ON_ERROR_STOP 1
+SELECT set_my_language(NULL);
+SELECT my_language() AS follows_the_church_again;                        -- sw
+-- the church's Administrator changes the church's language; a user who has not chosen follows it
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a3';
+UPDATE churches SET default_language = 'en' RETURNING default_language;
+SELECT my_language() AS administrator_follows;                           -- en
+SELECT name_local AS a_name_once_given_stays FROM giving_categories WHERE code = 'TITHE';   -- Zaka
+UPDATE churches SET default_language = 'sw' RETURNING default_language;
+\set ON_ERROR_STOP 0
+UPDATE churches SET default_language = 'fr';                             -- must ERROR
+\set ON_ERROR_STOP 1
+-- the platform admin makes the English church a Swahili one: its standard giving and funds get their Swahili names,
+-- and a name the church wrote itself is left alone
+RESET ROLE;
+UPDATE funds SET name_local = 'Mfuko wa jengo jipya' WHERE church_id = '00000000-0000-0000-0000-00000000bbbb' AND code = 'BUILDING';
+SET ROLE tester;
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a4';
+SELECT save_church('{"default_language": "sw"}', '00000000-0000-0000-0000-00000000bbbb') IS NOT NULL AS made_swahili;
+RESET ROLE;
+SELECT (SELECT string_agg(code || '=' || name_local, ', ' ORDER BY code) FROM giving_categories
+         WHERE church_id = '00000000-0000-0000-0000-00000000bbbb') AS giving,
+       (SELECT name_local FROM funds WHERE church_id = '00000000-0000-0000-0000-00000000bbbb' AND code = 'BUILDING') AS own_name_kept;
+-- a giving category added to a Swahili church later gets its name too, when it is a standard one
+INSERT INTO giving_categories (church_id, code, name, kind)
+VALUES ('00000000-0000-0000-0000-00000000eeee', 'CAMP2', 'Second camp meeting offering', 'offering') RETURNING name_local;   -- NULL: not a standard code
+SELECT name_local FROM giving_categories WHERE church_id = '00000000-0000-0000-0000-00000000eeee' AND code = 'TITHE';       -- Zaka (set up as a Swahili church)
+-- Swahili email wording is built in now
+SELECT subject FROM render_notification('00000000-0000-0000-0000-00000000aaaa', 'receipt_issued', 'email', 'sw', 'giver',
+       '{"receipt_number": "R-1", "church_name": "Temeke SDA"}'::jsonb);   -- Risiti yako R-1 kutoka Temeke SDA
 \echo '=== smoke test finished'

@@ -3,6 +3,7 @@
 namespace App\Database;
 
 use App\Exceptions\DatabaseRefusal;
+use App\Support\Language;
 use Closure;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
@@ -15,7 +16,7 @@ use Illuminate\Support\Facades\DB;
  */
 class Write
 {
-    /** What to say when a named rule of the schema is broken. */
+    /** What to say when a named rule of the schema is broken (English here, Swahili in lang/sw.json). @translated */
     private const RULES = [
         'people_member_number_uq' => 'Another person already has that member number.',
         'people_death_after_birth_ck' => 'The date of death is before the date of birth.',
@@ -59,20 +60,20 @@ class Write
 
         foreach (self::RULES as $rule => $text) {
             if (str_contains($message, '"'.$rule.'"')) {
-                return $text;
+                return __($text);
             }
         }
 
         return match (true) {
-            str_contains($message, 'row-level security policy "subscription_') => 'This church has no active platform subscription; it can only read its records.',
-            str_contains($message, 'row-level security') => 'That is not allowed for this church.',
-            str_starts_with($message, 'Family tree cycle') => 'That would make a person their own ancestor.',
-            $state === '23505' => 'That is already recorded.',
-            $state === '23503' && str_contains($message, 'is still referenced') => 'It is in use and cannot be removed.',
-            $state === '23503' => 'It refers to a record that does not exist in this church.',
-            $state === '23502' => 'A required value is missing.',
-            $state === '22P02', $state === '22007', $state === '22008' => 'One of the values is not in the right form (check dates and numbers).',
-            default => $message,
+            str_contains($message, 'row-level security policy "subscription_') => __('This church has no active platform subscription; it can only read its records.'),
+            str_contains($message, 'row-level security') => __('That is not allowed for this church.'),
+            str_starts_with($message, 'Family tree cycle') => __('That would make a person their own ancestor.'),
+            $state === '23505' => __('That is already recorded.'),
+            $state === '23503' && str_contains($message, 'is still referenced') => __('It is in use and cannot be removed.'),
+            $state === '23503' => __('It refers to a record that does not exist in this church.'),
+            $state === '23502' => __('A required value is missing.'),
+            $state === '22P02', $state === '22007', $state === '22008' => __('One of the values is not in the right form (check dates and numbers).'),
+            default => Language::refusal($message),
         };
     }
 }

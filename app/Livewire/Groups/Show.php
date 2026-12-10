@@ -63,13 +63,13 @@ class Show extends Component
             'meeting_day' => $this->meetingDay === '' ? null : (int) $this->meetingDay,
             'meeting_place' => trim($this->meetingPlace) ?: null,
             'is_active' => $this->is_active,
-        ]), 'The changes were saved.');
+        ]), __('The changes were saved.'));
     }
 
     public function add(): void
     {
         if ($this->pickedId === null) {
-            $this->addError('find', 'Choose a person first.');
+            $this->addError('find', __('Choose a person first.'));
 
             return;
         }
@@ -79,7 +79,7 @@ class Show extends Component
             'church_id' => $this->churchId(), 'group_id' => $this->groupId, 'person_id' => $this->pickedId,
             'role_id' => $this->roleId, 'term_label' => trim($this->termLabel) ?: null,
             'start_date' => $this->db()->scalar('select church_today()'),
-        ]), 'They were placed in the group.');
+        ]), __('They were placed in the group.'));
 
         if ($done) {
             $this->unpick();
@@ -90,7 +90,7 @@ class Show extends Component
     {
         $this->attempt(fn () => $this->db()->table('group_memberships')->where('id', $membershipId)
             ->where('group_id', $this->groupId)->update(['end_date' => $this->db()->scalar('select church_today()')]),
-            'They were taken out of the group.');
+            __('They were taken out of the group.'));
     }
 
     public function render()
