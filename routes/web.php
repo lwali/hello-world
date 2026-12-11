@@ -96,6 +96,11 @@ Route::middleware('auth')->group(function () {
 
         Route::get('/funds', Banking\Funds::class)->name('funds');
 
+        // Payer floats and moves between funds: asked for by one person and
+        // approved by another, each step a database function (part 32).
+        Route::get('/floats', Banking\Floats::class)->name('floats');
+        Route::get('/fund-moves', Banking\FundMoves::class)->name('fund-moves');
+
         // Phase 4: paying out. Requests, vouchers, voids and the remittance are
         // database steps; two different people are on every payment.
         Route::get('/expenses', Payments\Requests::class)->name('expenses.index');

@@ -37,6 +37,7 @@ Extensions used (all standard contrib, available on RDS, Azure, Cloud SQL and Su
 | `029_user_language.sql` | The language each user works in (`users.language`, `set_my_language`, `my_language`), English and Swahili as the languages a church or a user can have, the built-in email wording in Swahili, and Swahili names for the standard giving and funds of a Swahili church |
 | `030_paying_out_screens.sql` | What the paying-out screens need: asking for an expense in one step (`request_expense`), preparing a voucher for approved requests (`prepare_payment_voucher`), sending a voucher back, sending it again, discarding and paying it, preparing a remittance (`prepare_remittance`, `v_remittance_owed`), `v_payments`, and a permission on payees, expense categories and voucher lines |
 | `031_opening_balances_month_close_reports.sql` | What going live and closing the month need: opening balances typed as one statement and signed off by the Treasurer (`save_opening_balances`, `sign_off_opening_balances`, `reopen_opening_balances`), the month close and year end as the screen shows them (`v_accounting_periods`, `accounting_period_open_work`, `v_fiscal_years`), the Treasurer report (`treasurer_report`), current balances (`current_balances`) and how ready a church is to start (`go_live_status`) |
+| `032_payer_floats_fund_moves_screens.sql` | What the payer float and fund move screens need: a float goes from a safe or bank to a payer's drawer and is the church's own money only (`request_float`); a payment from a float takes the money of the fund it is charged to (`post_payment`); paying from a float in one step (`prepare_float_payment`, `float_uncommitted`); asking to move money between funds refuses at once what the approval would refuse; `v_payer_floats` with names, `v_fund_transfers`, and `v_payments` with the float |
 | `tests/smoke_test.sql` | End-to-end test: two churches, people search, receipts, voids, deposit, remittance, expense, budget, notifications held until the teller closes the day, subscriptions and the SMS rule, SMS credit, teller position, bulk printing, reconciliation by reference, member logins, member collections, the members' chat and self sign-up, Sabbath report dates and closing a Sabbath, fund transfers, payer floats, voiding one payment line, the fund statement, no negative fund balances, the member statement, member pledges and their lock, the process flow defects and decisions of parts 15 to 18 (permissions on every money step, closes in order, the cash count, the teller's hand-over, two-person voids and reversals, the grace after a lapse), the review's other recommendations of parts 20 to 23 (supervising tellers, the active person rule, fulfilled pledges, the fiscal year roll-over and year end, church setup, expense request steps, reconciliation of deposits, payments and charges), where a receipt's money may go and who may record pledges (part 27), deposits and withdrawals with a second person, refusals on record, a reversed deposit and account statements (part 28), each user's language and the Swahili names of a Swahili church (part 29), asking for an expense, preparing, sending back and paying a voucher, the remittance and who may keep payees and expense categories (part 30), opening balances typed, signed off and reopened, the month close and year end as the screen sees them, the Treasurer report and current balances (part 31), and the checks that must fail |
 
 Run the files in order on an empty database. They create three database roles without login: `app_user` (the staff web app), `notification_worker` (the message sender) and `member_app` (the future member app). Give each deployed login role membership in the one it needs. Then, for each new church:
@@ -117,7 +118,7 @@ Tithe and conference offerings are credited to *Due to Conference* liability acc
 
 **Fund protection.** Two checks:
 - **No fund goes below zero** (part 12, decided by the church; the old system let departments go negative). The balance checked is the fund's own balance, `v_fund_balances`: everything the fund (department) holds, in every money account. It is checked early, when a payment is approved and when a fund transfer is asked for or approved, and finally at COMMIT of every posted payment, fund transfer and manual journal entry that lowers a fund. The final check locks each fund it lowers, so two payments approved at the same moment cannot both pass: the second waits for the first and then sees it (needs the default READ COMMITTED isolation). Voids and reversals, opening balances and year end are never blocked. There is no switch to turn it off.
-- **The fund's cash in the paying account.** `post_payment` also refuses to spend more of a fund than that fund holds in the paying drawer or bank. This stops tithe from paying the electricity bill. Payments from a payer float skip this check (see *Payer floats*). The church setting `payments.allow_overdraft` turns off only this drawer check, never the first.
+- **The fund's cash in the paying account.** `post_payment` also refuses to spend more of a fund than that fund holds in the paying drawer or bank. This stops tithe from paying the electricity bill. Payments from a payer float skip this check: the charged fund's money is brought from the account the float came from instead (part 32; see *What the payer float and fund move screens need*). The church setting `payments.allow_overdraft` turns off only this drawer check, never the first.
 
 ## Main flows (database functions)
 
@@ -145,7 +146,7 @@ Tithe and conference offerings are credited to *Due to Conference* liability acc
 | Move money between funds (departments) | `request_fund_transfer(money_account, from_fund, to_fund, amount, reason, date, board_minute)` → `approve_fund_transfer(id)` by another user (or `reject_fund_transfer(id, reason)`; the requester can `cancel_fund_transfer(id)`). A posted move is undone with `request_fund_transfer_reversal(id, reason)` → `approve_void_request(request)`. See *Moving money between funds* |
 | Undo a transfer between money accounts | `request_money_transfer_reversal(id, reason)` → `approve_void_request(request)` by another user. `reject_void_request(request, reason)` and `cancel_void_request(request)` work for every kind of request; `v_void_requests` lists them |
 | Reverse a manual journal entry | `reverse_manual_entry(entry, reason)`, with `ledger.post` |
-| Give a payer a float | a `money_transfers` row of kind `float_issue` → `approve_money_transfer(id)`; payments name it in `float_transfer_id`; `return_float(float_id [, amount])` → `approve_money_transfer`; `v_payer_floats`. See *Payer floats* |
+| Give a payer a float | `request_float(from_account, payer_account, amount [, note, date, reference])` (part 32) → `approve_money_transfer(id)` by another user; a voucher is paid from it with `prepare_float_payment(float, lines [, payee, note, date])` → `approve_payment` by another user → `pay_payment_voucher`; `return_float(float_id [, amount])` → `approve_money_transfer`; `v_payer_floats`. See *Payer floats* |
 | A department's statement | `v_fund_statement`: every movement of a fund with the balance before and after |
 | Remit to conference | `v_remittance_owed` shows what is owed and what is already waiting → `prepare_remittance(account, method, period start, period end, lines ...)` (part 30): a `payments` row of kind `remittance` whose lines clear the *Due to Conference* accounts → `approve_payment` by another user → `pay_payment_voucher` |
 | Budget | `budgets` / `budget_lines` (optional monthly `budget_line_periods`); `v_budget_vs_actual` |
@@ -375,6 +376,8 @@ The old Internal Transfers screen moved money between department accounts (for e
 ## Payer floats (part 12)
 
 A float is money given to a payer's drawer (Payer 1) to pay out: a `money_transfers` row of kind `float_issue`, approved by another user. Each payment from that drawer can name the float it was paid from (`payments.float_transfer_id`); it must be paid from the drawer the float went to and for no more than the float has left.
+
+**Changed in part 32:** a float takes shares of the church's own funds only, and a payment from it no longer leaves a department below zero inside the payer's drawer; see *What the payer float and fund move screens need*. The rest of this paragraph is how part 12 left it.
 
 **One float is spent across departments** (decided by the church). A float takes a share of each fund the vault holds, but a payment from it may be charged to any department, beyond that department's share. The drawer check (a fund's cash in the paying drawer) is skipped for float payments. Two limits apply instead: the float's outstanding amount, and the department's fund balance, which may not go below zero (see *Fund protection*). So a department can show below zero *inside the payer's drawer* while its fund balance stays at or above zero. When the float is returned, each fund's share moves back, negative shares included, so a fully returned float leaves nothing behind per fund in the drawer. What is not spent goes back with `return_float(float_id)` (all of it, which is the old "Revoke the granted float") or `return_float(float_id, amount)`, approved like any transfer. `v_payer_floats` shows per float: issued, paid out (voided lines left out), returned, return waiting for approval, outstanding, and open / settled / overspent.
 
@@ -703,6 +706,52 @@ A church that starts on the system brings its balances from its own books. Nothi
 | Current balances | `current_balances` |
 | Ready to start | `go_live_status` |
 
+
+## What the payer float and fund move screens need (part 32)
+
+Giving a float, paying from it, taking back what is left, and moving money between funds were already database steps (parts 12, 15, 17 and 28). Part 32 adds what the screens showed was missing. Nothing changes in who may do what.
+
+### A float goes to a payer, and is the church's own money
+
+- **Its accounts.** `money_transfer_kind_problem` now also ties the two float kinds down: a `float_issue` leaves a safe, a bank account or a mobile money account for a drawer or petty cash box that has a person in charge (`custodian_user_id`: the payer), and a `float_return` goes back to a safe, a bank account or a mobile money account. The Administrator names the payer under Money accounts.
+- **`request_float(from, payer account, amount [, note, date, reference])`** is the one step the screen calls. It needs `transfers.create` and is approved by someone else with `approve_money_transfer` (`transfers.approve`).
+- **Never the conference's money.** A transfer takes a share of every fund its source holds, so until now a float took a share of the tithe and the conference offerings in the safe with it. A float now takes its shares from the church's own funds only (`money_account_fund_shares(account, amount, own only)`), and one for more than the source holds of the church's own money (`money_account_cash(account, true)`) is refused, when it is asked for and again when it is approved. Money held for the conference stays where it is until it is remitted.
+
+### A payment from a float takes the money of the fund it is charged to
+
+Part 12 let one float be spent across departments by letting a department go below zero inside the payer's drawer. The cash then stayed marked as the wrong funds' money for good: what the float carried of fund A was spent for fund B, the drawer kept A's share with B below zero beside it, and the account the float came from kept less of A and more of B than they really had. With every float the marks drifted further from the truth, and the check of a fund's cash in the paying account (*Fund protection*) would in time have refused payments a fund could afford.
+
+`post_payment` now settles a payment from a float in the same journal entry:
+
+1. the float's own shares for the amount paid go back to the account the float came from (in proportion to what the drawer holds per fund);
+2. the same amount of each charged fund's money comes out of that account into the drawer;
+3. the payment's own lines spend it there, as before.
+
+The drawer loses the cash, the charged fund loses the money, the account the float came from keeps its total, and every other fund's cash is where it was. What is left in the drawer is still split as the float came, so `return_float` sends it back as it came. The limits are unchanged: what the float has left, and the charged fund's own balance (no fund goes below zero). `post_payment` also refuses a voucher for more than the drawer holds. A payment that is not from a float posts exactly as before.
+
+A voided line of a float payment puts the cash back in the drawer as the charged fund's money, and the float has that much more left; it goes back with the rest.
+
+### Paying from a float
+
+- **`prepare_float_payment(float, lines [, payee, note, date])`** prepares a cash voucher from the float's drawer for approved expense requests (the same lines as `prepare_payment_voucher`) and names the float on it. It needs `payments.create`. The voucher is approved by a second person and paid like any other.
+- **`float_uncommitted(float [, except])`** is what is left of a float after the vouchers already waiting on it (draft, waiting for approval, approved). `prepare_float_payment` refuses more than that at once; the final limit is still checked when the voucher is paid.
+- **`v_payer_floats`** gains, at the end: the account the float came from, its note, who asked and who approved, `vouchers_waiting`, and `free_to_use` (outstanding less returns and vouchers that are waiting). **`v_payments`** gains `float_transfer_id` and `float_number`.
+
+### Moving money between funds
+
+- **`request_fund_transfer`** (same parameters) now refuses at once what used to come out only at the approval: a date after today, the same fund twice, a fund or money account that is not in use, a missing reason, and more than the fund holds in that money account after what is already waiting to leave it (`fund_transfer_waiting_out`).
+- **`reject_fund_transfer`** asks for a reason and is not for the person who asked, who withdraws the request instead (`cancel_fund_transfer`).
+- **`v_fund_transfers`** is the list for the screen: the funds and the account by name, who asked and approved, who refused and why (from the approval trail), and the reversal request that is waiting or was approved.
+
+| On the screen | In the database |
+|---|---|
+| Give a float; approve, refuse, withdraw | `request_float`; `approve_money_transfer`, `reject_money_transfer`, `cancel_money_transfer` |
+| Pay a voucher from a float | `prepare_float_payment` → `approve_payment` → `pay_payment_voucher` |
+| Take back what is left | `return_float` → `approve_money_transfer` |
+| Floats, their vouchers and returns | `v_payer_floats`, `v_payments` (by `float_transfer_id`), `v_money_transfers` |
+| Ask to move money between funds; approve, refuse, withdraw | `request_fund_transfer`; `approve_fund_transfer`, `reject_fund_transfer`, `cancel_fund_transfer` |
+| Reverse a posted move | `request_fund_transfer_reversal` → `approve_void_request` (part 17) |
+| The moves | `v_fund_transfers` |
 
 ## Reports to build at the reporting stage
 
