@@ -8,6 +8,7 @@ use App\Banking\Statements\XlsReader;
 use App\Database\DatabaseFunction;
 use App\Exceptions\DatabaseRefusal;
 use App\Livewire\Banking;
+use App\Livewire\Users;
 use Database\Seeders\DatabaseSeeder as Demo;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
@@ -561,5 +562,63 @@ class StatementReconciliationTest extends TestCase
                 $this->assertStringContainsString($says, $e->getMessage());
             }
         }
+    }
+
+    public function test_reconciling_is_a_privilege_the_administrator_can_give_to_another_role_and_another_mobile_money_providers_statement_is_mapped_the_same_way(): void
+    {
+        $wallet = $this->moneyAccount('S35 Other wallet', 'mobile_money', '880077');
+        $today = $this->today();
+        $gift = $this->paidIn($wallet, 12000, 'MP261211.0915.A00001', 'mobile_money', 'BUDGET');
+        $role = $this->owner()->table('roles')->where('church_id', Demo::CHURCH_A)->where('name', 'Assistant Treasurer')->value('id');
+
+        // another operator's statement: its own headings, one amount column with the kind of movement beside it
+        $file = $this->xlsx([
+            ['MFANO MONEY', '', '', '', '', ''],
+            ['Transaction ID', 'Transaction Date', 'Type', 'Counterparty', 'Amount', 'Balance After'],
+            ['MP261211.0915.A00001', $today.' 09:15:22', 'Credit', '255680000001 MTOAJI WA MFANO', 12000, 12000],
+            ['MP261211.1002.A00002', $today.' 10:02:41', 'Debit', 'Service fee', 120, 11880],
+            ['MP261211.1140.A00003', $today.' 11:40:05', 'Credit', '255680000002 MTOAJI WA PILI', 5000, 16880],
+        ]);
+
+        $this->signedIn('assistant')->get('/reconciliation')->assertForbidden();
+
+        try {
+            // the Administrator ticks "reconcile" for the Assistant Treasurer under Users and roles
+            $this->onScreen('admin', fn () => Livewire::test(Users\Roles::class)
+                ->call('choose', $role)
+                ->set('codes', [...$this->owner()->table('role_permissions')->where('role_id', $role)->pluck('permission_code')->all(), 'bank.reconcile'])
+                ->call('save')->assertHasNoErrors());
+
+            $this->signedIn('assistant')->get('/reconciliation')->assertOk()->assertSee('The statement file');
+
+            // on a mobile money account the columns are chosen the same way as for a bank
+            $this->onScreen('assistant', fn () => Livewire::test(Banking\Reconciliation::class)
+                ->set('account', $wallet)
+                ->set('file', $this->upload($file, 'mfano money.xlsx'))
+                ->assertSee('Which column is which?')->assertSet('headingRow', '2')
+                ->assertSet('columns.date', 'Transaction Date')->assertSet('columns.reference', 'Transaction ID')
+                ->assertSet('columns.amount', 'Amount')->assertSet('columns.dr_cr', 'Type')
+                ->set('columns.balance', 'Balance After')->set('columns.description', 'Counterparty')
+                ->assertHasNoErrors()->assertSee('3 lines')->assertSee('closes with 16,880.00')
+                ->call('load')->assertHasNoErrors()->assertSee('New lines loaded: 3. Matched at once: 1.')
+                // the Assistant Treasurer may not post to the ledger, so is not offered the charge
+                ->assertDontSee('Record as a charge'));
+
+            // ... and the database refuses it; setting a line aside is theirs to do
+            $this->onScreen('assistant', fn () => Livewire::test(Banking\Reconciliation::class)
+                ->set('account', $wallet)
+                ->call('charge', $this->line($wallet, 'MP261211.1002.A00002')->id)->assertHasErrors('database')->assertSee('ledger.post')
+                ->call('form', 'aside', $this->line($wallet, 'MP261211.1140.A00003')->id)->set('reason', 'Asked the giver whose it is')
+                ->call('setAside', $this->line($wallet, 'MP261211.1140.A00003')->id)->assertHasNoErrors());
+
+            $this->assertSame($gift, $this->line($wallet, 'MP261211.0915.A00001')->matched_entry_id);
+            $this->assertSame('-120.00', $this->line($wallet, 'MP261211.1002.A00002')->amount);
+            $this->assertSame($this->userId('assistant'), $this->owner()->table('statement_imports')->where('money_account_id', $wallet)->value('loaded_by'));
+            $this->assertSame('Transaction ID', json_decode($this->owner()->table('statement_layouts')->where('money_account_id', $wallet)->value('columns'))->reference);
+        } finally {
+            $this->owner()->table('role_permissions')->where('role_id', $role)->where('permission_code', 'bank.reconcile')->delete();
+        }
+
+        $this->signedIn('assistant')->get('/reconciliation')->assertForbidden();
     }
 }
