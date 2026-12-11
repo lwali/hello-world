@@ -21,7 +21,7 @@ This repository is the Laravel application. It began as the `hello-world` practi
 | Sign-in | `app/Auth`, `app/Livewire/Auth` | On the schema's `users` and `user_tokens` tables: argon2id or bcrypt only, lock after 5 wrong tries for 15 minutes, invitation and password-reset links, forced first password change, and choosing a church. |
 | Staff frame | `resources/views/layouts/app.blade.php`, `config/menu.php` | Menu by permission, the banner when a subscription has lapsed, the low SMS credit banner. |
 | Plain records | `app/Database/Write.php`, `app/Livewire/Concerns/StaffScreen.php` | People, groups, users of a church and settings are written to their tables where the database allows it, inside a savepoint; a refusal (no permission, a broken rule) is shown in the database's own words. Each screen names the permission that opens it and asks the database on every request. |
-| Message sender | `app/Messaging`, `php artisan notifications:work` | Claims messages with `claim_notifications()`, hands them to the channel's provider, reports with `mark_notification()`. Providers are pluggable (`config/messaging.php`); the stand-in provider writes to `storage/logs/messages.log` and sends nothing. |
+| Message sender | `app/Messaging`, `php artisan notifications:work` | Claims messages with `claim_notifications()`, hands them to the channel's provider, reports with `mark_notification()`. Providers are pluggable (`config/messaging.php`); the stand-in provider writes to `storage/logs/messages.log` and sends nothing, and `eski` sends SMS through [Eski SMS](https://eskisms.com/docs) once `MESSAGING_SMS_PROVIDER=eski`, `ESKI_API_TOKEN` and `ESKI_SENDER_ID` are set in `.env`. |
 
 Sessions, cache and queues are kept in files or Redis, never in the church database.
 
@@ -120,7 +120,7 @@ GitHub runs the smoke test and the Laravel tests on every pull request (`.github
 - Hosting, the test and live copies, and backups: waiting for the choice of hosting.
 - Delivery reports from providers: the schema has `notification_outbox.delivered_at` but no function yet for the sender to set it. It needs a numbered SQL part before a real provider is plugged in (Phase 3).
 - Receipts in the name of a household or a group, a cash count by denomination, and the queue of gifts members start in the member app (Phase 7): the database holds them, the screens do not yet.
-- Real SMS to phones: messages are produced, shown on each receipt and handed to the stand-in sender until an SMS provider is chosen.
+- Delivery reports for SMS: a message is recorded as sent when Eski accepts it; whether the phone received it is not yet read back from Eski.
 - Moving a member's details to another church on a transfer (Phase 8), and the member app's logins for members (Phase 7).
 - Reconciliation (the rest of Phase 3), payer floats and moves between department funds (the rest of Phase 4, in January), and the reports and budgets of Phase 6 on: see the phases in the project's implementation plan.
 - The server's scheduler (`php artisan schedule:run` every minute) for the daily fiscal year job: set up with the hosting.

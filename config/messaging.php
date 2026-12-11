@@ -1,13 +1,14 @@
 <?php
 
+use App\Messaging\Providers\EskiProvider;
 use App\Messaging\Providers\MailProvider;
 use App\Messaging\Providers\StandInProvider;
 
 /*
 | The message sender is provider-neutral. Each channel names the provider
 | that carries it; a provider is a class implementing App\Messaging\MessageProvider.
-| Until real providers are chosen (Phase 3), "standin" records the message and
-| sends nothing.
+| "standin" records the message and sends nothing; "eski" sends SMS through
+| Eski SMS (its key and sender name are in config/services.php).
 */
 return [
     'channels' => [
@@ -28,6 +29,6 @@ return [
     'providers' => [
         'standin' => StandInProvider::class,
         'mail' => MailProvider::class,
-        // 'africastalking' => App\Messaging\Providers\AfricasTalkingProvider::class,
+        'eski' => EskiProvider::class,
     ],
 ];
