@@ -160,6 +160,12 @@ class Labels
 
     public const CHANNEL = ['sms' => 'SMS', 'email' => 'Email', 'whatsapp' => 'WhatsApp'];
 
+    /** Why someone was left out of an SMS to many people (bulk_sms_audience, part 33). */
+    public const SMS_LEFT_OUT = [
+        'no_phone' => 'with no mobile phone on record', 'bad_phone' => 'with a number that is not a phone number',
+        'opted_out' => 'who asked for no SMS', 'no_name' => 'with no name in the list', 'duplicate' => 'with a phone already in the list',
+    ];
+
     public const PLEDGE_FREQUENCY = [
         'once' => 'Once', 'weekly' => 'Weekly', 'monthly' => 'Monthly', 'quarterly' => 'Quarterly', 'yearly' => 'Yearly',
     ];

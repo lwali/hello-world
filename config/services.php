@@ -35,4 +35,16 @@ return [
         ],
     ],
 
+    // Eski SMS (https://eskisms.com/docs). The key is made in Eski's dashboard under
+    // "API Keys". ESKI_SENDER_ID is the approved sender name used when a church has
+    // none of its own approved.
+    'eski' => [
+        'base_url' => env('ESKI_BASE_URL', 'https://eskisms.com/api/v3'),
+        'token' => env('ESKI_API_TOKEN'),
+        'sender_id' => env('ESKI_SENDER_ID'),
+        'timeout' => env('ESKI_TIMEOUT', 20),
+        // the time zone of the Eski account: its delivery receipts are written in it
+        'timezone' => env('ESKI_TIMEZONE', 'Africa/Dar_es_Salaam'),
+    ],
+
 ];

@@ -14,7 +14,7 @@
 | lets you do" at the foot.
 |
 | A message that is not here is shown as the database wrote it, in English.
-| This file covers the steps of the screens built so far (Phases 0 to 5, payer floats and moves between funds); each
+| This file covers the steps of the screens built so far (Phases 0 to 5, payer floats and moves between funds, SMS to many people); each
 | later phase adds the messages of its own steps.
 */
 return [
@@ -453,4 +453,20 @@ return [
     'reject moving money between funds' => 'kukataa uhamisho wa fedha kati ya mifuko',
     'ask to reverse a move between funds' => 'kuomba uhamisho kati ya mifuko utenguliwe',
     'reverse a move between funds' => 'kutengua uhamisho kati ya mifuko',
+
+    // ---- an SMS to many people (part 33) ---------------------------------------------------------------------------
+    'Write the message to send' => 'Andika ujumbe wa kutuma',
+    'The message is % characters long; the most is 154, so that it goes as one SMS' => 'Ujumbe una herufi %; mwisho ni 154, ili uende kama SMS moja',
+    'The message would take % SMS for some people; shorten it so that it goes as one SMS' => 'Ujumbe ungetumia SMS % kwa baadhi ya watu; ufupishe ili uende kama SMS moja',
+    'Choose at least one group, or load a list of phone numbers' => 'Chagua angalau kikundi kimoja, au pakia orodha ya namba za simu',
+    'A list holds at most 5,000 phone numbers; send it in parts' => 'Orodha hubeba namba za simu zisizozidi 5,000; itume kwa sehemu',
+    'One of the groups chosen is not a group of this church' => 'Kimojawapo cha vikundi vilivyochaguliwa si kikundi cha kanisa hili',
+    'This church has no active SMS subscription' => 'Kanisa hili halina usajili wa SMS ulio hai',
+    'Nobody chosen has a mobile phone number the message can go to' => 'Hakuna aliyechaguliwa mwenye namba ya simu ya mkononi ambayo ujumbe unaweza kwenda',
+    'This message needs % SMS units and the church has % to use; ask for a top-up first' => 'Ujumbe huu unahitaji SMS %1 na kanisa lina %2 za kutumia; omba salio liongezwe kwanza',
+    'No such message to many people in this church' => 'Hakuna ujumbe wa watu wengi kama huo katika kanisa hili',
+    'Nothing is left to stop: every SMS of this message has gone out or was already stopped' => 'Hakuna kilichobaki cha kusitisha: kila SMS ya ujumbe huu imekwisha toka au ilikwisha sitishwa',
+    'Messages that were sent are a permanent record and cannot be deleted' => 'Jumbe zilizotumwa ni kumbukumbu ya kudumu na haziwezi kufutwa',
+    'send an SMS to many people' => 'kutuma SMS kwa watu wengi',
+    'stop an SMS to many people' => 'kusitisha SMS ya watu wengi',
 ];
