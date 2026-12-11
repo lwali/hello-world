@@ -18,6 +18,33 @@ class ProviderManager
             throw new InvalidArgumentException("No message provider is configured for the {$channel} channel.");
         }
 
+        return $this->named($name);
+    }
+
+    /**
+     * The provider that carries this message. On a test copy MESSAGING_SMS_ONLY_TO
+     * lists the only phones a real SMS may reach: any other SMS goes to the
+     * stand-in, which logs it and sends nothing.
+     */
+    public function forMessage(OutboundMessage $message): MessageProvider
+    {
+        $allowed = config('messaging.sms_only_to', []);
+
+        if ($message->channel === 'sms' && $allowed !== []
+            && ! in_array(self::digits($message->to), array_map(self::digits(...), $allowed), true)) {
+            return $this->named('standin');
+        }
+
+        return $this->forChannel($message->channel);
+    }
+
+    private static function digits(string $phone): string
+    {
+        return preg_replace('/\D+/', '', $phone);
+    }
+
+    public function named(string $name): MessageProvider
+    {
         return $this->resolved[$name] ??= $this->make($name);
     }
 

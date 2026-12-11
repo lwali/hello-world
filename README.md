@@ -93,6 +93,7 @@ Open http://localhost:8000 and sign in. The demo users are `admin`, `treasurer`,
 | `php artisan migrate:status` | Shows which parts are installed. |
 | `php artisan schema:rebuild --seed` | Empties the database and installs everything again with the demo data. Refuses to run in production. |
 | `php artisan notifications:work` | Runs the message sender. `--once` sends what is waiting and stops. |
+| `php artisan sms:test [number]` | Sends one test SMS straight through the configured SMS provider, to `MESSAGING_SMS_TEST_NUMBER` when no number is given. On a test copy set `MESSAGING_SMS_ONLY_TO` to the only phones a real SMS may reach; every other SMS goes to the stand-in. Tests cannot reach any outside service. |
 | `php artisan users:invite <username>` | Prints a one-week link for a user to set their own password. |
 | `php artisan members:sample --church=<code>` | Loads made-up members, families and groups into a test church. `--file=<path>` writes them as a spreadsheet instead. |
 | `php artisan fiscal-years:ensure` | Creates the next fiscal year for each church whose last year is about to end. The scheduler runs it every day (`php artisan schedule:run` each minute on the server); the database also creates the year on the first posting dated in it. |

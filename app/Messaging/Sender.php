@@ -66,7 +66,7 @@ class Sender
         $name = null;
 
         try {
-            $provider = $this->providers->forChannel($message->channel);
+            $provider = $this->providers->forMessage($message);
             $name = $provider->name();
 
             return [$name, $provider->send($message)];
