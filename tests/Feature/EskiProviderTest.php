@@ -2,12 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Livewire\Platform\Churches;
 use App\Messaging\OutboundMessage;
 use App\Messaging\ProviderManager;
 use App\Messaging\Providers\EskiProvider;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Livewire\Livewire;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -137,5 +140,57 @@ class EskiProviderTest extends TestCase
         $this->artisan('sms:test', ['number' => '255700000001'])
             ->expectsOutputToContain('Could not reach eskisms.com')
             ->assertFailed();
+    }
+
+    public function test_the_delivery_report_is_read_back_from_eski(): void
+    {
+        Http::fake([
+            'eskisms.com/api/v3/sms/done' => Http::response(['status' => 'success', 'data' => ['uid' => 'done', 'status' => 'Delivered',
+                'receipt' => ['verdict' => 'DELIVRD', 'done_at' => '2026-12-11T09:40:00Z']]]),
+            'eskisms.com/api/v3/sms/lost' => Http::response(['status' => 'success', 'data' => ['uid' => 'lost', 'status' => 'Expired', 'receipt' => ['verdict' => 'EXPIRED']]]),
+            'eskisms.com/api/v3/sms/wait' => Http::response(['status' => 'success', 'data' => ['uid' => 'wait', 'status' => 'queued']]),
+            'eskisms.com/api/v3/sms/gone' => Http::response(['status' => 'error', 'message' => 'Not found'], 404),
+        ]);
+
+        $provider = app(EskiProvider::class);
+
+        $done = $provider->delivery('done');
+        $this->assertTrue($done->delivered);
+        // Eski's "Z" is the account's own clock (Dar es Salaam), three hours ahead of UTC
+        $this->assertSame('2026-12-11 06:40:00', $done->at->utc()->format('Y-m-d H:i:s'));
+
+        $lost = $provider->delivery('lost');
+        $this->assertFalse($lost->delivered);
+        $this->assertSame('Eski: expired (EXPIRED)', $lost->detail);
+
+        $this->assertNull($provider->delivery('wait'));
+        $this->assertNull($provider->delivery('gone'));
+        $this->assertSame(['eski'], array_values(array_intersect(app(ProviderManager::class)->reportingDelivery(), ['eski', 'standin', 'mail'])));
+    }
+
+    public function test_only_the_platform_admin_sees_the_balance_of_the_eski_account(): void
+    {
+        Cache::forget('eski.balance');
+        Http::fake(['eskisms.com/api/v3/balance' => Http::sequence()
+            ->push(['status' => 'success', 'data' => ['remaining_balance' => 'Tsh507', 'expired_on' => null]])
+            ->push(['message' => 'Unauthenticated.'], 401)]);
+
+        $this->onScreen('platform', fn () => Livewire::test(Churches::class)
+            ->assertSee('The platform\'s account with Eski SMS')->assertSee('Tsh507')
+            ->call('refreshProviderBalance')
+            ->assertSee('The balance could not be read: Eski 401: Unauthenticated.'), null);
+
+        Http::assertSentCount(2);
+        Cache::forget('eski.balance');
+
+        // a church's own Administrator cannot open that screen, and no church screen asks Eski
+        $this->signedIn('admin')->get('/platform/churches')->assertForbidden();
+        $this->get('/bulk-sms')->assertOk()->assertDontSee('Tsh507');
+        Http::assertSentCount(2);
+
+        // with another provider the card is not there and Eski is not asked
+        config(['messaging.channels.sms' => 'standin']);
+        $this->onScreen('platform', fn () => Livewire::test(Churches::class)->assertDontSee('Eski SMS'), null);
+        Http::assertSentCount(2);
     }
 }

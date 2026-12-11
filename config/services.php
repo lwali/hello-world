@@ -43,6 +43,8 @@ return [
         'token' => env('ESKI_API_TOKEN'),
         'sender_id' => env('ESKI_SENDER_ID'),
         'timeout' => env('ESKI_TIMEOUT', 20),
+        // the time zone of the Eski account: its delivery receipts are written in it
+        'timezone' => env('ESKI_TIMEZONE', 'Africa/Dar_es_Salaam'),
     ],
 
 ];

@@ -43,6 +43,19 @@ class ProviderManager
         return preg_replace('/\D+/', '', $phone);
     }
 
+    /**
+     * The names of the listed providers that can be asked for delivery reports.
+     *
+     * @return list<string>
+     */
+    public function reportingDelivery(): array
+    {
+        return array_keys(array_filter(
+            (array) config('messaging.providers'),
+            fn ($class) => is_subclass_of($class, ReportsDelivery::class)
+        ));
+    }
+
     public function named(string $name): MessageProvider
     {
         return $this->resolved[$name] ??= $this->make($name);

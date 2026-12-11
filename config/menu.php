@@ -41,6 +41,7 @@ return [
     ['label' => 'Users and roles', 'permission' => 'users.manage', 'route' => 'users.index', 'active' => ['users.*', 'roles.*']],
     ['label' => 'Money accounts', 'permission' => 'settings.manage', 'route' => 'money-accounts.index'],
     ['label' => 'Church settings', 'permission' => 'settings.manage', 'route' => 'settings.church'],
+    ['label' => 'SMS to many people', 'permission' => 'sms.bulk', 'route' => 'bulk-sms'],
     ['label' => 'Message wording', 'permission' => 'notifications.templates', 'route' => 'settings.messages'],
     ['label' => 'Audit log', 'permission' => 'audit.view', 'phase' => 6],
 

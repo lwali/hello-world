@@ -1,4 +1,4 @@
--- Smoke test: run on a fresh database after 001-031 as a superuser.
+-- Smoke test: run on a fresh database after 001-033 as a superuser.
 -- Sabbath report dates are tested at the end; that part expects to run after Saturday 5 December 2026.
 -- Creates roles "tester", "worker" and "member_tester". Lines marked must ERROR are expected to fail.
 \set ON_ERROR_STOP 1
@@ -2960,5 +2960,76 @@ SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';
 SELECT reject_fund_transfer(:'ft33', 'Needs a board vote');
 SELECT status, rejection_reason, refused_by_name FROM v_fund_transfers WHERE id = :'ft33';                  -- rejected, Needs a board vote, Elder B
 SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+\echo '--- part 33: an SMS to many people (groups and a list), its units, stopping it; delivery reports'
+SELECT sms_phone('0712 000 001') AS local_number, sms_phone('+255 712-000-001') AS international, sms_phone('712000001') AS without_zero,
+       sms_phone('12345') IS NULL AS too_short, sms_phone('0712000001', 'KE') AS kenya;                     -- 255712000001 x3, t, 254712000001
+INSERT INTO people (id, church_id, first_name, last_name, phone_mobile) VALUES
+ ('00000000-0000-0000-0000-000000003301', current_church_id(), 'Bulk', 'One',      '0755 330 001'),
+ ('00000000-0000-0000-0000-000000003302', current_church_id(), 'Bulk', 'Two',      '+255755330002'),
+ ('00000000-0000-0000-0000-000000003303', current_church_id(), 'Bulk', 'Nophone',  NULL),
+ ('00000000-0000-0000-0000-000000003304', current_church_id(), 'Bulk', 'Badphone', '12345');
+INSERT INTO groups (id, church_id, group_type_id, name)
+SELECT '00000000-0000-0000-0000-000000003310', current_church_id(), id, 'Bulk choir' FROM group_types WHERE name = 'Department';
+INSERT INTO group_memberships (church_id, group_id, person_id, role_id)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000003310', p.id, (SELECT id FROM group_roles WHERE name = 'Member')
+FROM people p WHERE p.first_name = 'Bulk';
+\set list33 '[{"name": "Guest Three", "phone": "0755330003"}, {"name": "Same As One", "phone": "255755330001"}, {"phone": "0755330004"}]'
+SELECT recipients, units, enough, has_sms_service, no_phone, bad_phone, no_name, duplicates
+FROM bulk_sms_preview('Habari {{name}}, mkutano ni kesho saa nne.', ARRAY['00000000-0000-0000-0000-000000003310']::uuid[], :'list33');   -- 3, 3, t, t, 1, 1, 1, 1
+SELECT has_permission('sms.bulk') AS treasurer_may_send;                                                    -- t
+\set ON_ERROR_STOP 0
+SELECT send_bulk_sms(' ', ARRAY['00000000-0000-0000-0000-000000003310']::uuid[]);                           -- no wording: must ERROR
+SELECT send_bulk_sms('Habari');                                                                             -- nobody chosen: must ERROR
+SELECT send_bulk_sms('Habari', ARRAY['00000000-0000-0000-0000-0000000000d1']::uuid[]);                      -- not a group: must ERROR
+SELECT send_bulk_sms('Habari', '{}', (SELECT jsonb_agg(jsonb_build_object('phone', '07553' || lpad(n::text, 5, '0'))) FROM generate_series(1, 2000) n));   -- more units than the church has: must ERROR
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';
+SELECT send_bulk_sms('Habari', ARRAY['00000000-0000-0000-0000-000000003310']::uuid[]);                      -- a teller: must ERROR
+SELECT * FROM bulk_sms_preview('Habari', ARRAY['00000000-0000-0000-0000-000000003310']::uuid[]);            -- a teller: must ERROR
+\set ON_ERROR_STOP 1
+SELECT count(*) AS a_teller_sees FROM bulk_sms;                                                             -- 0
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT coalesce(sum(units), 0) AS units33 FROM sms_credit_ledger \gset
+SELECT send_bulk_sms('Habari {{name}}, mkutano ni kesho saa nne.', ARRAY['00000000-0000-0000-0000-000000003310']::uuid[], :'list33', 'wageni.xlsx') AS bulk33 \gset
+SELECT audience, recipient_count, units, left_out, waiting, sms_sender_id, requested_by_name FROM v_bulk_sms WHERE id = :'bulk33';   -- Bulk choir; list wageni.xlsx, 3, 3, one of each reason, 3
+SELECT name, phone, body FROM bulk_sms_recipients WHERE bulk_sms_id = :'bulk33' ORDER BY phone;             -- One, Two, Guest Three with their first names in the wording
+SELECT bulk_sms_units_waiting() AS units_waiting;                                                           -- 3
+RESET ROLE;
+SET ROLE worker;
+SELECT recipient_id AS r33a FROM claim_bulk_sms(1) \gset
+SELECT recipient_id AS r33b FROM claim_bulk_sms(1) \gset
+SELECT recipient_id AS r33c FROM claim_bulk_sms(1) \gset
+SELECT count(*) AS nothing_left_to_claim FROM claim_bulk_sms(10);                                           -- 0
+SELECT mark_bulk_sms(:'r33a', true, 'eski', 'eski-33a', NULL, 1);
+SELECT mark_bulk_sms(:'r33b', true, 'eski', 'eski-33b', NULL, 1);
+SELECT mark_bulk_sms(:'r33b', true, 'eski', 'eski-33b', NULL, 1);                                           -- reported twice: charged once
+SELECT mark_bulk_sms(:'r33c', false, 'eski', NULL, 'Eski 500: no reason given');
+SELECT count(*) AS too_soon_to_ask FROM claim_delivery_checks(ARRAY['eski']);                               -- 0: asked a minute after sending
+RESET ROLE;
+UPDATE bulk_sms_recipients SET sent_at = now() - interval '2 minutes' WHERE bulk_sms_id = :'bulk33' AND status = 'sent';
+SET ROLE worker;
+SELECT kind, count(*) FROM claim_delivery_checks(ARRAY['eski']) GROUP BY kind;                              -- bulk, 2
+SELECT count(*) AS not_asked_again_at_once FROM claim_delivery_checks(ARRAY['eski']);                       -- 0
+SELECT mark_delivery('bulk', :'r33a', true, now());
+SELECT mark_delivery('bulk', :'r33b', false, NULL, 'EXPIRED');
+RESET ROLE;
+-- a receipt message that was sent gets its delivery report the same way, and is not charged again
+SELECT id AS out33 FROM notification_outbox WHERE channel = 'sms' AND status = 'sent' ORDER BY created_at LIMIT 1 \gset
+UPDATE notification_outbox SET provider = 'eski', provider_message_id = 'eski-out33', sent_at = now() - interval '2 minutes' WHERE id = :'out33';
+SELECT count(*) AS charged33 FROM sms_credit_ledger WHERE outbox_id = :'out33' \gset
+SET ROLE worker;
+SELECT kind, provider_message_id FROM claim_delivery_checks(ARRAY['eski']);                                 -- notification, eski-out33
+SELECT mark_delivery('notification', :'out33', true, now() - interval '1 minute');
+RESET ROLE;
+SELECT status, delivery_status, delivered_at < now() AS has_the_time, delivery_checks,
+       (SELECT count(*) FROM sms_credit_ledger WHERE outbox_id = :'out33') = :'charged33' AS not_charged_again
+FROM notification_outbox WHERE id = :'out33';                                                               -- delivered, delivered, t, 1, t
+SET ROLE tester;
+SELECT sent, delivered, not_delivered, waiting, failed, units_used FROM v_bulk_sms WHERE id = :'bulk33';    -- 2, 1, 1, 1, 0, 2
+SELECT coalesce(sum(units), 0) - :'units33' AS units_used_by_the_two_sent FROM sms_credit_ledger;           -- -2
+SELECT cancel_bulk_sms(:'bulk33') AS stopped;                                                               -- 1: the one that failed and was waiting for another try
+SELECT waiting, cancelled, cancelled_by_name FROM v_bulk_sms WHERE id = :'bulk33';                          -- 0, 1, Treasurer A
+\set ON_ERROR_STOP 0
+SELECT cancel_bulk_sms(:'bulk33');                                                                          -- nothing left to stop: must ERROR
+\set ON_ERROR_STOP 1
 RESET ROLE;
 \echo '=== smoke test finished'

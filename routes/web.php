@@ -13,12 +13,14 @@ use App\Livewire\Groups;
 use App\Livewire\Home;
 use App\Livewire\Households;
 use App\Livewire\Ledger;
+use App\Livewire\Messages;
 use App\Livewire\Payments;
 use App\Livewire\People;
 use App\Livewire\Platform;
 use App\Livewire\Reports;
 use App\Livewire\Settings;
 use App\Livewire\Users;
+use App\Messaging\PhoneList;
 use App\People\MemberSheet;
 use App\Support\Language;
 use Illuminate\Http\Request;
@@ -88,6 +90,15 @@ Route::middleware('auth')->group(function () {
         Route::get('/sabbaths', Collections\Sabbaths::class)->name('sabbaths');
         Route::get('/pledges', Collections\Pledges::class)->name('pledges');
         Route::get('/settings/messages', Settings\Messages::class)->name('settings.messages');
+        Route::get('/bulk-sms', Messages\BulkSms::class)->name('bulk-sms');
+        Route::get('/bulk-sms/template', function () {
+            $path = tempnam(sys_get_temp_dir(), 'phones');
+            PhoneList::writeTemplate($path);
+
+            return response()->download($path, 'sms-list-template.xlsx', [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            ])->deleteFileAfterSend();
+        })->middleware('can:sms.bulk')->name('bulk-sms.template');
 
         // Phase 3: money between the safe and the bank under two-person control,
         // and the statement of each money account.
