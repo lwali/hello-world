@@ -124,6 +124,15 @@ class Labels
         'opening_balance' => 'Opening balance', 'manual' => 'Journal entry', 'year_end' => 'Year end',
     ];
 
+    /** How a line of a loaded bank or mobile money statement came to be matched (v_statement_lines, part 34). */
+    public const MATCHED_HOW = [
+        'reference' => 'by the same reference', 'close_reference' => 'by a close reference',
+        'confirmed' => 'chosen by hand', 'charge' => 'recorded as a charge',
+    ];
+
+    /** What the statement is matched to (v_bank_records). */
+    public const BANK_RECORD = ['receipt' => 'Receipt', 'transfer' => 'Transfer', 'payment' => 'Payment voucher'];
+
     /** One word per idea: an expense request and a voucher wait, are approved, are paid. */
     public const REQUEST_STATUS = [
         'draft' => 'Draft', 'submitted' => 'Waiting for approval', 'approved' => 'Approved', 'rejected' => 'Refused',

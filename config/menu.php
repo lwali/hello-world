@@ -23,7 +23,7 @@ return [
     ['label' => 'Pledges', 'permission' => 'pledges.manage|receipts.create', 'route' => 'pledges'],
     ['label' => 'Transfers and banking', 'permission' => 'transfers.create|transfers.approve', 'route' => 'transfers'],
     ['label' => 'Account statements', 'permission' => 'ledger.view|transfers.create|transfers.approve|receipts.create', 'route' => 'statements'],
-    ['label' => 'Reconciliation', 'permission' => 'bank.reconcile', 'phase' => 3],
+    ['label' => 'Reconciliation', 'permission' => 'bank.reconcile', 'route' => 'reconciliation'],
     ['label' => 'Fund balances', 'permission' => 'ledger.view', 'route' => 'funds'],
     ['label' => 'Moves between funds', 'permission' => 'funds.transfer.request|funds.transfer.approve', 'route' => 'fund-moves'],
     ['label' => 'Expense requests', 'permission' => 'expenses.request|expenses.approve', 'route' => 'expenses.index'],

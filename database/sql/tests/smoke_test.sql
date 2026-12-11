@@ -3035,4 +3035,58 @@ SELECT waiting, cancelled, cancelled_by_name FROM v_bulk_sms WHERE id = :'bulk33
 SELECT cancel_bulk_sms(:'bulk33');                                                                          -- nothing left to stop: must ERROR
 \set ON_ERROR_STOP 1
 RESET ROLE;
+\echo '--- part 34: a statement is loaded as one step, matched by a close reference, set aside, and compared with the books'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+\set lines34 '[{"date":"2026-12-04","description":"BRANCH DEPOSIT SLIP-77 MIKOCHENI","reference":"99120477","amount":20000,"balance":120000},{"date":"2026-12-04","description":"LEVY","amount":-25,"balance":119975},{"date":"2026-12-04","description":"LEVY","amount":-25,"balance":119950},{"date":"2026-12-05","description":"INWARD TRANSFER","reference":"IN-5501","amount":4500,"balance":124450}]'
+\set ON_ERROR_STOP 0
+SELECT load_statement('00000000-0000-0000-0000-0000000000d3', :'lines34'::jsonb, 'nbc', 'december.xlsx');       -- teller: must ERROR
+INSERT INTO statement_lines (church_id, money_account_id, statement_date, reference, amount)
+VALUES (current_church_id(), '00000000-0000-0000-0000-0000000000d3', '2026-12-04', 'T-1', 1);               -- nor by hand: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT load_statement('00000000-0000-0000-0000-0000000000d1', :'lines34'::jsonb, 'nbc');                       -- a drawer has no statement: must ERROR
+SELECT load_statement('00000000-0000-0000-0000-0000000000d3', :'lines34'::jsonb, 'nbc', 'december.xlsx', NULL, NULL, NULL, 100000, 999);   -- does not add up: must ERROR
+SELECT load_statement('00000000-0000-0000-0000-0000000000d3', '[{"date":"2026-12-04","amount":0}]'::jsonb, 'nbc');  -- an amount of zero: must ERROR
+\set ON_ERROR_STOP 1
+SELECT load_statement('00000000-0000-0000-0000-0000000000d3', :'lines34'::jsonb, 'nbc', 'december.xlsx', NULL, NULL, NULL, 100000, 124450) AS loaded34 \gset
+SELECT :'loaded34'::jsonb - 'import_id' AS loaded;                    -- 4 lines, 4 new, 0 already loaded, 1 matched (SLIP-77 is in the description)
+SELECT (:'loaded34'::jsonb ->> 'import_id') AS import34 \gset
+SELECT load_statement('00000000-0000-0000-0000-0000000000d3', :'lines34'::jsonb, 'nbc', 'december again.xlsx') - 'import_id' AS loaded_again;   -- 0 new, 4 already loaded
+SELECT l.description, l.amount, s.occurrence, l.status, l.matched_how, l.matched_number FROM v_statement_lines l
+  JOIN statement_lines s USING (id) WHERE l.import_id = :'import34' ORDER BY l.line_no;   -- the deposit matched by a close reference; the two levies are occurrence 1 and 2
+SELECT id AS dep34 FROM statement_lines WHERE import_id = :'import34' AND line_no = 1 \gset
+SELECT id AS levy34 FROM statement_lines WHERE import_id = :'import34' AND line_no = 2 \gset
+SELECT id AS in34 FROM statement_lines WHERE import_id = :'import34' AND line_no = 4 \gset
+\set ON_ERROR_STOP 0
+UPDATE statement_lines SET amount = 1 WHERE id = :'in34';                                   -- the bank's word: must ERROR
+DELETE FROM statement_lines WHERE id = :'dep34';                                            -- matched: must ERROR
+SELECT remove_statement_load(:'import34');                                                  -- a line is matched: must ERROR
+SELECT unmatch_statement_line(:'dep34', ' ');                                               -- no reason: must ERROR
+SELECT set_statement_line_aside(:'dep34', 'not ours');                                      -- matched: must ERROR
+SELECT set_statement_line_aside(:'in34', '');                                               -- no reason: must ERROR
+\set ON_ERROR_STOP 1
+SELECT set_statement_line_aside(:'in34', 'Paid in by mistake; the bank will take it back');
+SELECT status, set_aside_reason FROM v_statement_lines WHERE id = :'in34';                  -- set_aside
+\set ON_ERROR_STOP 0
+SELECT record_bank_charge(:'in34');                                                         -- set aside: must ERROR
+\set ON_ERROR_STOP 1
+SELECT restore_statement_line(:'in34');
+SELECT set_statement_lines_aside('00000000-0000-0000-0000-0000000000d3', '2026-12-05', 'Before the church started here') AS set_aside;   -- the unmatched lines before 5 December
+SELECT record_type, record_number, same_reference FROM statement_line_candidates(:'in34');  -- none: nothing of 4,500 is recorded
+SELECT unmatch_statement_line(:'dep34', 'Matched to the wrong slip');
+SELECT record_type, same_reference FROM statement_line_candidates(:'dep34');                -- receipt, t
+SELECT journal_entry_id AS entry34 FROM statement_line_candidates(:'dep34') LIMIT 1 \gset
+\set ON_ERROR_STOP 0
+SELECT match_statement_line(:'in34', :'entry34');                                           -- 4,500 is not 20,000: must ERROR
+\set ON_ERROR_STOP 1
+SELECT match_statement_line(:'dep34', :'entry34');
+SELECT status, matched_how, note FROM v_statement_lines WHERE id = :'dep34';                -- matched, confirmed, Matched to the wrong slip
+SELECT r ->> 'statement_balance' AS statement, (r -> 'not_in_books' ->> 'count') AS lines_not_in_books,
+       (r -> 'set_aside' ->> 'count') AS set_aside, r ->> 'unexplained' AS unexplained
+FROM statement_reconciliation('00000000-0000-0000-0000-0000000000d3') AS r;               -- 124450.00 ...
+SELECT record_type, record_number, on_statement FROM v_bank_records
+ WHERE money_account_id = '00000000-0000-0000-0000-0000000000d3' AND journal_entry_id = :'entry34';   -- receipt, t
+SELECT file_name, line_count, new_line_count, matched_count, matched_now, unmatched_now FROM v_statement_imports;   -- december.xlsx 4, 4, 1, 1, 1
+RESET ROLE;
 \echo '=== smoke test finished'

@@ -105,6 +105,10 @@ Route::middleware('auth')->group(function () {
         Route::get('/transfers', Banking\Transfers::class)->name('transfers');
         Route::get('/statements', Banking\Statement::class)->name('statements');
 
+        // Loading a bank or M-Pesa statement and matching it to what is recorded
+        // (part 34). The screen reads the file; the database does the rest.
+        Route::get('/reconciliation', Banking\Reconciliation::class)->name('reconciliation');
+
         Route::get('/funds', Banking\Funds::class)->name('funds');
 
         // Payer floats and moves between funds: asked for by one person and
