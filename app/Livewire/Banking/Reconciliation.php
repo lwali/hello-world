@@ -3,6 +3,7 @@
 namespace App\Livewire\Banking;
 
 use App\Auth\Permissions;
+use App\Banking\Statements\MappedStatement;
 use App\Banking\Statements\ParsedStatement;
 use App\Banking\Statements\StatementReader;
 use App\Livewire\Concerns\StaffScreen;
@@ -21,8 +22,9 @@ use Livewire\WithPagination;
  * account, deposits and other transfers, vouchers paid from it), record the
  * charges the bank took, and see whether the bank agrees with the books.
  *
- * The screen reads the file (App\Banking\Statements knows the layouts). The
- * rest is the database's (part 34): which lines are new, whether the
+ * The screen reads the file (App\Banking\Statements knows the layouts; for
+ * any other bank the user says once which column is which, and the church
+ * keeps that for the account: part 35). The rest is the database's (part 34): which lines are new, whether the
  * statement adds up, what matches, and every step taken on a line.
  */
 #[Layout('layouts.app')]
@@ -51,6 +53,17 @@ class Reconciliation extends Component
 
     public $file = null;
 
+    /**
+     * For a file in a layout Ghala does not know: which heading of the file is
+     * which column (MappedStatement::COLUMNS => the heading), and the row the
+     * headings are on, counted from 1.
+     *
+     * @var array<string, string>
+     */
+    public array $columns = [];
+
+    public string $headingRow = '';
+
     /** The fund that bears a charge; empty for the local church budget. */
     public string $chargeFund = '';
 
@@ -66,6 +79,9 @@ class Reconciliation extends Component
     /** The statement as read from the file, for this request only. */
     private ?ParsedStatement $read = null;
 
+    /** The cells of the file, for this request only. */
+    private ?array $rows = null;
+
     public function mount(): void
     {
         $this->settle();
@@ -77,12 +93,24 @@ class Reconciliation extends Component
             $this->settle();
             $this->resetPage();
         }
+        if ($name === 'account') {
+            $this->reset('columns', 'headingRow');       // each account has its own columns
+        }
+        if ($name === 'headingRow') {
+            $this->columns = [];                         // other headings: guess again
+        }
+        if ($name === 'account' || $name === 'headingRow' || str_starts_with($name, 'columns.')) {
+            $this->read = null;
+            $this->resetErrorBag('file');
+            $this->statement();
+        }
     }
 
     public function updatedFile(): void
     {
         $this->resetErrorBag('file');
         $this->notice = null;
+        $this->reset('columns', 'headingRow');
 
         if ($this->file === null) {
             return;
@@ -99,7 +127,76 @@ class Reconciliation extends Component
     public function removeFile(): void
     {
         $this->file = null;
+        $this->reset('columns', 'headingRow');
         $this->resetErrorBag('file');
+    }
+
+    /** The cells of the chosen file. */
+    private function rows(): array
+    {
+        return $this->rows ??= StatementReader::rows($this->file->getRealPath());
+    }
+
+    /** The columns kept for the account from an earlier statement (part 35). */
+    private function keptColumns(): array
+    {
+        $kept = $this->account === '' ? null : $this->db()->table('statement_layouts')->where('money_account_id', $this->account)->value('columns');
+
+        return $kept === null ? [] : (array) json_decode($kept, true);
+    }
+
+    /**
+     * A file in a layout Ghala does not know: start from the columns kept for
+     * the account if this file has them, or else from a guess by the headings.
+     */
+    private function startColumns(): void
+    {
+        $rows = $this->rows();
+        $kept = $this->keptColumns();
+
+        if ($this->headingRow === '' && $kept !== [] && (new MappedStatement($kept))->recognises($rows)) {
+            $this->columns = $kept;
+
+            return;
+        }
+
+        if ($this->headingRow === '') {
+            $guess = MappedStatement::guessHeadingRow($rows);
+            $this->headingRow = $guess === null ? '1' : (string) ($guess + 1);
+        }
+
+        $this->columns = MappedStatement::suggest($this->headings());
+    }
+
+    /** @return list<string> the headings the user chooses from */
+    private function headings(): array
+    {
+        if ($this->file === null) {
+            return [];
+        }
+
+        $rows = $this->rows();
+
+        if ($this->headingRow === '') {
+            // the columns kept for the account: the row that has them
+            foreach (array_slice($rows, 0, 60, true) as $number => $row) {
+                $headings = MappedStatement::headingsOf($rows, $number);
+                if (array_diff(array_filter($this->columns), $headings) === [] && array_filter($this->columns) !== []) {
+                    return $headings;
+                }
+            }
+
+            return [];
+        }
+
+        return MappedStatement::headingsOf($rows, max(1, (int) $this->headingRow) - 1);
+    }
+
+    public function forgetColumns(): void
+    {
+        if ($this->step('forget_statement_layout', [$this->account], __('The columns kept for this account are forgotten. The next statement asks again.')) !== null) {
+            $this->reset('columns', 'headingRow');
+        }
     }
 
     /** The bank and mobile money accounts of the church. */
@@ -139,7 +236,14 @@ class Reconciliation extends Component
         }
 
         try {
-            $this->read = StatementReader::read($this->file->getRealPath());
+            $this->read = StatementReader::fromRows($this->rows());
+
+            if ($this->read->needsColumns) {
+                if ($this->columns === []) {
+                    $this->startColumns();
+                }
+                $this->read = StatementReader::fromRows($this->rows(), array_filter($this->columns));
+            }
         } catch (\Throwable $e) {
             report($e);
             $this->read = ParsedStatement::unreadable(__('The file could not be read. Load the statement as the bank or M-Pesa gave it, in Excel.'));
@@ -181,13 +285,18 @@ class Reconciliation extends Component
             return;
         }
 
+        if ($statement->needsColumns) {
+            // the church keeps the columns for this account's next statement
+            $this->step('save_statement_layout', [$this->account, json_encode(array_filter($this->columns))]);
+        }
+
         $result = json_decode($result);
         $this->notice = $result->new_lines === 0
             ? __('Every line of this statement was loaded before. Nothing was added.')
             : __('New lines loaded: :new. Matched at once: :matched.', ['new' => number_format($result->new_lines), 'matched' => number_format($result->matched)])
                 .($result->already_loaded > 0 ? ' '.__('Loaded before and left as they are: :count.', ['count' => number_format($result->already_loaded)]) : '');
 
-        $this->reset('file', 'from', 'to', 'query');
+        $this->reset('file', 'from', 'to', 'query', 'columns', 'headingRow');
         $this->show = 'unmatched';
         $this->resetPage();
     }
@@ -310,6 +419,8 @@ class Reconciliation extends Component
             'accounts' => $accounts,
             'detail' => $has ? $db->table('money_accounts')->where('id', $this->account)->first(['name', 'kind', 'institution_name', 'account_number']) : null,
             'statement' => $statement,
+            'headings' => $statement?->needsColumns ? array_combine($this->headings(), $this->headings()) : [],
+            'keptColumns' => $has ? $this->keptColumns() !== [] : false,
             'lines' => $lines,
             'candidates' => $candidates,
             'summary' => $summary,

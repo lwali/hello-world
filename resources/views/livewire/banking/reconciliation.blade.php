@@ -17,10 +17,23 @@
 
                 <form wire:submit="load" class="mt-4">
                     <label for="f-file" class="label">{{ __('The statement file') }}</label>
-                    <p class="hint">{{ __('The Excel file as the bank or M-Pesa gave it. Ghala knows these layouts:') }} {{ collect(\App\Banking\Statements\StatementReader::formats())->map(fn ($name) => __($name))->implode(', ') }}.</p>
+                    <p class="hint">{{ __('The Excel or CSV file as the bank or M-Pesa gave it. Ghala knows these layouts by itself:') }} {{ collect(\App\Banking\Statements\StatementReader::formats())->map(fn ($name) => __($name))->implode(', ') }}. {{ __('For any other bank you say once which column is which.') }}
+                        @if ($keptColumns && ! $statement) <button type="button" class="link" wire:click="forgetColumns" wire:confirm="{{ __('Forget the columns chosen for this account? The next statement asks again.') }}">{{ __('Forget the columns chosen for this account') }}</button> @endif</p>
                     <input id="f-file" type="file" wire:model="file" accept=".xlsx,.xls,.csv" class="mt-2 block text-sm">
                     <p wire:loading wire:target="file" class="hint mt-1">{{ __('Reading the file…') }}</p>
-                    @error('file') <p class="error" role="alert" data-test="file-problem">{{ $message }}</p> @enderror
+                    @if ($statement && $statement->needsColumns)
+                        <div class="mt-3 rounded-md border border-slate-200 p-3" data-test="columns">
+                            <p class="text-sm font-medium">{{ __('Which column is which?') }}</p>
+                            <p class="hint">{{ __('Ghala does not know this layout by itself. Choose the heading of each column as it stands in the file. The date and the amounts are needed; the reference is what a line is matched by. Ghala keeps your choice for this account.') }}</p>
+                            <div class="mt-2 grid gap-3 sm:grid-cols-2">
+                                <x-input label="The headings are on row" name="headingRow" type="number" min="1" max="60" live />
+                                @foreach (\App\Banking\Statements\MappedStatement::COLUMNS as $column => $label)
+                                    <x-input label="{{ $label }}" name="columns.{{ $column }}" :options="$headings" empty="Not in the file" live wire:key="col-{{ $column }}-{{ $headingRow }}" />
+                                @endforeach
+                            </div>
+                        </div>
+                    @endif
+                    @error('file') <p class="error mt-2" role="alert" data-test="file-problem">{{ $message }}</p> @enderror
 
                     @if ($statement && $statement->problem === null)
                         <div class="mt-3 rounded-md border border-slate-200 p-3 text-sm" data-test="read">
@@ -30,6 +43,20 @@
                             <p>{{ __('Money in') }} {{ $currency }} {{ Labels::money($statement->moneyIn()) }}, {{ __('money out') }} {{ Labels::money($statement->moneyOut()) }}</p>
                             @if ($statement->closingBalance !== null)
                                 <p>{{ __('Opens with :opening and closes with :closing', ['opening' => Labels::money($statement->openingBalance), 'closing' => Labels::money($statement->closingBalance)]) }}</p>
+                            @endif
+                            @if ($statement->needsColumns)
+                                <p class="mt-2 font-medium">{{ __('The first lines, as Ghala reads them:') }}</p>
+                                <div class="overflow-x-auto" data-test="first-lines"><table class="tbl mt-1 text-xs">
+                                    <thead><tr><th>{{ __('Date') }}</th><th>{{ __('Description') }}</th><th>{{ __('Reference') }}</th><th class="text-right">{{ __('In') }}</th><th class="text-right">{{ __('Out') }}</th><th class="text-right">{{ __('Balance') }}</th></tr></thead>
+                                    <tbody>
+                                        @foreach (array_slice($statement->lines, 0, 4) as $first)
+                                            <tr><td>{{ Labels::day($first['date'], 'j M Y') }}</td><td>{{ $first['description'] }}</td><td class="break-all">{{ $first['reference'] }}</td>
+                                                <td class="text-right tabular-nums">{{ $first['amount'] > 0 ? Labels::money($first['amount']) : '' }}</td>
+                                                <td class="text-right tabular-nums">{{ $first['amount'] < 0 ? Labels::money(-$first['amount']) : '' }}</td>
+                                                <td class="text-right tabular-nums">{{ $first['balance'] !== null ? Labels::money($first['balance']) : '' }}</td></tr>
+                                        @endforeach
+                                    </tbody>
+                                </table></div>
                             @endif
                             <div class="mt-3 flex flex-wrap items-center gap-3">
                                 <button type="submit" class="btn" wire:loading.attr="disabled">{{ __('Load into :account', ['account' => $detail->name]) }}</button>

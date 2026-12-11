@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Banking\Statements\MappedStatement;
 use App\Banking\Statements\StatementReader;
 use App\Banking\Statements\XlsReader;
 use App\Database\DatabaseFunction;
@@ -154,6 +155,7 @@ class StatementReconciliationTest extends TestCase
         // a file that is not a statement
         $other = StatementReader::read($this->xlsx([['Name', 'Phone'], ['Mgeni', '0755000001']]));
         $this->assertStringContainsString('does not know the layout', $other->problem);
+        $this->assertTrue($other->needsColumns);
     }
 
     public function test_the_mpesa_statement_is_read_from_an_old_excel_workbook(): void
@@ -442,5 +444,122 @@ class StatementReconciliationTest extends TestCase
 
         $summary = $this->asUser('treasurer', fn () => json_decode(DatabaseFunction::value('statement_reconciliation', [$till])));
         $this->assertEquals([2850, 2850, 0, 0], [$summary->statement_balance, $summary->book_balance, $summary->difference, $summary->unexplained]);
+    }
+
+    public function test_a_statement_of_any_other_bank_is_read_by_the_columns_the_user_chose(): void
+    {
+        $rows = $this->otherBankRows([
+            ['2026-11-01', 'CASH DEP MHAZINI', '000123', 100000.00],
+            ['2026-11-02', 'INWARD TRF MTOAJI WA MFANO', 'FT26306001', 50000.00],
+            ['2026-11-03', 'ATM FEE', '', -1500.00],
+        ]);
+        $path = $this->csv($rows);
+
+        // Ghala does not know it by itself, and guesses where the headings are and which is which
+        $unknown = StatementReader::read($path);
+        $this->assertTrue($unknown->needsColumns);
+        $this->assertStringContainsString('Say which column is which', $unknown->problem);
+
+        $read = StatementReader::rows($path);
+        $this->assertSame(2, MappedStatement::guessHeadingRow($read));
+        $headings = MappedStatement::headingsOf($read, 2);
+        $this->assertSame(['Txn Date', 'Narrative', 'Cheque No', 'Withdrawals', 'Deposits', 'Running Bal'], $headings);
+        $columns = MappedStatement::suggest($headings);
+        $this->assertEquals(['date' => 'Txn Date', 'description' => 'Narrative', 'reference' => 'Cheque No', 'money_out' => 'Withdrawals', 'money_in' => 'Deposits', 'balance' => 'Running Bal'], $columns);
+
+        // read by those columns: turned round to oldest first, commas and day-first dates understood
+        $statement = StatementReader::read($path, $columns);
+        $this->assertNull($statement->problem);
+        $this->assertSame('mapped', $statement->format);
+        $this->assertSame([100000.0, 50000.0, -1500.0], array_column($statement->lines, 'amount'));
+        $this->assertSame(['2026-11-01', '2026-11-03'], [$statement->periodFrom, $statement->periodTo]);
+        $this->assertSame([0.0, 148500.0], [$statement->openingBalance, $statement->closingBalance]);
+        $this->assertSame(['date' => '2026-11-02', 'value_date' => null, 'description' => 'INWARD TRF MTOAJI WA MFANO', 'reference' => 'FT26306001', 'amount' => 50000.0, 'balance' => 150000.0], $statement->lines[1]);
+
+        // money in and money out the wrong way round: the balances do not follow
+        $swapped = StatementReader::read($path, ['money_in' => 'Withdrawals', 'money_out' => 'Deposits'] + $columns);
+        $this->assertStringContainsString('Check the columns chosen', $swapped->problem);
+
+        // not enough chosen, or a heading the file does not have
+        $this->assertStringContainsString('holds the date', StatementReader::read($path, ['money_in' => 'Deposits', 'money_out' => 'Withdrawals'])->problem);
+        $this->assertStringContainsString('the one column that holds the amount', StatementReader::read($path, ['date' => 'Txn Date', 'money_in' => 'Deposits'])->problem);
+        $this->assertStringContainsString('does not have the headings', StatementReader::read($path, ['date' => 'Posting Day', 'amount' => 'Deposits'])->problem);
+
+        // one amount column with Dr or Cr beside it, and no balance
+        $single = StatementReader::read($this->xlsx([
+            ['Posted', 'What', 'Number', 'Value', 'Side'],
+            ['01-Nov-2026', 'CASH DEP', 'A1', 100000, 'CR'],
+            ['02-Nov-2026', 'CHEQUE PAID', 'A2', 30000, 'DR'],
+            ['03-Nov-2026', 'REVERSAL', 'A3', '(2,500.00)', ''],
+        ]), ['date' => 'Posted', 'description' => 'What', 'reference' => 'Number', 'amount' => 'Value', 'dr_cr' => 'Side']);
+        $this->assertNull($single->problem);
+        $this->assertSame([100000.0, -30000.0, -2500.0], array_column($single->lines, 'amount'));
+        $this->assertNull($single->closingBalance);
+    }
+
+    public function test_the_user_maps_the_columns_once_and_the_church_keeps_them_for_the_account(): void
+    {
+        $bank = $this->moneyAccount('S35 Other bank', 'bank', '0333000444555');
+        $today = $this->today();
+        $gift = $this->paidIn($bank, 50000, 'FT26306001');
+
+        $first = $this->csv($this->otherBankRows([
+            [$today, 'CASH DEP MHAZINI', '000123', 100000.00],
+            [$today, 'INWARD TRF MTOAJI WA MFANO', 'FT26306001', 50000.00],
+            [$today, 'ATM FEE', '', -1500.00],
+        ]));
+
+        // the headings are found and guessed; the user sees how the first lines read, and loads
+        $this->onScreen('treasurer', fn () => Livewire::test(Banking\Reconciliation::class)
+            ->set('account', $bank)
+            ->set('file', $this->upload($first, 'benki ya mfano.csv'))
+            ->assertSee('Which column is which?')->assertSet('headingRow', '3')
+            ->assertSet('columns.date', 'Txn Date')->assertSet('columns.money_in', 'Deposits')->assertSet('columns.balance', 'Running Bal')
+            ->assertHasNoErrors()->assertSee('The first lines, as Ghala reads them')->assertSee('closes with 148,500.00')
+            // a wrong choice is caught by the balances, and nothing can be loaded until it is put right
+            ->set('columns.money_in', 'Withdrawals')->assertHasErrors('file')->assertSee('The same column is chosen twice')
+            ->set('columns.money_out', 'Deposits')->assertHasErrors('file')->assertSee('Check the columns chosen')->assertDontSee('Load into')
+            ->set('columns.money_in', 'Deposits')->set('columns.money_out', 'Withdrawals')->assertHasNoErrors()
+            ->call('load')->assertHasNoErrors()->assertSee('New lines loaded: 3. Matched at once: 1.'));
+
+        $this->assertSame($gift, $this->line($bank, 'FT26306001')->matched_entry_id);
+        $this->assertSame('mapped', $this->owner()->table('statement_imports')->where('money_account_id', $bank)->value('format'));
+        $kept = $this->owner()->table('statement_layouts')->where('money_account_id', $bank)->first();
+        $this->assertEquals(['date' => 'Txn Date', 'description' => 'Narrative', 'reference' => 'Cheque No', 'money_out' => 'Withdrawals', 'money_in' => 'Deposits', 'balance' => 'Running Bal'], json_decode($kept->columns, true));
+        $this->assertSame($this->userId('treasurer'), $kept->saved_by);
+
+        // the next statement of the account is read by the columns kept, without asking for the row
+        $second = $this->csv($this->otherBankRows([
+            [$today, 'ATM FEE', '', -1500.00],
+            [$today, 'INWARD TRF MTOAJI MWINGINE', 'FT26306002', 20000.00],
+        ], 150000));
+        $this->onScreen('treasurer', fn () => Livewire::test(Banking\Reconciliation::class)
+            ->set('account', $bank)
+            ->set('file', $this->upload($second, 'benki ya mfano 2.csv'))
+            ->assertHasNoErrors()->assertSet('headingRow', '')->assertSet('columns.reference', 'Cheque No')->assertSee('closes with 168,500.00')
+            ->call('load')->assertHasNoErrors()->assertSee('New lines loaded: 1. Matched at once: 0.')->assertSee('Loaded before and left as they are: 1.'));
+
+        // headings Ghala cannot guess: the user chooses each one
+        $odd = $this->xlsx([['Siku', 'Habari', 'Hati', 'Thamani'], [$today, 'MALIPO YA MFANO', 'H-1', -700], [$today, 'ZAWADI YA MFANO', 'H-2', 900]]);
+        $this->onScreen('treasurer', fn () => Livewire::test(Banking\Reconciliation::class)
+            ->set('account', $bank)
+            ->set('file', $this->upload($odd, 'nyingine.xlsx'))
+            ->assertSee('Which column is which?')->assertHasErrors('file')->assertSee('Choose the column that holds the date.')
+            ->set('columns.date', 'Siku')->assertSee('or the one column that holds the amount')
+            ->set('columns.amount', 'Thamani')->set('columns.reference', 'Hati')->assertHasNoErrors()->assertSee('Money in')->assertSee('900.00')
+            ->call('removeFile')
+            ->call('forgetColumns')->assertHasNoErrors()->assertSee('The next statement asks again.'));
+        $this->assertSame(0, $this->owner()->table('statement_layouts')->where('money_account_id', $bank)->count());
+
+        // the database keeps a choice only from those who may reconcile, and only a whole one
+        foreach ([['teller1', ['date' => 'Txn Date', 'amount' => 'Amount'], 'bank.reconcile'], ['treasurer', ['amount' => 'Amount'], 'which column holds the date'],
+            ['treasurer', ['date' => 'D', 'money_in' => 'In'], 'money in and the money out'], ['treasurer', ['date' => 'D', 'amount' => 'A', 'colour' => 'C'], 'no column called colour']] as [$user, $columns, $says]) {
+            try {
+                $this->asUser($user, fn () => DatabaseFunction::call('save_statement_layout', [$bank, json_encode($columns)]));
+                $this->fail("{$user} was not refused: {$says}");
+            } catch (DatabaseRefusal $e) {
+                $this->assertStringContainsString($says, $e->getMessage());
+            }
+        }
     }
 }

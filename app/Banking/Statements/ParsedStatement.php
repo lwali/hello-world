@@ -12,6 +12,9 @@ class ParsedStatement
     /** Why the file cannot be loaded, in the user's language; null when it can. */
     public ?string $problem = null;
 
+    /** True when Ghala does not know the file's layout by itself: the user says which column is which. */
+    public bool $needsColumns = false;
+
     /** The account, till or paybill number the statement names, when it names one. */
     public ?string $accountNumber = null;
 

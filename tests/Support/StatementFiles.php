@@ -87,6 +87,38 @@ trait StatementFiles
         return $rows;
     }
 
+    /** Rows as a CSV file, which is how some banks give a statement. */
+    protected function csv(array $rows): string
+    {
+        $path = $this->statementPath('csv');
+        $file = fopen($path, 'w');
+        foreach ($rows as $row) {
+            fputcsv($file, $row, ',', '"', '');
+        }
+        fclose($file);
+
+        return $path;
+    }
+
+    /**
+     * A statement of a bank whose layout Ghala does not know by itself: its own
+     * headings, the newest line first, amounts written with commas.
+     *
+     * @param  list<array{0: string, 1: string, 2: string, 3: float}>  $lines  oldest first: date, narrative, cheque or reference number, amount (+ in, - out)
+     */
+    protected function otherBankRows(array $lines, float $opening = 0): array
+    {
+        $rows = [];
+        $balance = $opening;
+        foreach ($lines as [$date, $narrative, $number, $amount]) {
+            $balance = round($balance + $amount, 2);
+            $rows[] = [date('d/m/Y', strtotime($date)), $narrative, $number, $amount < 0 ? number_format(-$amount, 2) : '', $amount > 0 ? number_format($amount, 2) : '', number_format($balance, 2)];
+        }
+
+        return [['BENKI YA MFANO', '', '', '', '', ''], ['Account statement', '', '', '', '', ''],
+            ['Txn Date', 'Narrative', 'Cheque No', 'Withdrawals', 'Deposits', 'Running Bal'], ...array_reverse($rows)];
+    }
+
     protected function xlsx(array $rows): string
     {
         $path = $this->statementPath('xlsx');

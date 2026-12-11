@@ -3089,4 +3089,23 @@ SELECT record_type, record_number, on_statement FROM v_bank_records
  WHERE money_account_id = '00000000-0000-0000-0000-0000000000d3' AND journal_entry_id = :'entry34';   -- receipt, t
 SELECT file_name, line_count, new_line_count, matched_count, matched_now, unmatched_now FROM v_statement_imports;   -- december.xlsx 4, 4, 1, 1, 1
 RESET ROLE;
+\echo '--- part 35: the columns of another bank''s statement are kept for the account'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+\set ON_ERROR_STOP 0
+SELECT save_statement_layout('00000000-0000-0000-0000-0000000000d3', '{"date":"Txn Date","amount":"Amount"}');     -- teller: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT save_statement_layout('00000000-0000-0000-0000-0000000000d3', '{"amount":"Amount"}');                        -- no date: must ERROR
+SELECT save_statement_layout('00000000-0000-0000-0000-0000000000d3', '{"date":"Txn Date","money_in":"Deposits"}');  -- money in without money out: must ERROR
+SELECT save_statement_layout('00000000-0000-0000-0000-0000000000d3', '{"date":"D","amount":"A","colour":"C"}');     -- not a column of a statement: must ERROR
+SELECT save_statement_layout('00000000-0000-0000-0000-0000000000d1', '{"date":"D","amount":"A"}');                  -- a drawer has no statement: must ERROR
+\set ON_ERROR_STOP 1
+SELECT save_statement_layout('00000000-0000-0000-0000-0000000000d3', '{"date":"Txn Date","amount":"Amount","dr_cr":"Type"}');
+SELECT save_statement_layout('00000000-0000-0000-0000-0000000000d3',
+       '{"date":"Txn Date","money_in":"Deposits","money_out":"Withdrawals","reference":" ","balance":"Running Bal"}');
+SELECT count(*) AS layouts, min(columns::text) AS columns FROM statement_layouts;        -- 1: the second choice, without the empty reference
+SELECT forget_statement_layout('00000000-0000-0000-0000-0000000000d3');
+SELECT count(*) AS layouts_left FROM statement_layouts;                                   -- 0
+RESET ROLE;
 \echo '=== smoke test finished'
