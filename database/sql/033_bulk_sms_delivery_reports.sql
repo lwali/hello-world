@@ -22,6 +22,11 @@
 --      * the same phone twice gets the message once;
 --      * a wording with {{name}} leaves out a list row that has no name.
 --
+--    A bulk message is ONE SMS to each phone: the wording is at most 154
+--    characters, and it is refused when, with a name filled in or with
+--    letters outside the plain SMS alphabet, it would take more than one SMS
+--    unit for anyone.
+--
 --    It needs the new permission 'sms.bulk', an SMS subscription, and enough
 --    SMS units: unlike a receipt message, a bulk message the church cannot
 --    afford is refused (units the church has, less what bulk messages still
@@ -116,7 +121,7 @@ ON CONFLICT DO NOTHING;
 CREATE TABLE bulk_sms (
     id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     church_id        uuid NOT NULL REFERENCES churches(id),
-    body             text NOT NULL CHECK (btrim(body) <> '' AND char_length(body) <= 600),   -- as typed, {{name}} and all
+    body             text NOT NULL CHECK (btrim(body) <> '' AND char_length(body) <= 154),   -- as typed, {{name}} and all
     sms_sender_id    text,                      -- the sender name it goes out under (fixed when it is sent)
     group_ids        uuid[] NOT NULL DEFAULT '{}',
     audience         text NOT NULL,             -- who it was for, in words: the groups' names and the list
@@ -359,6 +364,7 @@ DECLARE
     v_names     text;
     v_count     int;
     v_units     int;
+    v_most      int;
     v_free      int;
     v_left_out  jsonb;
     v_rows      jsonb;
@@ -366,8 +372,8 @@ BEGIN
     PERFORM require_church_access();
     PERFORM require_permission('sms.bulk', 'send an SMS to many people');
     IF v_body = '' THEN RAISE EXCEPTION 'Write the message to send'; END IF;
-    IF char_length(v_body) > 600 THEN
-        RAISE EXCEPTION 'The message is % characters long; the most is 600', char_length(v_body);
+    IF char_length(v_body) > 154 THEN
+        RAISE EXCEPTION 'The message is % characters long; the most is 154, so that it goes as one SMS', char_length(v_body);
     END IF;
     IF cardinality(v_groups) = 0 AND jsonb_array_length(v_list) = 0 THEN
         RAISE EXCEPTION 'Choose at least one group, or load a list of phone numbers';
@@ -392,10 +398,14 @@ BEGIN
       INTO v_rows
     FROM bulk_sms_audience(v_groups, v_list, v_body LIKE '%{{name}}%') a;
 
-    SELECT count(*), coalesce(sum(greatest(sms_parts(w.body), 1)), 0) INTO v_count, v_units
+    SELECT count(*), coalesce(sum(greatest(sms_parts(w.body), 1)), 0), coalesce(max(sms_parts(w.body)), 0)
+      INTO v_count, v_units, v_most
     FROM jsonb_to_recordset(v_rows) AS w(body text, problem text) WHERE w.problem IS NULL;
     IF v_count = 0 THEN
         RAISE EXCEPTION 'Nobody chosen has a mobile phone number the message can go to';
+    END IF;
+    IF v_most > 1 THEN
+        RAISE EXCEPTION 'The message would take % SMS for some people; shorten it so that it goes as one SMS', v_most;
     END IF;
 
     SELECT coalesce(sum(l.units), 0) - bulk_sms_units_waiting(v_church) INTO v_free

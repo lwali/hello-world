@@ -118,7 +118,7 @@ GitHub runs the smoke test and the Laravel tests on every pull request (`.github
 
 ## Not here yet
 
-- Hosting, the test and live copies, and backups: waiting for the choice of hosting.
+- Hosting, the test and live copies, and backups: waiting for the choice of hosting. What must be done on the server and with the SMS provider before a live church starts is listed in [docs/go-live.md](docs/go-live.md).
 - Delivery reports from providers: the schema has `notification_outbox.delivered_at` but no function yet for the sender to set it. It needs a numbered SQL part before a real provider is plugged in (Phase 3).
 - Receipts in the name of a household or a group, a cash count by denomination, and the queue of gifts members start in the member app (Phase 7): the database holds them, the screens do not yet.
 - Moving a member's details to another church on a transfer (Phase 8), and the member app's logins for members (Phase 7).

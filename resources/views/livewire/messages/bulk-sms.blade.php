@@ -15,8 +15,8 @@
         <form wire:submit="send" class="card space-y-5 lg:col-span-2">
             <div>
                 <label for="f-body" class="label">{{ __('1. The message') }}</label>
-                <textarea id="f-body" class="field-sm" rows="4" maxlength="600" wire:model.live.debounce.500ms="body"></textarea>
-                <p class="mt-1 text-xs text-slate-500">{!! __('Write :name where each person\'s first name should go, such as Habari :name. Up to 600 characters; 160 make one SMS unit.', ['name' => '<code class="rounded bg-slate-100 px-1">{'.'{name}'.'}</code>']) !!}</p>
+                <textarea id="f-body" class="field-sm" rows="4" maxlength="154" wire:model.live.debounce.500ms="body"></textarea>
+                <p class="mt-1 text-xs text-slate-500">{!! __('Write :name where each person\'s first name should go, such as Habari :name. Up to 154 characters, so that it goes as one SMS.', ['name' => '<code class="rounded bg-slate-100 px-1">{'.'{name}'.'}</code>']) !!}</p>
                 @error('body') <p class="error" role="alert">{{ $message }}</p> @enderror
             </div>
 
@@ -56,7 +56,6 @@
                     <p class="mt-1">
                         {!! trans_choice(':count person will get the message.|:count people will get the message.', $preview->recipients, ['count' => '<strong>'.number_format($preview->recipients).'</strong>']) !!}
                         {!! __('It needs :units SMS units; the church has :free to use.', ['units' => '<strong>'.number_format($preview->units).'</strong>', 'free' => '<strong>'.number_format($preview->free_units).'</strong>']) !!}
-                        @if ($preview->most_parts > 1) {{ __('The longest message takes :count units.', ['count' => $preview->most_parts]) }} @endif
                     </p>
                     @php
                         $leftOut = array_filter(['no_phone' => $preview->no_phone, 'bad_phone' => $preview->bad_phone, 'opted_out' => $preview->opted_out, 'no_name' => $preview->no_name, 'duplicate' => $preview->duplicates]);
@@ -74,6 +73,9 @@
                             @endforeach
                         </ul>
                     @endif
+                    @if ($preview->most_parts > 1)
+                        <p class="mt-3 rounded-md bg-red-50 px-3 py-2 text-red-900" role="alert">{{ __('This message would take :count SMS for some people. Shorten it so that it goes as one SMS: names are filled in, and letters outside the plain alphabet take more room.', ['count' => $preview->most_parts]) }}</p>
+                    @endif
                     @if ($preview->recipients > 0 && ! $preview->enough)
                         <p class="mt-3 rounded-md bg-red-50 px-3 py-2 text-red-900" role="alert">{{ __('The church does not have enough SMS units for this message. Ask the platform office for a top-up, or send to fewer people.') }}</p>
                     @endif
@@ -83,7 +85,7 @@
             @error('database') <p class="error" role="alert">{{ $message }}</p> @enderror
 
             <div>
-                <button type="submit" class="btn" wire:loading.attr="disabled" @disabled(! $preview || $preview->recipients === 0 || ! $preview->enough || ! $hasService)
+                <button type="submit" class="btn" wire:loading.attr="disabled" @disabled(! $preview || $preview->recipients === 0 || ! $preview->enough || $preview->most_parts > 1 || ! $hasService)
                         @if ($preview) wire:confirm="{{ trans_choice('Send this SMS to :count person? It cannot be called back once it has gone out.|Send this SMS to :count people? It cannot be called back once it has gone out.', $preview->recipients, ['count' => number_format($preview->recipients)]) }}" @endif>
                     {{ $preview && $preview->recipients ? trans_choice('Send to :count person|Send to :count people', $preview->recipients, ['count' => number_format($preview->recipients)]) : __('Send') }}
                 </button>

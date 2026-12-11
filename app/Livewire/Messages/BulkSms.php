@@ -111,9 +111,9 @@ class BulkSms extends Component
 
     public function send(): void
     {
-        $this->validate(['body' => 'required|string|max:600'], [
+        $this->validate(['body' => 'required|string|max:154'], [
             'body.required' => __('Write the message to send.'),
-            'body.max' => __('The message is longer than 600 characters.'),
+            'body.max' => __('The message is longer than 154 characters.'),
         ]);
 
         $id = $this->step('send_bulk_sms', [

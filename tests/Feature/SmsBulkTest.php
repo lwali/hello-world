@@ -189,6 +189,18 @@ class SmsBulkTest extends TestCase
 
         $this->assertSame(0, $this->owner()->table('bulk_sms')->where('body', 'Mkutano ni kesho.')->count());
 
+        // a bulk message is one SMS to each phone: 154 characters at most, also once the name is filled in
+        $this->units(20);
+        $this->onScreen('pastor', fn () => Livewire::test(BulkSms::class)
+            ->set('body', str_repeat('a', 155))->set('groupIds', [$choir])
+            ->call('send')->assertHasErrors('body')
+            ->set('body', '{{name}} '.str_repeat('a', 145))
+            ->set('file', $this->list("Name,Phone\nBartholomayonikodemu Juma,0755330005\n"))
+            ->assertSee('This message would take 2 SMS for some people.')
+            ->call('send')->assertHasErrors('database')
+            ->assertSee('The message would take 2 SMS for some people; shorten it so that it goes as one SMS'));
+        $this->assertSame(0, $this->owner()->table('bulk_sms')->where('body', 'like', '{{name}} aaa%')->count());
+
         // units a message still waiting will use are not there for the next one
         $this->units(3);
         $this->onScreen('pastor', fn () => Livewire::test(BulkSms::class)->set('body', 'Wa kwanza.')->set('groupIds', [$choir])->call('send')->assertHasNoErrors());

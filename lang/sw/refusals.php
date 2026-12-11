@@ -456,7 +456,8 @@ return [
 
     // ---- an SMS to many people (part 33) ---------------------------------------------------------------------------
     'Write the message to send' => 'Andika ujumbe wa kutuma',
-    'The message is % characters long; the most is 600' => 'Ujumbe una herufi %; mwisho ni 600',
+    'The message is % characters long; the most is 154, so that it goes as one SMS' => 'Ujumbe una herufi %; mwisho ni 154, ili uende kama SMS moja',
+    'The message would take % SMS for some people; shorten it so that it goes as one SMS' => 'Ujumbe ungetumia SMS % kwa baadhi ya watu; ufupishe ili uende kama SMS moja',
     'Choose at least one group, or load a list of phone numbers' => 'Chagua angalau kikundi kimoja, au pakia orodha ya namba za simu',
     'A list holds at most 5,000 phone numbers; send it in parts' => 'Orodha hubeba namba za simu zisizozidi 5,000; itume kwa sehemu',
     'One of the groups chosen is not a group of this church' => 'Kimojawapo cha vikundi vilivyochaguliwa si kikundi cha kanisa hili',

@@ -2980,6 +2980,9 @@ SELECT has_permission('sms.bulk') AS treasurer_may_send;                        
 \set ON_ERROR_STOP 0
 SELECT send_bulk_sms(' ', ARRAY['00000000-0000-0000-0000-000000003310']::uuid[]);                           -- no wording: must ERROR
 SELECT send_bulk_sms('Habari');                                                                             -- nobody chosen: must ERROR
+SELECT send_bulk_sms(repeat('a', 155), ARRAY['00000000-0000-0000-0000-000000003310']::uuid[]);              -- more than 154 characters: must ERROR
+SELECT send_bulk_sms('{{name}} ' || repeat('a', 145), '{}', '[{"name": "Bartholomayonikodemu Juma", "phone": "0755330005"}]');   -- 154 as typed, two SMS with a long name filled in: must ERROR
+SELECT send_bulk_sms('Mkutano ni kesho — saa nne asubuhi kanisani, karibuni nyote na familia zenu wote.', ARRAY['00000000-0000-0000-0000-000000003310']::uuid[]);   -- a long dash is outside the SMS alphabet, so over 70 characters is two SMS: must ERROR
 SELECT send_bulk_sms('Habari', ARRAY['00000000-0000-0000-0000-0000000000d1']::uuid[]);                      -- not a group: must ERROR
 SELECT send_bulk_sms('Habari', '{}', (SELECT jsonb_agg(jsonb_build_object('phone', '07553' || lpad(n::text, 5, '0'))) FROM generate_series(1, 2000) n));   -- more units than the church has: must ERROR
 SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';
