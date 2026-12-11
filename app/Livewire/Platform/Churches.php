@@ -3,7 +3,9 @@
 namespace App\Livewire\Platform;
 
 use App\Livewire\Concerns\StaffScreen;
+use App\Messaging\Providers\EskiProvider;
 use App\Support\Labels;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -83,11 +85,41 @@ class Churches extends Component
         }
     }
 
+    /**
+     * What is left on the platform's own account with the SMS provider, asked of
+     * the provider and kept for five minutes. Only this screen shows it, and this
+     * screen is for platform admins only. Null when SMS do not go through Eski.
+     *
+     * @return ?array{balance: ?string, expires: ?string, error: ?string}
+     */
+    private function providerBalance(): ?array
+    {
+        if (config('messaging.channels.sms') !== 'eski') {
+            return null;
+        }
+
+        return Cache::remember('eski.balance', 300, function () {
+            try {
+                return app(EskiProvider::class)->balance() + ['error' => null];
+            } catch (\Throwable $e) {
+                report($e);
+
+                return ['balance' => null, 'expires' => null, 'error' => $e->getMessage()];
+            }
+        });
+    }
+
+    public function refreshProviderBalance(): void
+    {
+        Cache::forget('eski.balance');
+    }
+
     public function render()
     {
         $db = $this->db();
 
         return view('livewire.platform.churches', [
+            'providerBalance' => $this->providerBalance(),
             'churches' => $db->table('churches as c')->leftJoin('organizations as o', 'o.id', '=', 'c.conference_id')
                 ->selectRaw("c.id, c.name, c.code, c.city, c.is_active, o.short_name as conference,
                     church_setup_status(c.id) ->> 'ready_for_first_receipt' as ready,

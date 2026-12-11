@@ -23,7 +23,7 @@ return [
     ['label' => 'Pledges', 'permission' => 'pledges.manage|receipts.create', 'route' => 'pledges'],
     ['label' => 'Transfers and banking', 'permission' => 'transfers.create|transfers.approve', 'route' => 'transfers'],
     ['label' => 'Account statements', 'permission' => 'ledger.view|transfers.create|transfers.approve|receipts.create', 'route' => 'statements'],
-    ['label' => 'Reconciliation', 'permission' => 'bank.reconcile', 'phase' => 3],
+    ['label' => 'Reconciliation', 'permission' => 'bank.reconcile', 'route' => 'reconciliation'],
     ['label' => 'Fund balances', 'permission' => 'ledger.view', 'route' => 'funds'],
     ['label' => 'Moves between funds', 'permission' => 'funds.transfer.request|funds.transfer.approve', 'route' => 'fund-moves'],
     ['label' => 'Expense requests', 'permission' => 'expenses.request|expenses.approve', 'route' => 'expenses.index'],
@@ -41,6 +41,7 @@ return [
     ['label' => 'Users and roles', 'permission' => 'users.manage', 'route' => 'users.index', 'active' => ['users.*', 'roles.*']],
     ['label' => 'Money accounts', 'permission' => 'settings.manage', 'route' => 'money-accounts.index'],
     ['label' => 'Church settings', 'permission' => 'settings.manage', 'route' => 'settings.church'],
+    ['label' => 'SMS to many people', 'permission' => 'sms.bulk', 'route' => 'bulk-sms'],
     ['label' => 'Message wording', 'permission' => 'notifications.templates', 'route' => 'settings.messages'],
     ['label' => 'Audit log', 'permission' => 'audit.view', 'phase' => 6],
 

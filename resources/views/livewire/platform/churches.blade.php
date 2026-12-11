@@ -11,6 +11,22 @@
 
     <x-notice :notice="$notice" />
 
+    @if ($providerBalance)
+        <div class="card mb-4 flex flex-wrap items-center justify-between gap-3 text-sm" data-test="provider-balance">
+            <div>
+                <h2 class="h2">{{ __('The platform\'s account with Eski SMS') }}</h2>
+                @if ($providerBalance['error'])
+                    <p class="error" role="alert">{{ __('The balance could not be read: :reason', ['reason' => $providerBalance['error']]) }}</p>
+                @else
+                    <p>{{ __('Balance left:') }} <strong>{{ $providerBalance['balance'] }}</strong>
+                        @if ($providerBalance['expires']) · {{ __('expires :date', ['date' => $providerBalance['expires']]) }} @endif</p>
+                @endif
+                <p class="hint">{{ __('Every church\'s SMS go out from this one account. Only platform admins see it.') }}</p>
+            </div>
+            <button type="button" class="btn-light" wire:click="refreshProviderBalance">{{ __('Read it again') }}</button>
+        </div>
+    @endif
+
     @if ($senderRequests->isNotEmpty())
         <div class="card mb-4 border border-amber-200">
             <h2 class="h2 mb-2">{{ __('SMS sender IDs waiting for an answer') }}</h2>
