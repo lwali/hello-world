@@ -7,6 +7,7 @@ use App\Livewire\Auth\ForgotPassword;
 use App\Livewire\Auth\Login;
 use App\Livewire\Auth\SetPassword;
 use App\Livewire\Banking;
+use App\Livewire\Budgets;
 use App\Livewire\Collections;
 use App\Livewire\GoLive;
 use App\Livewire\Groups;
@@ -22,10 +23,16 @@ use App\Livewire\Settings;
 use App\Livewire\Users;
 use App\Messaging\PhoneList;
 use App\People\MemberSheet;
+use App\Reports\BudgetAgainstActual;
+use App\Reports\Download;
+use App\Reports\MemberStatement;
+use App\Reports\Report;
 use App\Support\Language;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Str;
 
 // English or Swahili, from the sign-in page or the frame. A signed-in user's
 // choice is kept by the database (set_my_language, part 29).
@@ -132,6 +139,70 @@ Route::middleware('auth')->group(function () {
         Route::get('/month-close', Ledger\MonthClose::class)->name('month-close');
         Route::get('/reports/treasurer', Reports\TreasurerReport::class)->name('reports.treasurer');
         Route::get('/reports/balances', Reports\CurrentBalances::class)->name('reports.balances');
+
+        // Phase 6: the reports and the budgets. Every figure comes from a database
+        // function that checks the permission itself (parts 31 and 36); a report is
+        // the same tables on the screen, in the Excel file and in the PDF.
+        Route::get('/reports', Reports\Index::class)->name('reports.index');
+        Route::get('/reports/receipts', Reports\PrintReceipts::class)->name('reports.receipts');
+        Route::get('/reports/{report}', Reports\Show::class)->name('reports.show');
+        Route::get('/reports/{report}/download/{format}', function (Request $request, string $report, string $format) {
+            $class = Report::ALL[$report] ?? abort(404);
+            abort_unless(collect($class::PERMISSIONS)->every(fn ($code) => $request->user()->can($code)), 403);
+            $dates = $request->validate(['from' => 'nullable|date_format:Y-m-d', 'to' => 'required|date_format:Y-m-d']);
+            $from = $dates['from'] ?? $dates['to'];
+            $db = DB::connection('staff');
+
+            return Download::respond(
+                (new $class)->document($db, $from, $dates['to']),
+                $format,
+                $report.'-'.($class::RANGE ? $from.'-to-' : '').$dates['to'],
+                (string) $db->table('churches')->where('id', session('church_id'))->value('timezone'),
+            );
+        })->name('reports.download');
+
+        Route::get('/people/{person}/statement', People\Statement::class)->name('people.statement');
+        Route::get('/people/{person}/statement/download/{format}', function (Request $request, string $person, string $format) {
+            abort_unless($request->user()->can('receipts.view') && $request->user()->can('members.view'), 403);
+            $asked = $request->validate([
+                'from' => 'required|date_format:Y-m-d', 'to' => 'required|date_format:Y-m-d|after_or_equal:from', 'basis' => 'nullable|in:sabbath,actual',
+            ]);
+            $db = DB::connection('staff');
+            abort_unless(Str::isUuid($person) && $db->table('people')->where('id', $person)->exists(), 404);
+
+            // a statement is for the giver: it is written in the church's language, not the user's
+            $mine = app()->getLocale();
+            app()->setLocale(Language::ofChurch());
+            try {
+                $data = MemberStatement::figures($db, $person, $asked['from'], $asked['to'], ($asked['basis'] ?? 'sabbath') === 'actual');
+
+                return Download::respond(
+                    MemberStatement::document($data),
+                    $format,
+                    'statement-'.($data['header']['member_number'] ?: $data['header']['name']).'-'.$asked['from'].'-to-'.$asked['to'],
+                    (string) $db->table('churches')->where('id', session('church_id'))->value('timezone'),
+                );
+            } finally {
+                app()->setLocale($mine);
+            }
+        })->name('people.statement.download');
+
+        Route::get('/budgets', Budgets\Index::class)->name('budgets.index');
+        Route::get('/budgets/{budget}', Budgets\Show::class)->name('budgets.show');
+        Route::get('/budgets/{budget}/download/{format}', function (Request $request, string $budget, string $format) {
+            abort_unless($request->user()->can('budgets.manage') || $request->user()->can('budgets.approve') || $request->user()->can('ledger.view'), 403);
+            $asked = $request->validate(['asOf' => 'nullable|date_format:Y-m-d']);
+            $db = DB::connection('staff');
+            abort_unless(Str::isUuid($budget) && $db->table('budgets')->where('id', $budget)->exists(), 404);
+            $data = BudgetAgainstActual::figures($db, $budget, $asked['asOf'] ?? null);
+
+            return Download::respond(
+                BudgetAgainstActual::document($db, $data),
+                $format,
+                'budget-'.$data['name'].'-'.$data['fiscal_year'].'-v'.$data['version'].'-'.$data['as_of'],
+                (string) $db->table('churches')->where('id', session('church_id'))->value('timezone'),
+            );
+        })->name('budgets.download');
 
         // Phase 1: the church's own setup
         Route::get('/users', Users\Index::class)->name('users.index');

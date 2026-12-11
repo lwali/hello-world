@@ -73,6 +73,10 @@ These terms are used throughout. If one of them should be another word, search f
 | Move between funds | Uhamisho kati ya mifuko | | Board minute | Muhtasari wa baraza la kanisa |
 | Treasurer report | Taarifa ya Mhazini | | Current balances | Salio la sasa |
 | Draft | Rasimu | | Entry (in the ledger) | Ingizo |
+| Budget / Version (of a budget) | Bajeti / Toleo | | Budget against actual | Bajeti dhidi ya halisi |
+| Stewardship report | Ripoti ya uwakili | | Giving statement | Taarifa ya matoleo |
+| Collection summary | Muhtasari wa makusanyo | | Business meeting | Mkutano wa mashauri |
+| Income / Expenses | Mapato / Matumizi | | Download | Pakua |
 
 ## Checking that nothing is left in English
 
@@ -101,6 +105,6 @@ lists every sentence the screens show that has no Swahili yet. `php artisan lang
 ## What is not in Swahili yet
 
 - The members spreadsheet template (its column headings and the line of guidance) is in English, because the loader reads the headings. The messages about a sheet are in both languages.
-- Database refusals of steps whose screens are not built yet (reconciliation, budgets, the month and year close, the member app). They are shown in English until their phase adds them.
+- Database refusals of steps whose screens are not built yet (the member app). They are shown in English until their phase adds them.
 - What a person typed (a request's description, a note, a reason) and the notes the database writes into a voucher's trail ("Void requested: ...") are shown as they were written.
 - The names of the platform's services and packages, which the platform admin types.

@@ -179,6 +179,8 @@ class Labels
         'once' => 'Once', 'weekly' => 'Weekly', 'monthly' => 'Monthly', 'quarterly' => 'Quarterly', 'yearly' => 'Yearly',
     ];
 
+    public const BUDGET_STATUS = ['draft' => 'Draft', 'approved' => 'Approved, in force', 'superseded' => 'Replaced by a later version'];
+
     public const PLEDGE_STATUS = ['active' => 'Active', 'fulfilled' => 'Fulfilled', 'cancelled' => 'Withdrawn'];
 
     public const MESSAGE_EVENT = ['receipt_issued' => 'A receipt is issued', 'receipt_voided' => 'A receipt is voided after its message went out'];

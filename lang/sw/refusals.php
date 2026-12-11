@@ -14,7 +14,7 @@
 | lets you do" at the foot.
 |
 | A message that is not here is shown as the database wrote it, in English.
-| This file covers the steps of the screens built so far (Phases 0 to 5, payer floats and moves between funds, SMS to many people, loading and matching statements); each
+| This file covers the steps of the screens built so far (Phases 0 to 5, payer floats and moves between funds, SMS to many people, loading and matching statements, reports and budgets); each
 | later phase adds the messages of its own steps.
 */
 return [
@@ -510,4 +510,42 @@ return [
     'record a bank charge' => 'kurekodi makato ya benki',
     'remove a loaded statement' => 'kuondoa taarifa iliyopakiwa',
     'see a reconciliation' => 'kuona usuluhisho',
+
+    // ---- reports and budgets (part 36) ---------------------------------------------------------------------------
+    'A report covers a year at most' => 'Taarifa inahusu mwaka mmoja tu kwa zaidi',
+    'You do not have permission to see giving statements' => 'Huna ruhusa ya kuona taarifa za matoleo',
+    'Give a period with a start date on or before the end date' => 'Andika kipindi ambacho tarehe ya kuanza haizidi tarehe ya mwisho',
+    'Choose either a teller day closure or a date range (from and to)' => 'Chagua ama siku ya mpokeaji iliyofungwa ama kipindi cha tarehe (kuanzia na hadi)',
+    'Give the budget a name' => 'Ipe bajeti jina',
+    'Give the lines of the budget' => 'Andika mistari ya bajeti',
+    'Choose the fiscal year of the budget' => 'Chagua mwaka wa fedha wa bajeti',
+    'Fiscal year % is closed; a budget cannot be entered for it' => 'Mwaka wa fedha % umefungwa; bajeti haiwezi kuingizwa kwa ajili yake',
+    'There is already a draft of % for %; change that one' => 'Tayari kuna rasimu ya %1 ya mwaka %2; badilisha hiyo',
+    'Budget not found' => 'Bajeti haikupatikana',
+    'Budget % is % and cannot be changed; enter a new version instead' => 'Bajeti %1 iko katika hali ya %2 na haiwezi kubadilishwa; ingiza toleo jipya badala yake',
+    'Budget % cannot go from % to %; enter a new version instead' => 'Bajeti %1 haiwezi kutoka hali ya %2 kwenda %3; ingiza toleo jipya badala yake',
+    'The lines of a budget that is % cannot be changed; enter a new version instead' => 'Mistari ya bajeti iliyo katika hali ya % haiwezi kubadilishwa; ingiza toleo jipya badala yake',
+    'Another budget of the year is already called %' => 'Bajeti nyingine ya mwaka huu tayari inaitwa %',
+    'A budget amount cannot be below zero' => 'Kiasi cha bajeti hakiwezi kuwa chini ya sifuri',
+    'A budget line is for an income or expense account that is in use' => 'Mstari wa bajeti ni wa akaunti ya mapato au ya matumizi inayotumika',
+    'Choose a fund that is in use for each budget line' => 'Chagua mfuko unaotumika kwa kila mstari wa bajeti',
+    'A budget is for the church\'s own funds; % is held for the conference' => 'Bajeti ni ya mifuko ya kanisa lenyewe; % ni fedha za Konferensi',
+    'The department of a budget line was not found' => 'Idara ya mstari wa bajeti haikupatikana',
+    '% in % is in the budget twice; keep one line' => '%1 kwenye %2 imo mara mbili kwenye bajeti; bakiza mstari mmoja',
+    'Only a draft budget can be approved' => 'Ni rasimu ya bajeti tu inayoweza kuidhinishwa',
+    'Only a draft budget can be deleted' => 'Ni rasimu ya bajeti tu inayoweza kufutwa',
+    'You entered this budget yourself; someone else approves it' => 'Uliingiza bajeti hii mwenyewe; mtu mwingine ndiye huidhinisha',
+    'This budget has no lines yet' => 'Bajeti hii bado haina mistari',
+    'The date of a vote cannot be after today' => 'Tarehe ya uamuzi haiwezi kuwa baada ya leo',
+    'Who entered a budget is recorded by entering it' => 'Aliyeingiza bajeti hurekodiwa kwa kuiingiza',
+    'Who approved a budget is recorded by approving it' => 'Aliyeidhinisha bajeti hurekodiwa kwa kuiidhinisha',
+    'A budget starts as a draft; someone with \'budgets.approve\' approves it' => 'Bajeti huanza kama rasimu; mwenye ruhusa ya \'budgets.approve\' ndiye huidhinisha',
+    'see the collection reports' => 'kuona taarifa za makusanyo',
+    'see the stewardship report' => 'kuona ripoti ya uwakili',
+    'see a budget' => 'kuona bajeti',
+    'enter a budget' => 'kuingiza bajeti',
+    'change a budget' => 'kubadilisha bajeti',
+    'delete a budget' => 'kufuta bajeti',
+    'approve a budget' => 'kuidhinisha bajeti',
+    'supersede a budget' => 'kubadilisha bajeti kwa toleo jipya',
 ];

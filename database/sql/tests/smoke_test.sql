@@ -355,7 +355,12 @@ SELECT '00000000-0000-0000-0000-0000000000bd', current_church_id(), id, 'Church 
 INSERT INTO budget_lines (church_id, budget_id, account_id, fund_id, amount)
 SELECT current_church_id(), '00000000-0000-0000-0000-0000000000bd', a.id, f.id, 50000
 FROM ledger_accounts a, funds f WHERE a.code='5100' AND f.code='LOCAL';
+\set ON_ERROR_STOP 0
+UPDATE budgets SET status = 'approved' WHERE id = '00000000-0000-0000-0000-0000000000bd';   -- entered it (part 36): must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';                            -- someone else approves it
 UPDATE budgets SET status = 'approved' WHERE id = '00000000-0000-0000-0000-0000000000bd';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
 INSERT INTO expense_requests (id, church_id, fund_id, description, total_amount, status)
 SELECT '00000000-0000-0000-0000-0000000000e9', current_church_id(), id, 'Electricity Nov', 3000, 'submitted' FROM funds WHERE code='LOCAL';
 INSERT INTO expense_request_lines (church_id, request_id, line_no, category_id, quantity, unit_amount)
@@ -3107,5 +3112,105 @@ SELECT save_statement_layout('00000000-0000-0000-0000-0000000000d3',
 SELECT count(*) AS layouts, min(columns::text) AS columns FROM statement_layouts;        -- 1: the second choice, without the empty reference
 SELECT forget_statement_layout('00000000-0000-0000-0000-0000000000d3');
 SELECT count(*) AS layouts_left FROM statement_layouts;                                   -- 0
+RESET ROLE;
+\echo '--- part 36: the collection reports add up with the Sabbath reports and the Treasurer report; expenses and remittances; stewardship; departments'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT church_today() - 370 AS from36, church_today() AS to36 \gset
+-- per giving, per way of paying, per fund and per Sabbath: the same money
+SELECT (SELECT sum((c ->> 'total')::numeric) FROM jsonb_array_elements(collection_summary(:'from36', :'to36') -> 'categories') c)
+     = (cash_collection_summary(:'from36', :'to36') ->> 'total')::numeric AS giving_equals_ways_of_paying,
+       (cash_collection_summary(:'from36', :'to36') ->> 'total')::numeric
+     = (SELECT sum((f ->> 'collected')::numeric) FROM jsonb_array_elements(treasurer_report(:'from36', :'to36') -> 'funds') f) AS equals_the_treasurer_report,
+       (cash_collection_summary(:'from36', :'to36') ->> 'total')::numeric
+     = (SELECT sum(net_total) FROM v_sabbath_reports WHERE report_date BETWEEN :'from36' AND :'to36') AS equals_the_sabbath_reports;   -- t, t, t
+SELECT (SELECT count(*) FROM collection_receipts(:'from36', :'to36')) AS receipts,
+       (SELECT sum(total_amount) FROM collection_receipts(:'from36', :'to36')) = (SELECT sum(amount) FROM collection_lines(:'from36', :'to36')) AS lines_add_up,
+       (SELECT count(*) FROM collection_receipts(:'from36', :'to36') WHERE status = 'voided' AND void_report_date IS NULL) AS voids_without_a_sabbath;   -- some, t, 0
+-- the expenses of the Treasurer report are what the ledger holds on the expense accounts
+SELECT (SELECT coalesce(sum((x ->> 'amount')::numeric), 0) FROM jsonb_array_elements(d -> 'expenses') x)
+     = (SELECT coalesce(sum(amount), 0) FROM v_ledger WHERE account_type = 'expense' AND source_type <> 'year_end' AND report_date BETWEEN :'from36' AND :'to36') AS expenses_are_the_ledgers,
+       jsonb_array_length(d -> 'remittances') AS remittance_entries
+FROM treasurer_report_details(:'from36', :'to36') d;                                                          -- t
+SELECT (s ->> 'tithe_payers')::int <= (s ->> 'givers')::int AS payers_are_givers,
+       (SELECT sum((m ->> 'tithe')::numeric) FROM jsonb_array_elements(s -> 'months') m)
+     = (SELECT coalesce(sum((p ->> 'tithe')::numeric), 0) FROM jsonb_array_elements(s -> 'people') p) AS months_equal_people
+FROM stewardship_report(:'from36', :'to36') s;                                                                -- t, t
+SELECT bool_and(f ->> 'fund_class' <> 'conference') AS church_funds_only, count(*) > 0 AS has_funds
+FROM jsonb_array_elements(department_totals(:'from36', :'to36') -> 'funds') f;                                -- t, t
+\set ON_ERROR_STOP 0
+SELECT collection_summary('2026-12-31', '2026-12-01');                                                        -- the wrong way round: must ERROR
+SELECT collection_summary('2024-01-01', '2026-12-01');                                                        -- more than a year: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT collection_summary(:'from36', :'to36');                                                                -- a teller: must ERROR
+SELECT count(*) FROM collection_receipts(:'from36', :'to36');                                                 -- a teller: must ERROR
+SELECT stewardship_report(:'from36', :'to36');                                                                -- a teller: must ERROR
+SELECT department_totals(:'from36', :'to36');                                                                 -- a teller: must ERROR
+\set ON_ERROR_STOP 1
+
+\echo '--- part 36: a budget is entered, approved by someone else, replaced by a new version, and compared with actual'
+-- church admin C is an elder for this part, whatever the parts above left them with
+RESET ROLE;
+RESET app.current_user_id;
+INSERT INTO church_user_roles (church_id, user_id, role_id)
+SELECT church_id, '00000000-0000-0000-0000-0000000000a3', id FROM roles
+ WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND name = 'Pastor / Elder'
+ON CONFLICT DO NOTHING;
+SET ROLE tester;
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT id AS fy36 FROM fiscal_years WHERE church_today() BETWEEN start_date AND end_date \gset
+SELECT id AS inc36 FROM ledger_accounts WHERE code = '4100' \gset
+SELECT id AS exp36 FROM ledger_accounts WHERE code = '5100' \gset
+SELECT id AS local36 FROM funds WHERE code = 'LOCAL' \gset
+SELECT id AS tithe36 FROM funds WHERE code = 'TITHE' \gset
+\set ON_ERROR_STOP 0
+SELECT save_budget(NULL, :'fy36', ' ', '[]');                                                                 -- no name: must ERROR
+SELECT save_budget(NULL, :'fy36', 'Smoke budget', jsonb_build_array(jsonb_build_object('account_id', :'inc36', 'fund_id', :'tithe36', 'amount', 5)));   -- conference money: must ERROR
+SELECT save_budget(NULL, :'fy36', 'Smoke budget', jsonb_build_array(jsonb_build_object('account_id', :'local36', 'fund_id', :'local36', 'amount', 5))); -- not an account: must ERROR
+SELECT save_budget(NULL, :'fy36', 'Smoke budget', jsonb_build_array(
+    jsonb_build_object('account_id', :'inc36', 'fund_id', :'local36', 'amount', 5),
+    jsonb_build_object('account_id', :'inc36', 'fund_id', :'local36', 'amount', 6)));                         -- the same line twice: must ERROR
+\set ON_ERROR_STOP 1
+SELECT save_budget(NULL, :'fy36', 'Smoke budget', jsonb_build_array(
+    jsonb_build_object('account_id', :'inc36', 'fund_id', :'local36', 'amount', 1000000),
+    jsonb_build_object('account_id', :'exp36', 'fund_id', :'local36', 'amount', 250000, 'notes', 'Water and power'),
+    jsonb_build_object('account_id', :'exp36', 'fund_id', :'local36', 'amount', 0))) AS b36 \gset
+SELECT name, version, status, lines, income, expenses, created_by_name, is_latest FROM v_budgets WHERE id = :'b36';   -- Smoke budget 1 draft 2 1000000 250000 Treasurer A t
+\set ON_ERROR_STOP 0
+SELECT save_budget(NULL, :'fy36', 'smoke BUDGET', '[]');                                                      -- a draft of it is there: must ERROR
+SELECT approve_budget(:'b36');                                                                                -- entered it: must ERROR
+UPDATE budgets SET status = 'approved' WHERE id = :'b36';                                                     -- nor on the table: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT approve_budget(:'b36');                                                                                -- a teller: must ERROR
+SELECT budget_report(:'b36');                                                                                 -- a teller: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_budget(:'b36', church_today() + 1);                                                            -- a vote tomorrow: must ERROR
+\set ON_ERROR_STOP 1
+SELECT approve_budget(:'b36', church_today(), NULL, 'Board minute 12');
+SELECT status, approved_by_name, board_vote_date = church_today() AS voted_today, notes FROM v_budgets WHERE id = :'b36';   -- approved, Church admin C, t
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+\set ON_ERROR_STOP 0
+SELECT save_budget(:'b36', NULL, 'Smoke budget', '[]');                                                       -- approved: must ERROR
+UPDATE budget_lines SET amount = 1 WHERE budget_id = :'b36';                                                  -- frozen: must ERROR
+SELECT delete_budget(:'b36');                                                                                 -- not a draft: must ERROR
+\set ON_ERROR_STOP 1
+-- against actual: what the ledger holds on the account and fund in the year
+SELECT l ->> 'account_code' AS account, (l ->> 'budgeted')::numeric AS budgeted,
+       (l ->> 'actual')::numeric = (SELECT coalesce(sum(v.amount), 0) FROM v_ledger v JOIN fiscal_years y ON y.id = :'fy36'
+                                     WHERE v.account_id = (l ->> 'account_id')::uuid AND v.fund_id = :'local36' AND v.source_type <> 'year_end'
+                                       AND v.entry_date BETWEEN y.start_date AND church_today()) AS actual_is_the_ledgers,
+       (l ->> 'budgeted')::numeric - (l ->> 'actual')::numeric = (l ->> 'left')::numeric AS left_adds_up
+FROM jsonb_array_elements(budget_report(:'b36') -> 'lines') l ORDER BY 1;                                     -- 4100 1000000 t t; 5100 250000 t t
+SELECT copy_budget(:'b36') AS b36v2 \gset
+SELECT version, status, lines, copied_from_id = :'b36' AS copied FROM v_budgets WHERE id = :'b36v2';          -- 2 draft 2 t
+SELECT status FROM budgets WHERE id = :'b36';                                                                 -- approved: in force until the new one is
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_budget(:'b36v2');
+SELECT version, status, is_latest FROM v_budgets WHERE name = 'Smoke budget' ORDER BY version;                -- 1 superseded f; 2 approved t
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT copy_budget(:'b36v2') AS b36v3 \gset
+SELECT delete_budget(:'b36v3');
+SELECT count(*) AS versions FROM budgets WHERE name = 'Smoke budget';                                         -- 2
 RESET ROLE;
 \echo '=== smoke test finished'

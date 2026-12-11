@@ -15,14 +15,17 @@
                 @if ($person->member_number) <span>{{ __('Member no. :number', ['number' => $person->member_number]) }}</span> @endif
             </p>
         </div>
-        @if ($canManage)
+        @if ($canManage || $canSeeGiving)
             <div class="flex gap-2">
+                @if ($canSeeGiving) <a href="{{ route('people.statement', $person->id) }}" class="btn-light" data-test="statement">{{ __('Giving statement') }}</a> @endif
+                @if ($canManage)
                 <a href="{{ route('people.edit', $person->id) }}" class="btn">{{ __('Change details') }}</a>
                 @if ($person->is_archived)
                     <button type="button" class="btn-light" wire:click="archive(false)">{{ __('Bring back') }}</button>
                 @else
                     <button type="button" class="btn-light" wire:click="archive(true)"
                             wire:confirm="{{ __('Archive this person? They stay on record but are left out of searches.') }}">{{ __('Archive') }}</button>
+                @endif
                 @endif
             </div>
         @endif

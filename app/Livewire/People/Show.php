@@ -336,6 +336,7 @@ class Show extends Component
         return view('livewire.people.show', [
             'person' => $person,
             'canManage' => $this->allowed('members.manage'),
+            'canSeeGiving' => $this->allowed('receipts.view'),
             'addedBy' => $person->is_provisional ? $db->table('users')->where('id', $person->provisional_by)->value('full_name') : null,
             'parents' => $db->table('parent_child as pc')->join('people as o', 'o.id', '=', 'pc.parent_id')
                 ->where('pc.child_id', $id)->selectRaw("o.id, {$name}, pc.relationship_type")->orderBy('o.date_of_birth')->get(),

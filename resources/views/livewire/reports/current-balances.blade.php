@@ -8,6 +8,7 @@
 
     <div class="card mb-4 flex flex-wrap items-end gap-3 print:hidden">
         <x-input label="At the end of" name="date" type="date" live />
+        @include('livewire.reports.partials.downloads', ['key' => 'balances', 'query' => ['to' => $date]])
         <button type="button" class="btn-light" onclick="window.print()">{{ __('Print') }}</button>
     </div>
 

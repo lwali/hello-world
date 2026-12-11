@@ -11,6 +11,7 @@
         <x-input label="Month" name="month" :options="$months" empty="Choose" live />
         <x-input label="From date" name="from" type="date" live />
         <x-input label="To date" name="to" type="date" live />
+        @include('livewire.reports.partials.downloads', ['key' => 'treasurer', 'query' => ['from' => $from, 'to' => $to]])
         <button type="button" class="btn-light" onclick="window.print()">{{ __('Print') }}</button>
     </div>
 
@@ -78,5 +79,46 @@
             </tfoot>
         </table>
         <p class="hint mt-3">{{ __('Held at the end of A is what is owed to the conference. "Other" is money moved between funds and entries made by hand. Opening balances signed off in the period count as held at the start.') }}</p>
+    </div>
+
+    <div class="mt-4 grid gap-4 lg:grid-cols-2">
+        <div class="card overflow-x-auto">
+            <h2 class="h2">{{ __('Expenses') }}</h2>
+            <table class="tbl mt-2">
+                <thead><tr><th>{{ __('Expense account') }}</th><th>{{ __('Fund') }}</th><th class="text-right">{{ __('Amount') }} ({{ $currency }})</th></tr></thead>
+                <tbody>
+                    @forelse ($expenses as $expense)
+                        <tr><td>{{ $expense['account_code'] }} {{ Labels::local(__($expense['account']), $expense['account_local']) }}</td>
+                            <td>{{ Labels::local($expense['fund'], $expense['fund_local']) }}</td>
+                            <td class="text-right tabular-nums">{{ Labels::money($expense['amount']) }}</td></tr>
+                    @empty
+                        <tr><td colspan="3" class="text-slate-600">{{ __('Nothing in this period.') }}</td></tr>
+                    @endforelse
+                </tbody>
+                <tfoot><tr class="font-semibold"><td colspan="2">{{ __('Total') }}</td><td class="text-right tabular-nums" data-test="expenses-total">{{ Labels::money($expensesTotal) }}</td></tr></tfoot>
+            </table>
+        </div>
+
+        <div class="card overflow-x-auto">
+            <h2 class="h2">{{ __('Remittances to the conference') }}</h2>
+            <table class="tbl mt-2">
+                <thead><tr><th>{{ __('Voucher') }}</th><th>{{ __('Date') }}</th><th>{{ __('Reference') }}</th><th class="text-right">{{ __('Amount') }} ({{ $currency }})</th></tr></thead>
+                <tbody>
+                    @forelse ($remittances as $remittance)
+                        <tr><td><a class="link" href="{{ route('payments.show', $remittance['payment_id']) }}">{{ $remittance['voucher_number'] }}</a>
+                                @if ($remittance['is_void']) <span class="badge-red">{{ __('Voided') }}</span> @endif</td>
+                            <td class="whitespace-nowrap">{{ Labels::day($remittance['date']) }}</td>
+                            <td>{{ $remittance['reference'] }}</td>
+                            <td class="text-right tabular-nums">{{ Labels::money($remittance['amount']) }}</td></tr>
+                    @empty
+                        <tr><td colspan="4" class="text-slate-600">{{ __('Nothing in this period.') }}</td></tr>
+                    @endforelse
+                </tbody>
+                <tfoot>
+                    <tr class="font-semibold"><td colspan="3">{{ __('Total') }}</td><td class="text-right tabular-nums" data-test="remitted-total">{{ Labels::money($remittancesTotal) }}</td></tr>
+                    <tr class="font-semibold"><td colspan="3">{{ __('Owed to the conference at the end') }}</td><td class="text-right tabular-nums" data-test="owed">{{ Labels::money($sections[0]['total']['held_at_end']) }}</td></tr>
+                </tfoot>
+            </table>
+        </div>
     </div>
 </div>
