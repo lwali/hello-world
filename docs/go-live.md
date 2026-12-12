@@ -12,6 +12,14 @@ The go-live plan itself (dates, who does what at Mikocheni) is kept outside the 
 - [ ] Give each live church its SMS subscription and SMS units (platform admin, Churches and subscriptions), and answer its sender name request.
 - [ ] Send one test SMS from the live server: `php artisan sms:test <your phone>`.
 
+## The member app (docs/member-app.md)
+
+- [ ] **HTTPS on the live and test sites.** A phone installs the member app and runs its service worker only over HTTPS.
+- [ ] PHP on the server: `upload_max_filesize = 12M` and `post_max_size = 64M` or more, so that a PDF or several photos can be sent in the chat. (The development PC has 2M, enough for photos, which the phone makes smaller first.)
+- [ ] Include `storage/app/private/chat` (the chat's photos and PDFs) in the backups, or point the `chat` disk at object storage.
+- [ ] `php artisan notifications:work` must be running: it also sends any sign-up or password code the app could not send at once.
+- [ ] Give each church its address to join: `https://<site>/m/join/<church code>` (shown on the Member app sign-ups screen).
+
 ## Server
 
 - [ ] The scheduler: `php artisan schedule:run` every minute (the daily fiscal year job).

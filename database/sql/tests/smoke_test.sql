@@ -3212,5 +3212,91 @@ SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
 SELECT copy_budget(:'b36v2') AS b36v3 \gset
 SELECT delete_budget(:'b36v3');
 SELECT count(*) AS versions FROM budgets WHERE name = 'Smoke budget';                                         -- 2
+-- =============================================================================
+-- Part 37: what the member app's screens need
+-- =============================================================================
+\echo '--- part 37: churches to sign up in; a new password by a code on the phone'
+RESET ROLE;
+RESET app.current_church_id;
+RESET app.current_user_id;
+-- the codes asked for earlier in this test do not count against the limits here
+UPDATE member_signup_requests SET created_at = created_at - interval '2 days';
+SET ROLE member_tester;
+SELECT church_code, church_name, language FROM signup_churches() ORDER BY 1;
+SELECT request_member_password_reset('+255713555444') AS pr \gset
+SELECT request_member_password_reset('+255799000000') AS pr_none \gset
+\set ON_ERROR_STOP 0
+SELECT request_member_password_reset('0713555444');                                  -- not international form: must ERROR
+\set ON_ERROR_STOP 1
+RESET ROLE;
+SELECT purpose, status, sms_status, count(*) AS requests FROM member_signup_requests
+WHERE created_at > now() - interval '1 hour' GROUP BY 1, 2, 3;                       -- password_reset code_sent queued 1: only Rehema's
+SET ROLE worker;
+CREATE TEMP TABLE reset_codes AS SELECT * FROM claim_signup_sms();
+SELECT phone, regexp_replace(body, '^[0-9]{6}', '######') AS body FROM reset_codes;
+SELECT count(*) AS marked FROM reset_codes, mark_signup_sms(request_id, true, 'prov-reset');
+RESET ROLE;
+SELECT left(body, 6) AS code_pr FROM reset_codes WHERE request_id = :'pr' \gset
+SELECT lpad(((left(body, 6)::int + 1) % 1000000)::text, 6, '0') AS wrong_pr FROM reset_codes WHERE request_id = :'pr' \gset
+SET ROLE member_tester;
+SELECT outcome FROM verify_member_signup(:'pr', :'code_pr', NULL);                   -- a reset code is not a sign-up code: expired
+SELECT outcome, attempts_left FROM reset_member_password(:'pr', :'wrong_pr', '$2b$12$newhashnewhashnewhashnewhashnewhashnewhashnewhashne');   -- wrong_code, 4
+\set ON_ERROR_STOP 0
+SELECT * FROM reset_member_password(:'pr', :'code_pr', 'plain text');                -- not a hash: must ERROR
+\set ON_ERROR_STOP 1
+SELECT outcome FROM reset_member_password(:'pr', :'code_pr', '$2b$12$newhashnewhashnewhashnewhashnewhashnewhashnewhashne');   -- password_set
+SELECT outcome FROM reset_member_password(:'pr', :'code_pr', '$2b$12$newhashnewhashnewhashnewhashnewhashnewhashnewhashne');   -- used once: expired
+SELECT outcome FROM reset_member_password(:'pr_none', '123456', '$2b$12$newhashnewhashnewhashnewhashnewhashnewhashnewhashne'); -- never existed: expired
+RESET ROLE;
+SELECT password_hash LIKE '$2b$12$newhash%' AS password_changed, failed_login_count, locked_until IS NULL AS not_locked
+FROM users WHERE id = :'rehema_user';                                                -- t 0 t
+
+\echo '--- part 37: the frame of the member app; a member changes their own contact details'
+-- a member of this part's own, whatever the parts above left the others with
+INSERT INTO people (id, church_id, first_name, last_name, phone_mobile, membership_status)
+VALUES ('00000000-0000-0000-0000-000000000e37', '00000000-0000-0000-0000-00000000aaaa', 'Saida', 'Mosi', '+255713700037', 'member');
+INSERT INTO users (id, username, phone, full_name, password_hash, must_change_password)
+VALUES ('00000000-0000-0000-0000-0000000000b7', '+255713700037', '+255713700037', 'Saida Mosi', '$2b$12$abcdefghijklmnopqrstuuJ0s5S1C0mVb2rZJ3uQZ9rJ9t1Q4m6Gm', false);
+INSERT INTO member_logins (church_id, user_id, person_id)
+VALUES ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-0000000000b7', '00000000-0000-0000-0000-000000000e37');
+SELECT church_access('00000000-0000-0000-0000-00000000aaaa') AS church_access;         -- full
+SET ROLE member_tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000b7';
+SELECT church_name, currency_code, language, access, person_name, member_number, can_edit_contact, pending_collections FROM member_frame();
+SELECT update_my_contact('Sai', 'saida@example.org', '0754 000 111', 'Plot 12', NULL, 'Dar es Salaam', NULL, NULL, true);
+SELECT preferred_name, email, phone_alt, city, wants_paper_receipt, phone_mobile FROM v_my_profile;   -- the mobile number is as it was
+SELECT sender_kind, body FROM v_my_messages ORDER BY created_at DESC LIMIT 1;        -- system: Contact details changed ...
+SELECT unread_messages FROM member_frame();                                          -- 1 or more
+SELECT update_my_contact('Sai', 'saida@example.org', '0754 000 111', 'Plot 12', NULL, 'Dar es Salaam', NULL, NULL, true);   -- nothing changed: no second line
+SELECT count(*) AS contact_lines FROM v_my_messages WHERE body LIKE 'Contact details changed%';      -- 1
+SELECT count(*) AS my_groups FROM v_my_groups;                                       -- readable by a member (it was not before this part)
+SELECT count(*) AS pledges_without_category FROM v_my_pledges WHERE campaign_id IS NULL OR category_id IS NULL;   -- 0
+\set ON_ERROR_STOP 0
+SELECT update_my_contact(NULL, 'not-an-email', NULL, NULL, NULL, NULL, NULL, NULL, NULL);   -- must ERROR
+SELECT update_my_contact(NULL, NULL, '123', NULL, NULL, NULL, NULL, NULL, NULL);            -- too short: must ERROR
+SELECT * FROM v_member_logins;                                                       -- the office's list: must ERROR
+SELECT phone_mobile FROM people;                                                     -- no table: must ERROR
+\set ON_ERROR_STOP 1
+RESET ROLE;
+INSERT INTO church_settings (church_id, key, value) VALUES ('00000000-0000-0000-0000-00000000aaaa', 'member_portal.edit_contact', 'false')
+ON CONFLICT (church_id, key) DO UPDATE SET value = excluded.value;
+SET ROLE member_tester;
+SELECT can_edit_contact FROM member_frame();                                         -- f
+\set ON_ERROR_STOP 0
+SELECT update_my_contact('Saida', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);  -- the church keeps these at the office: must ERROR
+\set ON_ERROR_STOP 1
+RESET ROLE;
+DELETE FROM church_settings WHERE key = 'member_portal.edit_contact';
+SELECT count(*) AS audited FROM audit_log WHERE table_name = 'people' AND user_id = '00000000-0000-0000-0000-0000000000b7';   -- 1: who changed what
+
+\echo '--- part 37: the office lists the member logins; a teller does not; a reset is not in the sign-up queue'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT person_name, username, status, source FROM v_member_logins ORDER BY person_name, granted_at;
+SELECT count(*) AS resets_in_the_queue FROM v_member_signup_requests WHERE status = 'password_set';   -- 0
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';
+SELECT count(*) AS teller_sees FROM v_member_logins;                                 -- 0
 RESET ROLE;
 \echo '=== smoke test finished'

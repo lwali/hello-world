@@ -183,6 +183,18 @@ class Labels
 
     public const PLEDGE_STATUS = ['active' => 'Active', 'fulfilled' => 'Fulfilled', 'cancelled' => 'Withdrawn'];
 
+    /** A gift a member entered in the member app (member_collections.status), in the member's and the office's words. */
+    public const MEMBER_GIFT_STATUS = ['pending' => 'Waiting for a teller', 'verified' => 'Received', 'rejected' => 'Not accepted', 'cancelled' => 'Taken back'];
+
+    public const MEMBER_LOGIN_STATUS = ['active' => 'In use', 'suspended' => 'Suspended', 'revoked' => 'Taken away'];
+
+    public const MEMBER_LOGIN_SOURCE = ['office' => 'Given by the office', 'self_signup' => 'Signed up alone'];
+
+    public const SIGNUP_STATUS = [
+        'office_review' => 'Waiting for the office', 'linked' => 'Linked by itself', 'already_linked' => 'Already had access',
+        'completed' => 'Linked by the office', 'rejected' => 'Turned down',
+    ];
+
     public const MESSAGE_EVENT = ['receipt_issued' => 'A receipt is issued', 'receipt_voided' => 'A receipt is voided after its message went out'];
 
     public const MESSAGE_AUDIENCE = ['giver' => 'The giver', 'contact' => 'A parent, guardian or other contact'];

@@ -13,6 +13,11 @@
 
     <x-notice :notice="$notice" />
 
+    @if ($fromMessage)
+        <p class="mb-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900" data-test="from-message">{{ __('This receipt is recorded from what the member sent in the chat. When it is issued, the member is told there.') }}
+            <a class="link" href="{{ route('member-chat') }}">{{ __('Back to the chat') }}</a></p>
+    @endif
+
     @if ($last)
         <div class="mb-4 rounded-md border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-900" role="status" data-test="issued">
             <p>

@@ -44,6 +44,10 @@
                         <span>{{ __('Tell the parents when a child gives, unless other people are named for that child') }}</span></label>
                     <x-input label="A child is anyone younger than" name="minor_age" type="number" min="10" max="25" />
                     <x-input label="Line at the foot of a printed receipt" name="receipt_footer" class="md:col-span-2" />
+                    <label class="flex items-start gap-2 text-sm"><input type="checkbox" class="mt-1" wire:model="member_signup">
+                        <span>{{ __('Members may sign up in the member app alone, with a code sent to their phone') }}</span></label>
+                    <label class="flex items-start gap-2 text-sm"><input type="checkbox" class="mt-1" wire:model="member_edit_contact">
+                        <span>{{ __('Members may change their own contact details in the member app (not their names or mobile number)') }}</span></label>
                 </div>
                 <button type="submit" class="btn">{{ __('Save') }}</button>
             </form>

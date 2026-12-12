@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Auth\Permissions;
 use App\Database\SqlPartMigrator;
 use App\Database\SqlPartRepository;
+use App\Member\MemberSession;
 use App\Messaging\ProviderManager;
 use App\Tenancy\ChurchContext;
 use App\View\FrameComposer;
@@ -30,6 +31,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(Permissions::class);
 
         $this->app->scoped(ChurchContext::class);
+
+        $this->app->scoped(MemberSession::class);
 
         $this->app->singleton(ProviderManager::class);
     }

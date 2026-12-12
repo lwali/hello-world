@@ -38,6 +38,16 @@ return [
             'report' => false,
         ],
 
+        // Photos and PDFs of the members' chat (App\Member\ChatFiles). Private: a file is
+        // shown only through a route that asks the database first. For object storage
+        // later, make this disk an s3 one; the keys already start with the church's id.
+        'chat' => [
+            'driver' => 'local',
+            'root' => storage_path('app/private/chat'),
+            'throw' => true,
+            'report' => false,
+        ],
+
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),

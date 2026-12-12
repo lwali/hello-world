@@ -48,18 +48,8 @@ class Sender
             $count[$result->ok ? 'sent' : 'failed']++;
         }
 
-        foreach ($db->select('select * from claim_signup_sms(?)', [$limit]) as $row) {
-            [, $result] = $this->hand(new OutboundMessage(
-                id: $row->request_id,
-                channel: 'sms',
-                to: $row->phone,
-                body: (string) $row->body,
-                senderId: $row->sender_id,
-            ));
-
-            $db->select('select mark_signup_sms(?, ?, ?)', [$row->request_id, $result->ok ? 'true' : 'false', $result->providerMessageId]);
-
-            $count[$result->ok ? 'sent' : 'failed']++;
+        foreach ($this->sendSignupCodes($limit) as $outcome => $n) {
+            $count[$outcome] += $n;
         }
 
         foreach ($db->select('select * from claim_bulk_sms(?)', [$limit]) as $row) {
@@ -119,6 +109,35 @@ class Sender
             ]);
 
             $count[$report->delivered ? 'delivered' : 'not_delivered']++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * The codes for the member app (sign-up, a new password) that are waiting.
+     * The member app calls this straight after asking for a code, so the member
+     * is not kept waiting for the sender's next round.
+     *
+     * @return array{sent: int, failed: int}
+     */
+    public function sendSignupCodes(int $limit = 50): array
+    {
+        $db = DB::connection('worker');
+        $count = ['sent' => 0, 'failed' => 0];
+
+        foreach ($db->select('select * from claim_signup_sms(?)', [$limit]) as $row) {
+            [, $result] = $this->hand(new OutboundMessage(
+                id: $row->request_id,
+                channel: 'sms',
+                to: $row->phone,
+                body: (string) $row->body,
+                senderId: $row->sender_id,
+            ));
+
+            $db->select('select mark_signup_sms(?, ?, ?)', [$row->request_id, $result->ok ? 'true' : 'false', $result->providerMessageId]);
+
+            $count[$result->ok ? 'sent' : 'failed']++;
         }
 
         return $count;

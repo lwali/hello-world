@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Member\MemberSession;
 use App\Tenancy\ChurchContext;
 use Closure;
 use Illuminate\Http\Request;
@@ -13,7 +14,7 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class EnsureChurchChosen
 {
-    public function __construct(private ChurchContext $context) {}
+    public function __construct(private ChurchContext $context, private MemberSession $member) {}
 
     public function handle(Request $request, Closure $next): Response
     {
@@ -39,7 +40,12 @@ class EnsureChurchChosen
             return redirect()->route('church.choose');
         }
 
-        // No church: a platform admin still gets the frame; anyone else is told.
-        return $user->is_platform_admin ? $next($request) : redirect()->route('church.choose');
+        // No church: a platform admin still gets the frame.
+        if ($user->is_platform_admin) {
+            return $next($request);
+        }
+
+        // A login that is only a member belongs in the member app; anyone else is told.
+        return redirect()->route($this->member->isMember($user->id) ? 'member.home' : 'church.choose');
     }
 }

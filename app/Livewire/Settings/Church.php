@@ -42,6 +42,11 @@ class Church extends Component
 
     public string $receipt_footer = '';
 
+    // the member app: may members sign up alone, and change their own contact details
+    public bool $member_signup = true;
+
+    public bool $member_edit_contact = true;
+
     public string $sender_id = '';
 
     public function mount(): void
@@ -60,6 +65,8 @@ class Church extends Component
         $this->minor_age = (string) ($settings['notifications.minor_age'] ?? 18);
         $this->low_credit_threshold = (string) ($settings['sms.low_credit_threshold'] ?? '');
         $this->receipt_footer = (string) ($settings['receipt.footer'] ?? '');
+        $this->member_signup = (bool) ($settings['member_portal.self_signup'] ?? true);
+        $this->member_edit_contact = (bool) ($settings['member_portal.edit_contact'] ?? true);
         $this->sender_id = (string) $this->db()->table('church_sms_sender_ids')->value('sender_id');
     }
 
@@ -96,6 +103,8 @@ class Church extends Component
             'notifications.minor_age' => (int) $this->minor_age,
             'sms.low_credit_threshold' => $this->low_credit_threshold === '' ? null : (int) $this->low_credit_threshold,
             'receipt.footer' => trim($this->receipt_footer) === '' ? null : trim($this->receipt_footer),
+            'member_portal.self_signup' => $this->member_signup,
+            'member_portal.edit_contact' => $this->member_edit_contact,
         ];
 
         $this->attempt(function () use ($settings) {
