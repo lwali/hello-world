@@ -15,7 +15,12 @@ final class Download
     {
         abort_unless(isset(self::FORMATS[$format]), 404);
 
-        $path = tempnam(sys_get_temp_dir(), 'report');
+        // in the app's own storage, not the system's temporary folder: some servers give the app none it may write to
+        $folder = storage_path('app/reports');
+        if (! is_dir($folder)) {
+            mkdir($folder, 0700, true);
+        }
+        $path = $folder.DIRECTORY_SEPARATOR.Str::uuid().'.'.$format;
         if ($format === 'pdf') {
             PdfFile::write($document, $path, __(':church. Produced :when.', [
                 'church' => $document->church, 'when' => Labels::time(now()->toIso8601String(), $timezone),
