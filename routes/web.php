@@ -14,6 +14,7 @@ use App\Livewire\Groups;
 use App\Livewire\Home;
 use App\Livewire\Households;
 use App\Livewire\Ledger;
+use App\Livewire\MemberApp;
 use App\Livewire\Messages;
 use App\Livewire\Payments;
 use App\Livewire\People;
@@ -21,6 +22,7 @@ use App\Livewire\Platform;
 use App\Livewire\Reports;
 use App\Livewire\Settings;
 use App\Livewire\Users;
+use App\Member\ChatFiles;
 use App\Messaging\PhoneList;
 use App\People\MemberSheet;
 use App\Reports\BudgetAgainstActual;
@@ -43,6 +45,9 @@ Route::post('/language/{code}', function (Request $request, string $code) {
 
     return back();
 })->name('language');
+
+// The member app (a PWA under /m) has its own file.
+require __DIR__.'/member.php';
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', Login::class)->name('login');
@@ -220,6 +225,21 @@ Route::middleware('auth')->group(function () {
                 (string) $db->table('churches')->where('id', session('church_id'))->value('timezone'),
             );
         })->name('budgets.download');
+
+        // Phase 7: the staff side of the member app. Members' gifts wait for a teller,
+        // the treasury office answers the chat, and the office links the sign-ups the
+        // database could not link by itself. Every step is a database function.
+        Route::get('/member-gifts', MemberApp\Gifts::class)->name('member-gifts');
+        Route::get('/member-chat', MemberApp\Inbox::class)->name('member-chat');
+        Route::get('/member-signups', MemberApp\SignUps::class)->name('member-signups');
+        Route::get('/member-chat/file/{attachment}', function (string $attachment) {
+            abort_unless(Str::isUuid($attachment), 404);
+            // row-level security shows the file's record only to this church's users with 'members.chat'
+            $file = DB::connection('staff')->table('member_message_attachments')->where('id', $attachment)->first();
+            abort_if($file === null, 404);
+
+            return ChatFiles::respond($file->storage_key, $file->file_name, $file->content_type);
+        })->name('member-chat.file');
 
         // Phase 1: the church's own setup
         Route::get('/users', Users\Index::class)->name('users.index');

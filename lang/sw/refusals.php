@@ -15,6 +15,7 @@
 |
 | A message that is not here is shown as the database wrote it, in English.
 | This file covers the steps of the screens built so far (Phases 0 to 5, payer floats and moves between funds, SMS to many people, loading and matching statements, reports and budgets, conference goals); each
+| This file covers the steps of the screens built so far (Phases 0 to 5, payer floats and moves between funds, SMS to many people, loading and matching statements, reports and budgets, the member app); each
 | later phase adds the messages of its own steps.
 */
 return [
@@ -562,4 +563,66 @@ return [
     '% has two goals; keep one' => '% una malengo mawili; bakiza moja',
     'set the conference\'s goals' => 'kuweka malengo ya Konferensi',
     'see the conference\'s goals' => 'kuona malengo ya Konferensi',
+    // ---- the member app: what a member is told ---------------------------------
+    'You do not have member access in this church' => 'Huna ruhusa ya mshiriki katika kanisa hili',
+    'Enter the bank or mobile money reference for a % payment' => 'Andika kumbukumbu ya benki au ya fedha za simu kwa malipo ya %',
+    'Reference % has already been receipted' => 'Kumbukumbu % tayari imetolewa risiti',
+    'Reference % is already waiting to be verified' => 'Kumbukumbu % tayari inasubiri kuhakikiwa',
+    'Give at least one category and amount' => 'Andika angalau aina moja ya matoleo na kiasi chake',
+    'Each amount must be more than 0 with at most 2 decimals' => 'Kila kiasi lazima kizidi 0 na kiwe na desimali zisizozidi 2',
+    'Giving category % cannot be chosen in the member app' => 'Aina ya matoleo % haiwezi kuchaguliwa kwenye programu ya washiriki',
+    'Pledge % is not an active pledge of yours' => 'Ahadi % si ahadi yako iliyo hai',
+    'No pending collection of yours with that id' => 'Huna toleo linalosubiri lenye utambulisho huo',
+    'Attach at most 5 files to one message' => 'Ambatisha mafaili yasiyozidi 5 kwa ujumbe mmoja',
+    'A message needs text or an attachment' => 'Ujumbe unahitaji maandishi au kiambatisho',
+    'That collection is not yours' => 'Toleo hilo si lako',
+    'The amount must be more than 0 with at most 2 decimals' => 'Kiasi lazima kizidi 0 na kiwe na desimali zisizozidi 2',
+    'The due date cannot be in the past' => 'Tarehe ya mwisho haiwezi kuwa iliyopita',
+    'You already have a pledge to this campaign; change it, or ask the office if it is locked' => 'Tayari una ahadi kwa kampeni hii; ibadilishe, au iulize ofisi kama imefungwa',
+    'No pledge of yours with that id' => 'Huna ahadi yenye utambulisho huo',
+    'This pledge is locked; ask the church office to change it' => 'Ahadi hii imefungwa; iombe ofisi ya kanisa iibadilishe',
+    'This church changes contact details at the office; please ask the church office' => 'Kanisa hili hubadilisha taarifa za mawasiliano ofisini; tafadhali iulize ofisi ya kanisa',
+    'That does not look like an email address' => 'Hiyo haionekani kuwa anwani ya barua pepe',
+    'The other phone number % is too short' => 'Namba nyingine ya simu % ni fupi mno',
+    'Those details are too long' => 'Taarifa hizo ni ndefu mno',
+    'Church % not found' => 'Kanisa % halikupatikana',
+    'This church does not take sign-ups in the app; please ask the church office' => 'Kanisa hili halipokei wanaojiunga kupitia programu; tafadhali iulize ofisi ya kanisa',
+    'Sign-up is not available for this church right now; please ask the church office' => 'Kujiunga hakupatikani kwa kanisa hili kwa sasa; tafadhali iulize ofisi ya kanisa',
+    'Enter the phone number in international form, such as +255712345678' => 'Andika namba ya simu kwa mfumo wa kimataifa, kama +255712345678',
+    'Too many codes requested; please try again later' => 'Namba nyingi mno za uthibitisho zimeombwa; tafadhali jaribu tena baadaye',
+
+    // ---- the member app: what the database writes in a member's chat -----------
+    'Your collection of % was received as %. The treasury office corrected it: %. Receipt %.' => 'Toleo lako la %1 limepokelewa kama %2. Ofisi ya mhazini imelirekebisha: %3. Risiti %4.',
+    'Your collection of % was received. Receipt %.' => 'Toleo lako la %1 limepokelewa. Risiti %2.',
+    'Your collection of % was not accepted: %. Reply here if you need help.' => 'Toleo lako la %1 halikukubaliwa: %2. Jibu hapa ukihitaji msaada.',
+    'Receipt % issued for %.' => 'Risiti %1 imetolewa kwa %2.',
+    'Contact details changed in the member app: %.' => 'Taarifa za mawasiliano zimebadilishwa kwenye programu ya washiriki: %.',
+
+    // ---- the member app: the office's steps ------------------------------------
+    'You do not have permission to verify member collections' => 'Huna ruhusa ya kuhakiki matoleo ya washiriki',
+    'You do not have permission to verify or reject member collections' => 'Huna ruhusa ya kuhakiki au kukataa matoleo ya washiriki',
+    'Member collection % not found' => 'Toleo la mshiriki % halikupatikana',
+    'This collection is already %' => 'Toleo hili tayari liko katika hali ya %',
+    'Someone other than the member who submitted it must verify it' => 'Mtu mwingine, si mshiriki aliyelituma, ndiye anayepaswa kulihakiki',
+    'Someone other than the member who submitted it must verify or reject it' => 'Mtu mwingine, si mshiriki aliyelituma, ndiye anayepaswa kulihakiki au kulikataa',
+    'Give the member a reason for correcting what they entered' => 'Mweleze mshiriki sababu ya kurekebisha alichoandika',
+    'A correction needs the corrected lines' => 'Marekebisho yanahitaji mistari iliyorekebishwa',
+    'A pledge on a corrected line must be the member\'s own' => 'Ahadi kwenye mstari uliorekebishwa lazima iwe ya mshiriki mwenyewe',
+    'Give the member a reason for the rejection' => 'Mweleze mshiriki sababu ya kukataa',
+    'No pending member collection with that id' => 'Hakuna toleo la mshiriki linalosubiri lenye utambulisho huo',
+    'Receipt % does not match what the member submitted; give a reason to correct it' => 'Risiti % hailingani na alichotuma mshiriki; eleza sababu ya kurekebisha',
+    'You do not have permission to give members a login' => 'Huna ruhusa ya kuwapa washiriki akaunti ya kuingia',
+    'This person already has a member login; revoke it first' => 'Mtu huyu tayari ana akaunti ya mshiriki; iondoe kwanza',
+    'This login is already linked to another person in this church' => 'Akaunti hii tayari imeunganishwa na mtu mwingine katika kanisa hili',
+    'You do not have permission to change member logins' => 'Huna ruhusa ya kubadilisha akaunti za washiriki',
+    'Give a reason to suspend or revoke a member login' => 'Eleza sababu ya kusimamisha au kuondoa akaunti ya mshiriki',
+    'A revoked member login cannot be reinstated; grant a new one' => 'Akaunti ya mshiriki iliyoondolewa hairudishwi; toa mpya',
+    'You do not have permission to use the members\' chat' => 'Huna ruhusa ya kutumia mazungumzo ya washiriki',
+    'This person has no active member login, so they cannot read the chat' => 'Mtu huyu hana akaunti ya mshiriki iliyo hai, kwa hiyo hawezi kusoma mazungumzo',
+    'Conversation % not found in this church' => 'Mazungumzo % hayakupatikana katika kanisa hili',
+    'You do not have permission to complete member sign-ups' => 'Huna ruhusa ya kukamilisha maombi ya kujiunga ya washiriki',
+    'No sign-up waiting for the office with that id' => 'Hakuna ombi la kujiunga linalosubiri ofisi lenye utambulisho huo',
+    'Person % cannot be given a member login' => 'Mtu % hawezi kupewa akaunti ya mshiriki',
+    'You do not have permission to reject member sign-ups' => 'Huna ruhusa ya kukataa maombi ya kujiunga ya washiriki',
+    'A receipt can only be recorded from a message the member sent' => 'Risiti inaweza kurekodiwa tu kutokana na ujumbe uliotumwa na mshiriki',
 ];

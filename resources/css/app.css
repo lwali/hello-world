@@ -4,6 +4,9 @@
 @source '../../app/Livewire';
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 
+/* hidden until Alpine has started */
+[x-cloak] { display: none !important; }
+
 @layer components {
     .field { @apply block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus:border-teal-600 focus:outline-none focus:ring-1 focus:ring-teal-600; }
     .label { @apply mb-1 block text-sm font-medium text-slate-700; }

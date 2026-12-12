@@ -54,6 +54,8 @@ return [
 
     // Fields a screen validates without naming them: the property's name, in Swahili.
     'attributes' => [
+        'code' => 'namba ya uthibitisho',
+        'files' => 'mafaili',
         'username' => 'jina la mtumiaji',
         'password' => 'nenosiri',
         'current' => 'nenosiri la sasa',

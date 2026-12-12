@@ -10,6 +10,7 @@ use App\Support\Phone;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
@@ -71,6 +72,14 @@ class Desk extends Component
     /** The receipt just issued: id, number, total, giver, messages held. */
     public ?array $last = null;
 
+    /**
+     * The member's chat message (a photo of a slip, a forwarded SMS) this receipt is
+     * recorded from (part 10). When the receipt is issued the database tells the
+     * member in the chat.
+     */
+    #[Locked]
+    public ?string $fromMessage = null;
+
     public function mount(): void
     {
         $this->receiptDate = $this->today();
@@ -79,6 +88,18 @@ class Desk extends Component
         // "Issue the corrected receipt" on a voided receipt starts from what it said
         if ($from = request()->query('from')) {
             $this->startFrom((string) $from);
+        }
+
+        // "Record a receipt" on a message in the members' chat starts with that member
+        $message = (string) request()->query('message');
+        if (Str::isUuid($message) && $this->allowed('members.chat')) {
+            $sent = $this->db()->table('member_messages as m')->join('member_conversations as c', 'c.id', '=', 'm.conversation_id')
+                ->where('m.id', $message)->where('m.sender_kind', 'member')->first(['m.id', 'c.person_id']);
+            if ($sent) {
+                $this->fromMessage = $sent->id;
+                $this->pick($sent->person_id);
+                $this->method = 'mobile_money';
+            }
         }
 
         $this->chooseAccount();
@@ -288,6 +309,7 @@ class Desk extends Component
             'notes' => $this->notes,
             'report_date' => $this->reportDate,
             'report_date_reason' => $this->reportDate === '' ? null : $this->reportReason,
+            'member_message_id' => $this->payerType === 'person' ? $this->fromMessage : null,
         ]);
 
         $done = $this->attempt(function () use ($values, $lines, $id, &$number) {
@@ -319,7 +341,7 @@ class Desk extends Component
 
         // ready for the next giver: the batch, the method and the account stay
         $this->unpick();
-        $this->reset('payerName', 'reference', 'referenceDate', 'systematic', 'reportDate', 'reportReason', 'notes', 'adding');
+        $this->reset('payerName', 'reference', 'referenceDate', 'systematic', 'reportDate', 'reportReason', 'notes', 'adding', 'fromMessage');
         $this->lines = [$this->blankLine()];
     }
 
