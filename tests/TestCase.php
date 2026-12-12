@@ -9,6 +9,7 @@ use Closure;
 use Database\Seeders\DatabaseSeeder as Demo;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 
 /**
  * Tests run on PostgreSQL with the real SQL parts installed. The test database
@@ -24,6 +25,9 @@ abstract class TestCase extends BaseTestCase
         parent::setUp();
 
         $this->withoutVite();
+
+        // No test may reach a real SMS gateway or any other outside service.
+        Http::preventStrayRequests();
 
         if (! self::$installed) {
             if (! str_ends_with((string) config('database.connections.owner.database'), '_test')) {

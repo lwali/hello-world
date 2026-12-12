@@ -13,7 +13,12 @@ use Throwable;
  * message to the channel's provider, and reports back with mark_notification().
  * Retries and their timing are the database's (attempts, next_attempt_at).
  * Sign-up codes for the member app go the same way through claim_signup_sms()
- * and mark_signup_sms().
+ * and mark_signup_sms(), and an SMS to many people through claim_bulk_sms() and
+ * mark_bulk_sms() (part 33).
+ *
+ * checkDeliveries() asks the provider afterwards whether each sent SMS reached
+ * the phone: claim_delivery_checks() says which to ask about and when, and
+ * mark_delivery() records the answer.
  */
 class Sender
 {
@@ -57,6 +62,65 @@ class Sender
             $count[$result->ok ? 'sent' : 'failed']++;
         }
 
+        foreach ($db->select('select * from claim_bulk_sms(?)', [$limit]) as $row) {
+            [$provider, $result] = $this->hand(new OutboundMessage(
+                id: $row->recipient_id,
+                channel: 'sms',
+                to: $row->phone,
+                body: (string) $row->body,
+                senderId: $row->sender_id,
+            ));
+
+            $db->select(
+                'select mark_bulk_sms(?, ?, ?, ?, ?, ?)',
+                [$row->recipient_id, $result->ok ? 'true' : 'false', $provider, $result->providerMessageId, $result->error, $result->cost]
+            );
+
+            $count[$result->ok ? 'sent' : 'failed']++;
+        }
+
+        return $count;
+    }
+
+    /**
+     * Ask the providers that keep delivery reports about the SMS the database hands out.
+     *
+     * @return array{delivered: int, not_delivered: int, waiting: int}
+     */
+    public function checkDeliveries(int $limit = 50): array
+    {
+        $count = ['delivered' => 0, 'not_delivered' => 0, 'waiting' => 0];
+        $names = $this->providers->reportingDelivery();
+
+        if ($names === []) {
+            return $count;
+        }
+
+        $db = DB::connection('worker');
+        $rows = $db->select('select * from claim_delivery_checks(?::text[], ?)', ['{'.implode(',', $names).'}', $limit]);
+
+        foreach ($rows as $row) {
+            try {
+                $report = $this->providers->named($row->provider)->delivery($row->provider_message_id);
+            } catch (Throwable $e) {
+                report($e);
+                $report = null;      // asked again later
+            }
+
+            if ($report === null) {
+                $count['waiting']++;
+
+                continue;
+            }
+
+            $db->select('select mark_delivery(?, ?, ?, ?, ?)', [
+                $row->kind, $row->id, $report->delivered ? 'true' : 'false',
+                $report->at?->format('Y-m-d H:i:sP'), $report->detail,
+            ]);
+
+            $count[$report->delivered ? 'delivered' : 'not_delivered']++;
+        }
+
         return $count;
     }
 
@@ -66,7 +130,7 @@ class Sender
         $name = null;
 
         try {
-            $provider = $this->providers->forChannel($message->channel);
+            $provider = $this->providers->forMessage($message);
             $name = $provider->name();
 
             return [$name, $provider->send($message)];

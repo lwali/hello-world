@@ -150,7 +150,7 @@ class Receipt extends Component
                 ->get(['l.line_no', 'l.amount', 'l.memo', 'c.name', 'c.name_local', 'pc.name as campaign']),
             'messages' => $db->table('notification_outbox')->where('receipt_id', $receipt->id)->orderBy('created_at')
                 ->get(['id', 'event_type', 'channel', 'audience', 'recipient_name', 'recipient_address', 'rendered_body', 'status',
-                    'cancelled_reason', 'attempts', 'last_error', 'sent_at', 'resend_of', 'created_at']),
+                    'cancelled_reason', 'attempts', 'last_error', 'sent_at', 'delivered_at', 'delivery_status', 'resend_of', 'created_at']),
             'prints' => $db->table('receipt_prints as x')->leftJoin('users as u', 'u.id', '=', 'x.printed_by')
                 ->where('x.receipt_id', $receipt->id)->orderBy('x.copy_number')
                 ->get(['x.copy_number', 'x.reason', 'x.printed_at', 'x.run_id', 'u.full_name']),

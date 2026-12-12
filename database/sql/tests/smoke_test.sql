@@ -1,4 +1,4 @@
--- Smoke test: run on a fresh database after 001-031 as a superuser.
+-- Smoke test: run on a fresh database after 001-033 as a superuser.
 -- Sabbath report dates are tested at the end; that part expects to run after Saturday 5 December 2026.
 -- Creates roles "tester", "worker" and "member_tester". Lines marked must ERROR are expected to fail.
 \set ON_ERROR_STOP 1
@@ -2960,5 +2960,152 @@ SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';
 SELECT reject_fund_transfer(:'ft33', 'Needs a board vote');
 SELECT status, rejection_reason, refused_by_name FROM v_fund_transfers WHERE id = :'ft33';                  -- rejected, Needs a board vote, Elder B
 SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+\echo '--- part 33: an SMS to many people (groups and a list), its units, stopping it; delivery reports'
+SELECT sms_phone('0712 000 001') AS local_number, sms_phone('+255 712-000-001') AS international, sms_phone('712000001') AS without_zero,
+       sms_phone('12345') IS NULL AS too_short, sms_phone('0712000001', 'KE') AS kenya;                     -- 255712000001 x3, t, 254712000001
+INSERT INTO people (id, church_id, first_name, last_name, phone_mobile) VALUES
+ ('00000000-0000-0000-0000-000000003301', current_church_id(), 'Bulk', 'One',      '0755 330 001'),
+ ('00000000-0000-0000-0000-000000003302', current_church_id(), 'Bulk', 'Two',      '+255755330002'),
+ ('00000000-0000-0000-0000-000000003303', current_church_id(), 'Bulk', 'Nophone',  NULL),
+ ('00000000-0000-0000-0000-000000003304', current_church_id(), 'Bulk', 'Badphone', '12345');
+INSERT INTO groups (id, church_id, group_type_id, name)
+SELECT '00000000-0000-0000-0000-000000003310', current_church_id(), id, 'Bulk choir' FROM group_types WHERE name = 'Department';
+INSERT INTO group_memberships (church_id, group_id, person_id, role_id)
+SELECT current_church_id(), '00000000-0000-0000-0000-000000003310', p.id, (SELECT id FROM group_roles WHERE name = 'Member')
+FROM people p WHERE p.first_name = 'Bulk';
+\set list33 '[{"name": "Guest Three", "phone": "0755330003"}, {"name": "Same As One", "phone": "255755330001"}, {"phone": "0755330004"}]'
+SELECT recipients, units, enough, has_sms_service, no_phone, bad_phone, no_name, duplicates
+FROM bulk_sms_preview('Habari {{name}}, mkutano ni kesho saa nne.', ARRAY['00000000-0000-0000-0000-000000003310']::uuid[], :'list33');   -- 3, 3, t, t, 1, 1, 1, 1
+SELECT has_permission('sms.bulk') AS treasurer_may_send;                                                    -- t
+\set ON_ERROR_STOP 0
+SELECT send_bulk_sms(' ', ARRAY['00000000-0000-0000-0000-000000003310']::uuid[]);                           -- no wording: must ERROR
+SELECT send_bulk_sms('Habari');                                                                             -- nobody chosen: must ERROR
+SELECT send_bulk_sms(repeat('a', 155), ARRAY['00000000-0000-0000-0000-000000003310']::uuid[]);              -- more than 154 characters: must ERROR
+SELECT send_bulk_sms('{{name}} ' || repeat('a', 145), '{}', '[{"name": "Bartholomayonikodemu Juma", "phone": "0755330005"}]');   -- 154 as typed, two SMS with a long name filled in: must ERROR
+SELECT send_bulk_sms('Mkutano ni kesho — saa nne asubuhi kanisani, karibuni nyote na familia zenu wote.', ARRAY['00000000-0000-0000-0000-000000003310']::uuid[]);   -- a long dash is outside the SMS alphabet, so over 70 characters is two SMS: must ERROR
+SELECT send_bulk_sms('Habari', ARRAY['00000000-0000-0000-0000-0000000000d1']::uuid[]);                      -- not a group: must ERROR
+SELECT send_bulk_sms('Habari', '{}', (SELECT jsonb_agg(jsonb_build_object('phone', '07553' || lpad(n::text, 5, '0'))) FROM generate_series(1, 2000) n));   -- more units than the church has: must ERROR
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';
+SELECT send_bulk_sms('Habari', ARRAY['00000000-0000-0000-0000-000000003310']::uuid[]);                      -- a teller: must ERROR
+SELECT * FROM bulk_sms_preview('Habari', ARRAY['00000000-0000-0000-0000-000000003310']::uuid[]);            -- a teller: must ERROR
+\set ON_ERROR_STOP 1
+SELECT count(*) AS a_teller_sees FROM bulk_sms;                                                             -- 0
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
+SELECT coalesce(sum(units), 0) AS units33 FROM sms_credit_ledger \gset
+SELECT send_bulk_sms('Habari {{name}}, mkutano ni kesho saa nne.', ARRAY['00000000-0000-0000-0000-000000003310']::uuid[], :'list33', 'wageni.xlsx') AS bulk33 \gset
+SELECT audience, recipient_count, units, left_out, waiting, sms_sender_id, requested_by_name FROM v_bulk_sms WHERE id = :'bulk33';   -- Bulk choir; list wageni.xlsx, 3, 3, one of each reason, 3
+SELECT name, phone, body FROM bulk_sms_recipients WHERE bulk_sms_id = :'bulk33' ORDER BY phone;             -- One, Two, Guest Three with their first names in the wording
+SELECT bulk_sms_units_waiting() AS units_waiting;                                                           -- 3
+RESET ROLE;
+SET ROLE worker;
+SELECT recipient_id AS r33a FROM claim_bulk_sms(1) \gset
+SELECT recipient_id AS r33b FROM claim_bulk_sms(1) \gset
+SELECT recipient_id AS r33c FROM claim_bulk_sms(1) \gset
+SELECT count(*) AS nothing_left_to_claim FROM claim_bulk_sms(10);                                           -- 0
+SELECT mark_bulk_sms(:'r33a', true, 'eski', 'eski-33a', NULL, 1);
+SELECT mark_bulk_sms(:'r33b', true, 'eski', 'eski-33b', NULL, 1);
+SELECT mark_bulk_sms(:'r33b', true, 'eski', 'eski-33b', NULL, 1);                                           -- reported twice: charged once
+SELECT mark_bulk_sms(:'r33c', false, 'eski', NULL, 'Eski 500: no reason given');
+SELECT count(*) AS too_soon_to_ask FROM claim_delivery_checks(ARRAY['eski']);                               -- 0: asked a minute after sending
+RESET ROLE;
+UPDATE bulk_sms_recipients SET sent_at = now() - interval '2 minutes' WHERE bulk_sms_id = :'bulk33' AND status = 'sent';
+SET ROLE worker;
+SELECT kind, count(*) FROM claim_delivery_checks(ARRAY['eski']) GROUP BY kind;                              -- bulk, 2
+SELECT count(*) AS not_asked_again_at_once FROM claim_delivery_checks(ARRAY['eski']);                       -- 0
+SELECT mark_delivery('bulk', :'r33a', true, now());
+SELECT mark_delivery('bulk', :'r33b', false, NULL, 'EXPIRED');
+RESET ROLE;
+-- a receipt message that was sent gets its delivery report the same way, and is not charged again
+SELECT id AS out33 FROM notification_outbox WHERE channel = 'sms' AND status = 'sent' ORDER BY created_at LIMIT 1 \gset
+UPDATE notification_outbox SET provider = 'eski', provider_message_id = 'eski-out33', sent_at = now() - interval '2 minutes' WHERE id = :'out33';
+SELECT count(*) AS charged33 FROM sms_credit_ledger WHERE outbox_id = :'out33' \gset
+SET ROLE worker;
+SELECT kind, provider_message_id FROM claim_delivery_checks(ARRAY['eski']);                                 -- notification, eski-out33
+SELECT mark_delivery('notification', :'out33', true, now() - interval '1 minute');
+RESET ROLE;
+SELECT status, delivery_status, delivered_at < now() AS has_the_time, delivery_checks,
+       (SELECT count(*) FROM sms_credit_ledger WHERE outbox_id = :'out33') = :'charged33' AS not_charged_again
+FROM notification_outbox WHERE id = :'out33';                                                               -- delivered, delivered, t, 1, t
+SET ROLE tester;
+SELECT sent, delivered, not_delivered, waiting, failed, units_used FROM v_bulk_sms WHERE id = :'bulk33';    -- 2, 1, 1, 1, 0, 2
+SELECT coalesce(sum(units), 0) - :'units33' AS units_used_by_the_two_sent FROM sms_credit_ledger;           -- -2
+SELECT cancel_bulk_sms(:'bulk33') AS stopped;                                                               -- 1: the one that failed and was waiting for another try
+SELECT waiting, cancelled, cancelled_by_name FROM v_bulk_sms WHERE id = :'bulk33';                          -- 0, 1, Treasurer A
+\set ON_ERROR_STOP 0
+SELECT cancel_bulk_sms(:'bulk33');                                                                          -- nothing left to stop: must ERROR
+\set ON_ERROR_STOP 1
+RESET ROLE;
+\echo '--- part 34: a statement is loaded as one step, matched by a close reference, set aside, and compared with the books'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+\set lines34 '[{"date":"2026-12-04","description":"BRANCH DEPOSIT SLIP-77 MIKOCHENI","reference":"99120477","amount":20000,"balance":120000},{"date":"2026-12-04","description":"LEVY","amount":-25,"balance":119975},{"date":"2026-12-04","description":"LEVY","amount":-25,"balance":119950},{"date":"2026-12-05","description":"INWARD TRANSFER","reference":"IN-5501","amount":4500,"balance":124450}]'
+\set ON_ERROR_STOP 0
+SELECT load_statement('00000000-0000-0000-0000-0000000000d3', :'lines34'::jsonb, 'nbc', 'december.xlsx');       -- teller: must ERROR
+INSERT INTO statement_lines (church_id, money_account_id, statement_date, reference, amount)
+VALUES (current_church_id(), '00000000-0000-0000-0000-0000000000d3', '2026-12-04', 'T-1', 1);               -- nor by hand: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT load_statement('00000000-0000-0000-0000-0000000000d1', :'lines34'::jsonb, 'nbc');                       -- a drawer has no statement: must ERROR
+SELECT load_statement('00000000-0000-0000-0000-0000000000d3', :'lines34'::jsonb, 'nbc', 'december.xlsx', NULL, NULL, NULL, 100000, 999);   -- does not add up: must ERROR
+SELECT load_statement('00000000-0000-0000-0000-0000000000d3', '[{"date":"2026-12-04","amount":0}]'::jsonb, 'nbc');  -- an amount of zero: must ERROR
+\set ON_ERROR_STOP 1
+SELECT load_statement('00000000-0000-0000-0000-0000000000d3', :'lines34'::jsonb, 'nbc', 'december.xlsx', NULL, NULL, NULL, 100000, 124450) AS loaded34 \gset
+SELECT :'loaded34'::jsonb - 'import_id' AS loaded;                    -- 4 lines, 4 new, 0 already loaded, 1 matched (SLIP-77 is in the description)
+SELECT (:'loaded34'::jsonb ->> 'import_id') AS import34 \gset
+SELECT load_statement('00000000-0000-0000-0000-0000000000d3', :'lines34'::jsonb, 'nbc', 'december again.xlsx') - 'import_id' AS loaded_again;   -- 0 new, 4 already loaded
+SELECT l.description, l.amount, s.occurrence, l.status, l.matched_how, l.matched_number FROM v_statement_lines l
+  JOIN statement_lines s USING (id) WHERE l.import_id = :'import34' ORDER BY l.line_no;   -- the deposit matched by a close reference; the two levies are occurrence 1 and 2
+SELECT id AS dep34 FROM statement_lines WHERE import_id = :'import34' AND line_no = 1 \gset
+SELECT id AS levy34 FROM statement_lines WHERE import_id = :'import34' AND line_no = 2 \gset
+SELECT id AS in34 FROM statement_lines WHERE import_id = :'import34' AND line_no = 4 \gset
+\set ON_ERROR_STOP 0
+UPDATE statement_lines SET amount = 1 WHERE id = :'in34';                                   -- the bank's word: must ERROR
+DELETE FROM statement_lines WHERE id = :'dep34';                                            -- matched: must ERROR
+SELECT remove_statement_load(:'import34');                                                  -- a line is matched: must ERROR
+SELECT unmatch_statement_line(:'dep34', ' ');                                               -- no reason: must ERROR
+SELECT set_statement_line_aside(:'dep34', 'not ours');                                      -- matched: must ERROR
+SELECT set_statement_line_aside(:'in34', '');                                               -- no reason: must ERROR
+\set ON_ERROR_STOP 1
+SELECT set_statement_line_aside(:'in34', 'Paid in by mistake; the bank will take it back');
+SELECT status, set_aside_reason FROM v_statement_lines WHERE id = :'in34';                  -- set_aside
+\set ON_ERROR_STOP 0
+SELECT record_bank_charge(:'in34');                                                         -- set aside: must ERROR
+\set ON_ERROR_STOP 1
+SELECT restore_statement_line(:'in34');
+SELECT set_statement_lines_aside('00000000-0000-0000-0000-0000000000d3', '2026-12-05', 'Before the church started here') AS set_aside;   -- the unmatched lines before 5 December
+SELECT record_type, record_number, same_reference FROM statement_line_candidates(:'in34');  -- none: nothing of 4,500 is recorded
+SELECT unmatch_statement_line(:'dep34', 'Matched to the wrong slip');
+SELECT record_type, same_reference FROM statement_line_candidates(:'dep34');                -- receipt, t
+SELECT journal_entry_id AS entry34 FROM statement_line_candidates(:'dep34') LIMIT 1 \gset
+\set ON_ERROR_STOP 0
+SELECT match_statement_line(:'in34', :'entry34');                                           -- 4,500 is not 20,000: must ERROR
+\set ON_ERROR_STOP 1
+SELECT match_statement_line(:'dep34', :'entry34');
+SELECT status, matched_how, note FROM v_statement_lines WHERE id = :'dep34';                -- matched, confirmed, Matched to the wrong slip
+SELECT r ->> 'statement_balance' AS statement, (r -> 'not_in_books' ->> 'count') AS lines_not_in_books,
+       (r -> 'set_aside' ->> 'count') AS set_aside, r ->> 'unexplained' AS unexplained
+FROM statement_reconciliation('00000000-0000-0000-0000-0000000000d3') AS r;               -- 124450.00 ...
+SELECT record_type, record_number, on_statement FROM v_bank_records
+ WHERE money_account_id = '00000000-0000-0000-0000-0000000000d3' AND journal_entry_id = :'entry34';   -- receipt, t
+SELECT file_name, line_count, new_line_count, matched_count, matched_now, unmatched_now FROM v_statement_imports;   -- december.xlsx 4, 4, 1, 1, 1
+RESET ROLE;
+\echo '--- part 35: the columns of another bank''s statement are kept for the account'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+\set ON_ERROR_STOP 0
+SELECT save_statement_layout('00000000-0000-0000-0000-0000000000d3', '{"date":"Txn Date","amount":"Amount"}');     -- teller: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT save_statement_layout('00000000-0000-0000-0000-0000000000d3', '{"amount":"Amount"}');                        -- no date: must ERROR
+SELECT save_statement_layout('00000000-0000-0000-0000-0000000000d3', '{"date":"Txn Date","money_in":"Deposits"}');  -- money in without money out: must ERROR
+SELECT save_statement_layout('00000000-0000-0000-0000-0000000000d3', '{"date":"D","amount":"A","colour":"C"}');     -- not a column of a statement: must ERROR
+SELECT save_statement_layout('00000000-0000-0000-0000-0000000000d1', '{"date":"D","amount":"A"}');                  -- a drawer has no statement: must ERROR
+\set ON_ERROR_STOP 1
+SELECT save_statement_layout('00000000-0000-0000-0000-0000000000d3', '{"date":"Txn Date","amount":"Amount","dr_cr":"Type"}');
+SELECT save_statement_layout('00000000-0000-0000-0000-0000000000d3',
+       '{"date":"Txn Date","money_in":"Deposits","money_out":"Withdrawals","reference":" ","balance":"Running Bal"}');
+SELECT count(*) AS layouts, min(columns::text) AS columns FROM statement_layouts;        -- 1: the second choice, without the empty reference
+SELECT forget_statement_layout('00000000-0000-0000-0000-0000000000d3');
+SELECT count(*) AS layouts_left FROM statement_layouts;                                   -- 0
 RESET ROLE;
 \echo '=== smoke test finished'

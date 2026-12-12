@@ -14,7 +14,7 @@
 | lets you do" at the foot.
 |
 | A message that is not here is shown as the database wrote it, in English.
-| This file covers the steps of the screens built so far (Phases 0 to 5, payer floats and moves between funds); each
+| This file covers the steps of the screens built so far (Phases 0 to 5, payer floats and moves between funds, SMS to many people, loading and matching statements); each
 | later phase adds the messages of its own steps.
 */
 return [
@@ -453,4 +453,61 @@ return [
     'reject moving money between funds' => 'kukataa uhamisho wa fedha kati ya mifuko',
     'ask to reverse a move between funds' => 'kuomba uhamisho kati ya mifuko utenguliwe',
     'reverse a move between funds' => 'kutengua uhamisho kati ya mifuko',
+
+    // ---- an SMS to many people (part 33) ---------------------------------------------------------------------------
+    'Write the message to send' => 'Andika ujumbe wa kutuma',
+    'The message is % characters long; the most is 154, so that it goes as one SMS' => 'Ujumbe una herufi %; mwisho ni 154, ili uende kama SMS moja',
+    'The message would take % SMS for some people; shorten it so that it goes as one SMS' => 'Ujumbe ungetumia SMS % kwa baadhi ya watu; ufupishe ili uende kama SMS moja',
+    'Choose at least one group, or load a list of phone numbers' => 'Chagua angalau kikundi kimoja, au pakia orodha ya namba za simu',
+    'A list holds at most 5,000 phone numbers; send it in parts' => 'Orodha hubeba namba za simu zisizozidi 5,000; itume kwa sehemu',
+    'One of the groups chosen is not a group of this church' => 'Kimojawapo cha vikundi vilivyochaguliwa si kikundi cha kanisa hili',
+    'This church has no active SMS subscription' => 'Kanisa hili halina usajili wa SMS ulio hai',
+    'Nobody chosen has a mobile phone number the message can go to' => 'Hakuna aliyechaguliwa mwenye namba ya simu ya mkononi ambayo ujumbe unaweza kwenda',
+    'This message needs % SMS units and the church has % to use; ask for a top-up first' => 'Ujumbe huu unahitaji SMS %1 na kanisa lina %2 za kutumia; omba salio liongezwe kwanza',
+    'No such message to many people in this church' => 'Hakuna ujumbe wa watu wengi kama huo katika kanisa hili',
+    'Nothing is left to stop: every SMS of this message has gone out or was already stopped' => 'Hakuna kilichobaki cha kusitisha: kila SMS ya ujumbe huu imekwisha toka au ilikwisha sitishwa',
+    'Messages that were sent are a permanent record and cannot be deleted' => 'Jumbe zilizotumwa ni kumbukumbu ya kudumu na haziwezi kufutwa',
+    'send an SMS to many people' => 'kutuma SMS kwa watu wengi',
+    'stop an SMS to many people' => 'kusitisha SMS ya watu wengi',
+
+    // ---- loading and matching a bank or M-Pesa statement (part 34) -------------------------------------------------
+    'You do not have permission to reconcile statements' => 'Huna ruhusa ya kufanya usuluhisho wa taarifa',
+    'A statement is loaded for a bank or mobile money account; % is neither' => 'Taarifa hupakiwa kwa akaunti ya benki au ya fedha za simu; % si mojawapo',
+    'Say which layout the statement has' => 'Taja mpangilio wa taarifa',
+    'The statement has no lines' => 'Taarifa haina mistari',
+    'This statement is for account %; % is account %' => 'Taarifa hii ni ya akaunti %1; %2 ni akaunti %3',
+    'Every statement line needs its date and an amount that is not zero' => 'Kila mstari wa taarifa unahitaji tarehe yake na kiasi kisicho sifuri',
+    'The statement has a line dated %, which is after today' => 'Taarifa ina mstari wa tarehe %, ambayo ni baada ya leo',
+    'The statement does not add up: it opens with % and its lines come to %, but it closes with %' => 'Taarifa haijumlishi sawa: inaanza na %1 na mistari yake inafikia %2, lakini inaishia na %3',
+    'That loaded statement was not found' => 'Taarifa hiyo iliyopakiwa haikupatikana',
+    '% of its lines are matched; undo those matches before removing the statement' => 'Mistari yake % imeoanishwa; tengua uoanishaji huo kabla ya kuondoa taarifa',
+    'A matched statement line cannot be removed; undo the match first' => 'Mstari wa taarifa uliooanishwa hauwezi kuondolewa; tengua uoanishaji kwanza',
+    'A statement line is the bank\'s own record and cannot be changed' => 'Mstari wa taarifa ni kumbukumbu ya benki yenyewe na hauwezi kubadilishwa',
+    'Statement line not found' => 'Mstari wa taarifa haukupatikana',
+    'This statement line is already reconciled' => 'Mstari huu wa taarifa umekwisha oanishwa',
+    'This statement line is set aside; bring it back first' => 'Mstari huu wa taarifa umewekwa kando; urudishe kwanza',
+    'This statement line is not matched' => 'Mstari huu wa taarifa haujaoanishwa',
+    'This statement line is not set aside' => 'Mstari huu wa taarifa haujawekwa kando',
+    'That record is not a receipt, transfer or payment of this account' => 'Kumbukumbu hiyo si risiti, uhamisho wala malipo ya akaunti hii',
+    '% is already matched to another statement line' => '% imekwisha oanishwa na mstari mwingine wa taarifa',
+    'The amounts differ: the statement shows % and % is %' => 'Kiasi kinatofautiana: taarifa inaonyesha %1 na %2 ni %3',
+    'This line was recorded as a bank charge; the charge is in the ledger and the match stays with it' => 'Mstari huu ulirekodiwa kama makato ya benki; makato yamo kwenye leja na uoanishaji unabaki nayo',
+    'Give a reason for undoing the match' => 'Eleza sababu ya kutengua uoanishaji',
+    'Give a reason for setting the line aside' => 'Eleza sababu ya kuweka mstari kando',
+    'Give the date before which the lines are set aside' => 'Taja tarehe ambayo mistari ya kabla yake inawekwa kando',
+    'A charge is money out; this line is money in' => 'Makato ni fedha zinazotoka; mstari huu ni fedha zilizoingia',
+    'A voucher or transfer already carries this reference; match it instead of recording a charge' => 'Hati ya malipo au uhamisho tayari una kumbukumbu hii; uoanishe badala ya kurekodi makato',
+    'Say which fund bears the charge' => 'Taja mfuko utakaobeba makato',
+    'The chart of accounts has no bank charges account (system tag bank_charges)' => 'Orodha ya akaunti haina akaunti ya makato ya benki (alama ya mfumo bank_charges)',
+    'The fund % holds %, which is less than the charge of %; choose another fund to bear it' => 'Mfuko %1 una %2, ambazo ni pungufu ya makato ya %3; chagua mfuko mwingine wa kuyabeba',
+    'Say which column of the statement is which' => 'Taja safu wima ipi ya taarifa ni ipi',
+    'A statement has no column called %' => 'Taarifa haina safu wima iitwayo %',
+    'Say which column holds the date' => 'Taja safu wima yenye tarehe',
+    'Say which columns hold the money in and the money out, or the one column that holds the amount' => 'Taja safu wima zenye fedha zilizoingia na zilizotoka, au safu wima moja yenye kiasi',
+    'load or reconcile a statement' => 'kupakia au kusuluhisha taarifa',
+    'load a statement' => 'kupakia taarifa',
+    'reconcile a statement' => 'kusuluhisha taarifa',
+    'record a bank charge' => 'kurekodi makato ya benki',
+    'remove a loaded statement' => 'kuondoa taarifa iliyopakiwa',
+    'see a reconciliation' => 'kuona usuluhisho',
 ];

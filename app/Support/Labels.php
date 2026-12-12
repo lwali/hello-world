@@ -124,6 +124,15 @@ class Labels
         'opening_balance' => 'Opening balance', 'manual' => 'Journal entry', 'year_end' => 'Year end',
     ];
 
+    /** How a line of a loaded bank or mobile money statement came to be matched (v_statement_lines, part 34). */
+    public const MATCHED_HOW = [
+        'reference' => 'by the same reference', 'close_reference' => 'by a close reference',
+        'confirmed' => 'chosen by hand', 'charge' => 'recorded as a charge',
+    ];
+
+    /** What the statement is matched to (v_bank_records). */
+    public const BANK_RECORD = ['receipt' => 'Receipt', 'transfer' => 'Transfer', 'payment' => 'Payment voucher'];
+
     /** One word per idea: an expense request and a voucher wait, are approved, are paid. */
     public const REQUEST_STATUS = [
         'draft' => 'Draft', 'submitted' => 'Waiting for approval', 'approved' => 'Approved', 'rejected' => 'Refused',
@@ -159,6 +168,12 @@ class Labels
     ];
 
     public const CHANNEL = ['sms' => 'SMS', 'email' => 'Email', 'whatsapp' => 'WhatsApp'];
+
+    /** Why someone was left out of an SMS to many people (bulk_sms_audience, part 33). */
+    public const SMS_LEFT_OUT = [
+        'no_phone' => 'with no mobile phone on record', 'bad_phone' => 'with a number that is not a phone number',
+        'opted_out' => 'who asked for no SMS', 'no_name' => 'with no name in the list', 'duplicate' => 'with a phone already in the list',
+    ];
 
     public const PLEDGE_FREQUENCY = [
         'once' => 'Once', 'weekly' => 'Weekly', 'monthly' => 'Monthly', 'quarterly' => 'Quarterly', 'yearly' => 'Yearly',

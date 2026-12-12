@@ -131,7 +131,9 @@
                             <td class="whitespace-pre-line">{{ $message->rendered_body }}</td>
                             <td><span class="{{ in_array($message->status, ['sent', 'delivered']) ? 'badge-green' : (in_array($message->status, ['failed', 'cancelled']) ? 'badge-red' : 'badge-amber') }}">{{ Labels::of('MESSAGE_STATUS', $message->status) }}</span>
                                 @if ($message->cancelled_reason) <div class="text-xs text-slate-500">{{ $message->cancelled_reason }}</div> @endif
-                                @if ($message->status === 'failed' && $message->last_error) <div class="text-xs text-slate-500">{{ $message->last_error }}</div> @endif</td>
+                                @if ($message->delivery_status === 'not_delivered') <span class="badge-red">{{ __('Not delivered') }}</span> @endif
+                                @if ($message->status === 'delivered' && $message->delivered_at) <div class="text-xs text-slate-500">{{ Labels::time($message->delivered_at, $tz) }}</div> @endif
+                                @if (($message->status === 'failed' || $message->delivery_status === 'not_delivered') && $message->last_error) <div class="text-xs text-slate-500">{{ $message->last_error }}</div> @endif</td>
                             <td class="text-right">
                                 @if ($canResend && (in_array($message->status, ['sent', 'delivered']) || ($message->status === 'failed' && $message->attempts >= 5)))
                                     @if ($resending === $message->id)
