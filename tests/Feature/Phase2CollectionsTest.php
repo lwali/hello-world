@@ -431,6 +431,10 @@ class Phase2CollectionsTest extends TestCase
         if ($sabbath > $this->today()) {
             $this->markTestSkipped('The latest Sabbath is already closed in this test database.');
         }
+        if ($sabbath === $this->today()) {
+            // run on a Sabbath, the receipts the other tests issued today are reported today, and their open batches are in the way
+            $this->markTestSkipped('Today is the Sabbath being closed: the other tests\' receipts of today are in the way.');
+        }
 
         $receipt = $this->issue('teller1', [['TITHE', '2000']], self::GRACE, ['receiptDate' => $sabbath]);
         $this->assertSame($sabbath, $this->receipt($receipt)->report_date);
