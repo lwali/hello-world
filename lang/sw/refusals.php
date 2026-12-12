@@ -625,4 +625,10 @@ return [
     'Person % cannot be given a member login' => 'Mtu % hawezi kupewa akaunti ya mshiriki',
     'You do not have permission to reject member sign-ups' => 'Huna ruhusa ya kukataa maombi ya kujiunga ya washiriki',
     'A receipt can only be recorded from a message the member sent' => 'Risiti inaweza kurekodiwa tu kutokana na ujumbe uliotumwa na mshiriki',
+
+    // ---- the audit log (part 39) ----------------------------------------------------------------------------------
+    'Give the period of the audit log, from its first day to its last' => 'Andika kipindi cha kumbukumbu za ukaguzi, kuanzia siku yake ya kwanza hadi ya mwisho',
+    'The audit log is shown for a year at most' => 'Kumbukumbu za ukaguzi huonyeshwa kwa mwaka mmoja tu kwa zaidi',
+    'An action of the audit log is INSERT, UPDATE or DELETE' => 'Kitendo cha kumbukumbu za ukaguzi ni INSERT, UPDATE au DELETE',
+    'see the audit log' => 'kuona kumbukumbu za ukaguzi',
 ];

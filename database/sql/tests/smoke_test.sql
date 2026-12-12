@@ -3357,4 +3357,30 @@ SELECT count(*) AS resets_in_the_queue FROM v_member_signup_requests WHERE statu
 SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a5';
 SELECT count(*) AS teller_sees FROM v_member_logins;                                 -- 0
 RESET ROLE;
+\echo '--- part 39: the audit log is read only with audit.view; a change shows what changed; a secret is never shown'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT count(*) AS rows_a_teller_sees FROM audit_log;                                                         -- 0: the table itself is closed
+\set ON_ERROR_STOP 0
+SELECT count(*) FROM audit_trail(church_today() - 30, church_today());                                        -- a teller: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT count(*) FROM audit_trail(church_today(), church_today() - 1);                                         -- the wrong way round: must ERROR
+SELECT count(*) FROM audit_trail(church_today() - 500, church_today());                                       -- more than a year: must ERROR
+SELECT count(*) FROM audit_trail(church_today() - 30, church_today(), NULL, NULL, 'TRUNCATE');                -- not an action: must ERROR
+\set ON_ERROR_STOP 1
+SELECT count(*) > 0 AS the_treasurer_reads_it FROM audit_log;                                                 -- t
+SELECT id AS fy39 FROM fiscal_years WHERE church_today() BETWEEN start_date AND end_date \gset
+SELECT save_budget(NULL, :'fy39', 'Audit one', '[]') AS b39 \gset
+SELECT save_budget(:'b39', NULL, 'Audit two', '[]', 'A note') IS NOT NULL AS renamed;
+SELECT delete_budget(:'b39');
+SELECT action, user_name, changed -> 'name' AS name_changed, changed ? 'created_at' AS has_time_stamp
+FROM audit_trail(church_today() - 1, church_today() + 1, 'budgets', NULL, NULL, :'b39') ORDER BY id;          -- INSERT; UPDATE {"new": "Audit two", "old": "Audit one"} f; DELETE
+SELECT count(*) AS found_by_search FROM audit_trail(church_today() - 1, church_today() + 1, 'budgets', NULL, NULL, NULL, 'audit TWO');   -- 2: the change and the delete
+SELECT (SELECT count(*) FROM audit_trail(church_today() - 1, church_today() + 1, NULL, NULL, NULL, NULL, NULL, NULL, 3)) AS limited,
+       (SELECT count(*) > 0 FROM audit_trail_tables(church_today() - 1, church_today() + 1) WHERE table_name = 'budgets') AS budgets_listed,
+       (SELECT count(*) > 0 FROM audit_trail_users(church_today() - 1, church_today() + 1) WHERE user_name = 'Treasurer A') AS treasurer_listed;   -- 3, t, t
+SELECT audit_changed('{"password_hash": "a", "full_name": "A", "updated_at": "1"}', '{"password_hash": "b", "full_name": "A", "updated_at": "2"}') AS masked,
+       audit_shown('{"mfa_secret": "abc", "name": "N"}') AS shown;                                           -- the hash as ***, no time stamp; the secret as ***
+RESET ROLE;
 \echo '=== smoke test finished'
