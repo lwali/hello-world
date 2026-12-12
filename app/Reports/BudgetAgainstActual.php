@@ -73,8 +73,21 @@ final class BudgetAgainstActual
             ]);
         }
 
-        $document->note(__('By the actual date of each entry. "Budget to date" is the share of the year that has passed (:percent%) of the year\'s budget.', [
-            'percent' => number_format((float) $data['share_of_year'] * 100, 1),
+        // month by month: what was planned for each month beside what the month brought
+        $table = $document->table(__('Month by month'))
+            ->column(__('Month'))->column(__('Income budgeted').' ('.$document->currency.')', Table::MONEY)->column(__('Earned'), Table::MONEY)
+            ->column(__('Expenses budgeted'), Table::MONEY)->column(__('Spent'), Table::MONEY);
+        $sum = ['income_budget' => 0.0, 'income_actual' => 0.0, 'expense_budget' => 0.0, 'expense_actual' => 0.0];
+        foreach ($data['months'] as $month) {
+            foreach ($sum as $key => $value) {
+                $sum[$key] += (float) $month[$key];
+            }
+            $table->row([Labels::day($month['start'], 'F Y'), $month['income_budget'], $month['income_actual'], $month['expense_budget'], $month['expense_actual']]);
+        }
+        $table->total([__('Total'), $sum['income_budget'], $sum['income_actual'], $sum['expense_budget'], $sum['expense_actual']]);
+
+        $document->note(__('By the actual date of each entry. "Budget to date" is the budget of the months up to and including :month. A line that was not typed month by month is split into equal monthly portions.', [
+            'month' => Labels::day($data['as_of'], 'F Y'),
         ]));
 
         return $document;

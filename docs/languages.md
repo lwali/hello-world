@@ -74,6 +74,7 @@ These terms are used throughout. If one of them should be another word, search f
 | Treasurer report | Taarifa ya Mhazini | | Current balances | Salio la sasa |
 | Draft | Rasimu | | Entry (in the ledger) | Ingizo |
 | Budget / Version (of a budget) | Bajeti / Toleo | | Budget against actual | Bajeti dhidi ya halisi |
+| Conference goals | Malengo ya Konferensi | | Month by month | Mwezi kwa mwezi |
 | Stewardship report | Ripoti ya uwakili | | Giving statement | Taarifa ya matoleo |
 | Collection summary | Muhtasari wa makusanyo | | Business meeting | Mkutano wa mashauri |
 | Income / Expenses | Mapato / Matumizi | | Download | Pakua |

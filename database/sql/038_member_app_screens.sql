@@ -1,6 +1,6 @@
 -- =============================================================================
--- SDA Church Treasury App — Part 37: what the member app's screens need.
--- Target: PostgreSQL 14+ (tested on 16). Run after 036.
+-- SDA Church Treasury App — Part 38: what the member app's screens need.
+-- Target: PostgreSQL 14+ (tested on 16). Run after 037.
 --
 -- Written with the Phase 7 screens (the member app, a PWA, and the staff
 -- screens that answer it). Parts 9, 10, 11, 13 and 14 already hold the member's

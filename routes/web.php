@@ -26,6 +26,7 @@ use App\Member\ChatFiles;
 use App\Messaging\PhoneList;
 use App\People\MemberSheet;
 use App\Reports\BudgetAgainstActual;
+use App\Reports\ConferenceGoals;
 use App\Reports\Download;
 use App\Reports\MemberStatement;
 use App\Reports\Report;
@@ -193,6 +194,22 @@ Route::middleware('auth')->group(function () {
         })->name('people.statement.download');
 
         Route::get('/budgets', Budgets\Index::class)->name('budgets.index');
+        // The conference's goals for tithe and offerings, kept beside the budget (part 37).
+        Route::get('/budgets/goals', Budgets\Goals::class)->name('budgets.goals');
+        Route::get('/budgets/goals/download/{format}', function (Request $request, string $format) {
+            abort_unless($request->user()->can('budgets.manage') || $request->user()->can('budgets.approve') || $request->user()->can('ledger.view'), 403);
+            $asked = $request->validate(['year' => 'required|uuid', 'asOf' => 'nullable|date_format:Y-m-d']);
+            $db = DB::connection('staff');
+            abort_unless($db->table('fiscal_years')->where('id', $asked['year'])->exists(), 404);
+            $data = ConferenceGoals::figures($db, $asked['year'], $asked['asOf'] ?? null);
+
+            return Download::respond(
+                ConferenceGoals::document($db, $data),
+                $format,
+                'conference-goals-'.$data['fiscal_year'].'-'.$data['as_of'],
+                (string) $db->table('churches')->where('id', session('church_id'))->value('timezone'),
+            );
+        })->name('budgets.goals.download');
         Route::get('/budgets/{budget}', Budgets\Show::class)->name('budgets.show');
         Route::get('/budgets/{budget}/download/{format}', function (Request $request, string $budget, string $format) {
             abort_unless($request->user()->can('budgets.manage') || $request->user()->can('budgets.approve') || $request->user()->can('ledger.view'), 403);

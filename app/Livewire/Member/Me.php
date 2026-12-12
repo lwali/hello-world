@@ -12,7 +12,7 @@ use Livewire\Component;
 
 /**
  * The member's own details as the church holds them, the contact details they
- * may change themselves (update_my_contact, part 37; a church can turn that
+ * may change themselves (update_my_contact, part 38; a church can turn that
  * off), the language, the password, and installing the app on the phone.
  */
 #[Layout('layouts.member')]

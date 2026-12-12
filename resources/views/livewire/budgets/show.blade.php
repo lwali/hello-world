@@ -61,12 +61,31 @@
                                     </select>
                                 </td>
                                 <td>
-                                    <input type="text" inputmode="decimal" class="field-sm w-36 text-right" wire:model.blur="lines.{{ $i }}.amount" aria-label="{{ __('Amount for the year') }}">
+                                    @if ($line['byMonth'])
+                                        <p class="w-36 py-1.5 text-right font-medium tabular-nums" data-test="year-{{ $i }}">{{ Labels::money(array_sum(array_map(fn ($m) => (float) str_replace([',', ' '], '', (string) $m), $line['months']))) }}</p>
+                                    @else
+                                        <input type="text" inputmode="decimal" class="field-sm w-36 text-right" wire:model.blur="lines.{{ $i }}.amount" aria-label="{{ __('Amount for the year') }}">
+                                    @endif
                                     @error("lines.$i.amount") <p class="error" role="alert">{{ $message }}</p> @enderror
+                                    <button type="button" class="link text-xs" wire:click="byMonth({{ $i }})">{{ $line['byMonth'] ? __('One amount for the year') : __('Month by month') }}</button>
                                 </td>
                                 <td><input type="text" class="field-sm min-w-32" wire:model="lines.{{ $i }}.notes" aria-label="{{ __('Note') }}"></td>
                                 <td><button type="button" class="link" wire:click="removeLine({{ $i }})">{{ __('Remove') }}</button></td>
                             </tr>
+                            @if ($line['byMonth'])
+                                <tr wire:key="months-{{ $i }}" class="bg-slate-50" data-test="months-{{ $i }}">
+                                    <td colspan="6">
+                                        <div class="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-12">
+                                            @foreach ($monthNames as $m => $monthName)
+                                                <label class="block text-xs text-slate-600">{{ $monthName }}
+                                                    <input type="text" inputmode="decimal" class="field-sm text-right" wire:model.blur="lines.{{ $i }}.months.{{ $m }}">
+                                                    @error("lines.$i.months.$m") <span class="error" role="alert">{{ $message }}</span> @enderror
+                                                </label>
+                                            @endforeach
+                                        </div>
+                                    </td>
+                                </tr>
+                            @endif
                         @endforeach
                     </tbody>
                 </table>
@@ -76,7 +95,8 @@
                 <button type="submit" class="btn">{{ __('Save the draft') }}</button>
                 <button type="button" class="btn-danger" wire:click="delete" wire:confirm="{{ __('Delete this draft? Its lines are deleted with it.') }}">{{ __('Delete the draft') }}</button>
             </div>
-            <p class="hint mt-2">{{ __('A budget is for the church\'s own funds; tithe and conference offerings are not budgeted. A line with no department counts everything on its account and fund.') }}
+            <p class="hint mt-2">{{ __('A budget is for the church\'s own funds; tithe and conference offerings have their goals under Conference goals. A line with no department counts everything on its account and fund.') }}
+                {{ __('A line is one amount for the year, split into equal monthly portions, unless you type it month by month.') }}
                 {{ __('Save before someone else approves it: they approve what is saved.') }}</p>
         </form>
     @endif

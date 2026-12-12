@@ -14,6 +14,7 @@
 | lets you do" at the foot.
 |
 | A message that is not here is shown as the database wrote it, in English.
+| This file covers the steps of the screens built so far (Phases 0 to 5, payer floats and moves between funds, SMS to many people, loading and matching statements, reports and budgets, conference goals); each
 | This file covers the steps of the screens built so far (Phases 0 to 5, payer floats and moves between funds, SMS to many people, loading and matching statements, reports and budgets, the member app); each
 | later phase adds the messages of its own steps.
 */
@@ -549,6 +550,19 @@ return [
     'approve a budget' => 'kuidhinisha bajeti',
     'supersede a budget' => 'kubadilisha bajeti kwa toleo jipya',
 
+    // ---- a budget month by month and the conference's goals (part 37) --------------------------------------------
+    'Give the months as one amount for each month of the year' => 'Andika miezi kama kiasi kimoja kwa kila mwezi wa mwaka',
+    'Give one amount for each of the % months of the year' => 'Andika kiasi kimoja kwa kila mmoja wa miezi % ya mwaka',
+    'A month\'s amount cannot be below zero' => 'Kiasi cha mwezi hakiwezi kuwa chini ya sifuri',
+    'Choose the fiscal year of the goals' => 'Chagua mwaka wa fedha wa malengo',
+    'Fiscal year % is closed; its goals cannot be changed' => 'Mwaka wa fedha % umefungwa; malengo yake hayawezi kubadilishwa',
+    'Give the goals of the year' => 'Andika malengo ya mwaka',
+    'A goal cannot be below zero' => 'Lengo haliwezi kuwa chini ya sifuri',
+    'The fund of a goal was not found' => 'Mfuko wa lengo haukupatikana',
+    'A goal of the conference is for money held for the conference; % is the church\'s own and belongs in the budget' => 'Lengo la Konferensi ni la fedha za Konferensi; % ni wa kanisa lenyewe na unapaswa kuwa kwenye bajeti',
+    '% has two goals; keep one' => '% una malengo mawili; bakiza moja',
+    'set the conference\'s goals' => 'kuweka malengo ya Konferensi',
+    'see the conference\'s goals' => 'kuona malengo ya Konferensi',
     // ---- the member app: what a member is told ---------------------------------
     'You do not have member access in this church' => 'Huna ruhusa ya mshiriki katika kanisa hili',
     'Enter the bank or mobile money reference for a % payment' => 'Andika kumbukumbu ya benki au ya fedha za simu kwa malipo ya %',

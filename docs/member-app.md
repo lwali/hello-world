@@ -10,7 +10,7 @@ It was built so that an installed app (from the Play Store or App Store) can fol
 
 | Piece | Where | What a later app does with it |
 |---|---|---|
-| Everything a member may see or do | The database: the `v_my_*` views and the member functions of parts 9, 10, 11, 13, 14 and 37, reached through the database role `member_app` only | Nothing changes. A native app's API calls the same views and functions |
+| Everything a member may see or do | The database: the `v_my_*` views and the member functions of parts 9, 10, 11, 13, 14 and 38, reached through the database role `member_app` only | Nothing changes. A native app's API calls the same views and functions |
 | The pages | Routes under `/m` (`routes/member.php`), screens in `app/Livewire/Member`, pages in `resources/views/livewire/member`, their own layouts (`layouts/member*.blade.php`) | A wrapped app (Trusted Web Activity on Android, or a Capacitor shell on Android and iPhone) opens `/m` as it is. A fully native app replaces only this layer |
 | Installing and "no connection" | `/m/manifest.webmanifest`, `/m/sw.js` (scope `/m/`), `/m/offline`, the icons in `public/member` | A wrapped app keeps them; a native app does not need them |
 | Sign-in | The sign-in service shared with the staff app (`App\Auth\SignIn`) and a session | A native app would get a token from the same service |

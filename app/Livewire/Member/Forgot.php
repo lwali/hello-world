@@ -15,7 +15,7 @@ use Livewire\Component;
 
 /**
  * A member who forgot their password sets a new one with a code sent to their
- * phone (part 37). The first step answers the same way whatever the number is.
+ * phone (part 38). The first step answers the same way whatever the number is.
  */
 #[Layout('layouts.member-guest')]
 #[Title('Forgot your password?')]

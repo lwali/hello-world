@@ -27,6 +27,11 @@
                         <td class="whitespace-nowrap"><a class="link font-medium" href="{{ route('budgets.index') }}">{{ __('Budget against actual') }}</a></td>
                         <td class="text-slate-600">{{ __('What was planned for the year beside what was earned and spent. Open a budget under Budgets.') }}</td>
                     </tr>
+                    <tr data-test="report-goals">
+                        <td class="w-8 text-slate-500"></td>
+                        <td class="whitespace-nowrap"><a class="link font-medium" href="{{ route('budgets.goals') }}">{{ __('Conference goals') }}</a></td>
+                        <td class="text-slate-600">{{ __('The conference\'s goals for tithe and offerings beside what was collected, for the year and month by month.') }}</td>
+                    </tr>
                 @endif
             </tbody>
         </table>

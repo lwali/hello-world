@@ -362,4 +362,133 @@ class Phase6ReportsBudgetsTest extends TestCase
         $this->onScreen('treasurer', fn () => Livewire::test(Budgets\Show::class, ['budget' => $third])->call('delete')->assertRedirect());
         $this->assertNull($budget(3));
     }
+
+    public function test_a_budget_line_is_typed_month_by_month_or_split_into_equal_portions(): void
+    {
+        $db = $this->owner();
+        $name = 'Monthly budget '.substr(md5((string) microtime(true)), 0, 6);
+        $year = $db->table('fiscal_years')->where('church_id', Demo::CHURCH_A)->whereRaw('church_today(church_id) between start_date and end_date')->first();
+        $fund = $db->table('funds')->where('church_id', Demo::CHURCH_A)->where('code', 'LOCAL')->value('id');
+        $account = fn (string $code) => $db->table('ledger_accounts')->where('church_id', Demo::CHURCH_A)->where('code', $code)->value('id');
+        $id = $this->asUser('treasurer', fn () => DatabaseFunction::value('save_budget', [null, $year->id, $name, '[]']));
+
+        $this->onScreen('treasurer', function () use ($id, $fund, $account) {
+            $screen = Livewire::test(Budgets\Show::class, ['budget' => $id])
+                // one amount for the year
+                ->set('lines.0.accountId', $account('5200'))->set('lines.0.fundId', $fund)->set('lines.0.amount', '1000')
+                // month by month: opening the months starts from equal portions of what is typed
+                ->call('addLine')
+                ->set('lines.1.accountId', $account('5300'))->set('lines.1.fundId', $fund)->set('lines.1.amount', '120000')
+                ->call('byMonth', 1)->assertSet('lines.1.byMonth', true)->assertSet('lines.1.months.0', '10,000.00')->assertSet('lines.1.months.11', '10,000.00')
+                ->set('lines.1.months.0', 'much')->call('save')->assertHasErrors('lines.1.months.0')
+                ->set('lines.1.months.0', '40000')->set('lines.1.months.1', '')
+                ->call('save')->assertHasNoErrors()->assertSee('The draft is saved.');
+            // the year's amount is what the months add up to: 40,000 + 0 + ten months of 10,000
+            $lines = collect($screen->get('lines'))->keyBy('accountId');
+            $this->assertSame('140,000.00', $lines[$account('5300')]['amount']);
+            $this->assertTrue($lines[$account('5300')]['byMonth']);
+            $this->assertSame('0.00', $lines[$account('5300')]['months'][1]);
+            $this->assertFalse($lines[$account('5200')]['byMonth']);
+        });
+
+        $months = fn (string $code) => $db->table('v_budget_line_months as m')->join('budget_lines as l', 'l.id', '=', 'm.budget_line_id')
+            ->where('l.budget_id', $id)->where('l.account_id', $account($code))->orderBy('m.period_no')->pluck('m.amount')->map(fn ($a) => (float) $a)->all();
+        $this->assertSame([40000.0, 0.0, 10000.0, 10000.0, 10000.0, 10000.0, 10000.0, 10000.0, 10000.0, 10000.0, 10000.0, 10000.0], $months('5300'));
+        // 1,000 does not divide by twelve: the last month takes the cents
+        $this->assertSame([83.33, 83.33, 83.33, 83.33, 83.33, 83.33, 83.33, 83.33, 83.33, 83.33, 83.33, 83.37], $months('5200'));
+
+        // budget to date is the budget of the months up to and including the month asked for
+        $march = substr($year->start_date, 0, 4).'-03-15';
+        $report = $this->report('treasurer', 'budget_report(?, ?)', [$id, $march]);
+        $line = fn (string $code) => collect($report['lines'])->firstWhere('account_code', $code);
+        $this->assertEqualsWithDelta(50000, (float) $line('5300')['budget_to_date'], 0.001);
+        $this->assertEqualsWithDelta(249.99, (float) $line('5200')['budget_to_date'], 0.001);
+        $this->assertTrue($line('5300')['by_month']);
+        $this->assertCount(12, $report['months']);
+        $this->assertEqualsWithDelta(141000, array_sum(array_column($report['months'], 'expense_budget')), 0.001);
+        $this->assertEqualsWithDelta(40083.33, (float) $report['months'][0]['expense_budget'], 0.001);
+        $this->assertNull($report['months'][11]['expense_actual'], 'A month not reached yet has no actual.');
+
+        // a new version carries the months; the wrong number of months is refused
+        $this->asUser('pastor', fn () => DatabaseFunction::call('approve_budget', [$id]));
+        $copy = $this->asUser('treasurer', fn () => DatabaseFunction::value('copy_budget', [$id]));
+        $this->assertSame(12, $db->table('budget_line_periods as p')->join('budget_lines as l', 'l.id', '=', 'p.budget_line_id')->where('l.budget_id', $copy)->count());
+        $this->refused('treasurer', 'save_budget', [$copy, null, $name, json_encode([['account_id' => $account('5300'), 'fund_id' => $fund, 'months' => [1, 2, 3]]])],
+            'Give one amount for each of the 12 months of the year');
+
+        $this->signedIn('treasurer')->get('/budgets/'.$id)->assertOk()->assertSee('Month by month')->assertSee('Expenses budgeted');
+        $excel = $this->signedIn('treasurer')->get('/budgets/'.$id.'/download/xlsx')->assertOk();
+        $this->assertStringContainsString('[Month by month]', $this->workbook($excel->baseResponse->getFile()->getPathname()));
+    }
+
+    public function test_the_conferences_goals_for_tithe_and_offerings_are_kept_beside_the_budget(): void
+    {
+        $db = $this->owner();
+        $year = $db->table('fiscal_years')->where('church_id', Demo::CHURCH_A)->whereRaw('church_today(church_id) between start_date and end_date')->first();
+        $fund = fn (string $code) => $db->table('funds')->where('church_id', Demo::CHURCH_A)->where('code', $code)->value('id');
+        $tithe = $fund('TITHE');
+        $offerings = $fund('CONF_OFF');
+        $collected = fn () => (float) collect($this->report('treasurer', 'conference_goals_report(?)', [$year->id])['funds'])->firstWhere('code', 'TITHE')['collected'];
+
+        // who opens the page and who sets a goal
+        $this->signedIn('teller1')->get('/budgets/goals')->assertForbidden();
+        $this->signedIn('pastor')->get('/budgets/goals')->assertOk()->assertSee('Conference goals')->assertDontSee('Save the goals');
+        $this->signedIn('treasurer')->get('/budgets')->assertOk()->assertSee('Conference goals');
+        $this->refused('pastor', 'save_conference_goals', [$year->id, '[]'], 'You do not have permission to set the conference');
+        $this->refused('treasurer', 'save_conference_goals', [$year->id, json_encode([['fund_id' => $fund('LOCAL'), 'amount' => 5]])], 'belongs in the budget');
+
+        $before = $collected();
+        $this->issueReceipt('teller1', self::GRACE, 60000, 'TITHE');
+        $this->assertEqualsWithDelta(60000, $collected() - $before, 0.001, 'Tithe received counts toward the goal.');
+
+        $this->onScreen('treasurer', function () use ($tithe, $offerings) {
+            $screen = Livewire::test(Budgets\Goals::class)
+                ->assertSee('Save the goals')
+                ->set("goals.{$tithe}.amount", 'a lot')->call('save')->assertHasErrors("goals.{$tithe}.amount")
+                ->set("goals.{$tithe}.amount", '24,000,000')->set("goals.{$tithe}.notes", 'Letter of January')
+                ->set("goals.{$offerings}.amount", '1200000')
+                ->call('byMonth', $offerings)->assertSet("goals.{$offerings}.months.0", '100,000.00')
+                ->set("goals.{$offerings}.months.11", '400000')
+                ->call('save')->assertHasNoErrors()->assertSee('The goals are saved.')->assertSee('Set by Tumaini Treasurer');
+            $this->assertSame('1,500,000.00', $screen->get("goals.{$offerings}.amount"));
+            $this->assertSame('24,000,000.00', $screen->get("goals.{$tithe}.amount"));
+        });
+
+        $report = $this->report('treasurer', 'conference_goals_report(?, ?)', [$year->id, substr($year->start_date, 0, 4).'-02-10']);
+        $funds = collect($report['funds'])->keyBy('code');
+        $this->assertEqualsWithDelta(24000000, (float) $funds['TITHE']['goal'], 0.001);
+        $this->assertEqualsWithDelta(4000000, (float) $funds['TITHE']['goal_to_date'], 0.001, 'Two months of equal portions.');
+        $this->assertFalse($funds['TITHE']['by_month']);
+        $this->assertEqualsWithDelta(1500000, (float) $funds['CONF_OFF']['goal'], 0.001);
+        $this->assertEqualsWithDelta(200000, (float) $funds['CONF_OFF']['goal_to_date'], 0.001);
+        $this->assertEqualsWithDelta(400000, (float) $funds['CONF_OFF']['months'][11]['goal'], 0.001);
+        $this->assertNull($funds['CAMP']['goal'], 'A fund the conference gave no goal for.');
+
+        // what was collected is what the ledger holds for the fund from receipts and their voids, this year
+        $now = collect($this->report('treasurer', 'conference_goals_report(?)', [$year->id])['funds'])->firstWhere('code', 'TITHE');
+        $ledger = (float) $db->table('v_ledger')->where('church_id', Demo::CHURCH_A)->where('fund_id', $tithe)->where('account_type', '<>', 'asset')
+            ->whereIn('source_type', ['receipt', 'receipt_void'])->whereBetween('entry_date', [$year->start_date, $year->end_date])->sum('amount');
+        $this->assertEqualsWithDelta($ledger, (float) $now['collected'], 0.001);
+        $this->assertEqualsWithDelta(24000000 - $ledger, (float) $now['left'], 0.001);
+
+        $this->signedIn('pastor')->get('/budgets/goals')->assertOk()->assertSee('Goals and what was collected')->assertSee('24,000,000.00');
+        $excel = $this->signedIn('treasurer')->get('/budgets/goals/download/xlsx?year='.$year->id)->assertOk();
+        $text = $this->workbook($excel->baseResponse->getFile()->getPathname());
+        $this->assertStringContainsString('[Goals and what was collected]', $text);
+        $this->assertStringContainsString('Tithe / Zaka | 24000000', $text);
+        $pdf = $this->signedIn('treasurer')->get('/budgets/goals/download/pdf?year='.$year->id)->assertOk();
+        $this->assertStringStartsWith('%PDF-1.4', file_get_contents($pdf->baseResponse->getFile()->getPathname()));
+        $this->signedIn('teller1')->get('/budgets/goals/download/pdf?year='.$year->id)->assertForbidden();
+
+        // a goal the conference took back: left empty, it is gone
+        $this->onScreen('treasurer', fn () => Livewire::test(Budgets\Goals::class)->set("goals.{$offerings}.months", array_fill(0, 12, ''))->set("goals.{$offerings}.amount", '')
+            ->call('save')->assertHasNoErrors());
+        $this->assertSame(1, $db->table('conference_goals')->where('church_id', Demo::CHURCH_A)->where('fiscal_year_id', $year->id)->count());
+    }
+
+    public function test_a_new_church_works_in_swahili_unless_it_is_given_another_language(): void
+    {
+        $this->assertStringContainsString("'sw'", (string) $this->owner()->table('information_schema.columns')
+            ->where('table_name', 'churches')->where('column_name', 'default_language')->value('column_default'));
+    }
 }

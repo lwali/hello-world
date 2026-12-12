@@ -24,7 +24,7 @@ class MemberSession
 
     /**
      * Open the request's work as the signed-in member and return the frame
-     * (member_frame(), part 37), or null when the login has no member access
+     * (member_frame(), part 38), or null when the login has no member access
      * in a church yet, or has several and has not chosen.
      */
     public function open(): ?object
