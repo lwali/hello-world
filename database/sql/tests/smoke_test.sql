@@ -3213,4 +3213,60 @@ SELECT copy_budget(:'b36v2') AS b36v3 \gset
 SELECT delete_budget(:'b36v3');
 SELECT count(*) AS versions FROM budgets WHERE name = 'Smoke budget';                                         -- 2
 RESET ROLE;
+\echo '--- part 37: a budget line month by month or in equal portions; the conference''s goals beside the budget; a new church works in Swahili'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT equal_portion(1000, 12, 1) AS first_month, equal_portion(1000, 12, 12) AS last_month;                  -- 83.33, 83.37
+SELECT id AS fy37 FROM fiscal_years WHERE church_today() BETWEEN start_date AND end_date \gset
+SELECT start_date + 40 AS feb37 FROM fiscal_years WHERE id = :'fy37' \gset
+SELECT id AS exp37 FROM ledger_accounts WHERE code = '5200' \gset
+SELECT id AS evg37 FROM ledger_accounts WHERE code = '5300' \gset
+SELECT id AS local37 FROM funds WHERE code = 'LOCAL' \gset
+SELECT id AS tithe37 FROM funds WHERE code = 'TITHE' \gset
+\set ON_ERROR_STOP 0
+SELECT save_budget(NULL, :'fy37', 'Months', jsonb_build_array(jsonb_build_object('account_id', :'exp37', 'fund_id', :'local37', 'months', '[1,2,3]'::jsonb)));        -- three months of twelve: must ERROR
+SELECT save_budget(NULL, :'fy37', 'Months', jsonb_build_array(jsonb_build_object('account_id', :'exp37', 'fund_id', :'local37', 'months', '[1,-2,3,4,5,6,7,8,9,10,11,12]'::jsonb)));   -- below zero: must ERROR
+\set ON_ERROR_STOP 1
+SELECT save_budget(NULL, :'fy37', 'Months', jsonb_build_array(
+    jsonb_build_object('account_id', :'exp37', 'fund_id', :'local37', 'amount', 1000),
+    jsonb_build_object('account_id', :'evg37', 'fund_id', :'local37', 'amount', 5, 'months', '[40000,null,10000,10000,10000,10000,10000,10000,10000,10000,10000,10000]'::jsonb))) AS b37 \gset
+SELECT a.code, l.amount, (SELECT count(*) FROM budget_line_periods p WHERE p.budget_line_id = l.id) AS typed_months,
+       (SELECT string_agg(m.amount::text, ' ' ORDER BY m.period_no) FROM v_budget_line_months m WHERE m.budget_line_id = l.id AND m.period_no IN (1, 2, 12)) AS months_1_2_12
+FROM budget_lines l JOIN ledger_accounts a ON a.id = l.account_id WHERE l.budget_id = :'b37' ORDER BY a.code;   -- 5200 1000.00 0 "83.33 83.33 83.37"; 5300 140000.00 12 "40000.00 0.00 10000.00"
+SELECT l ->> 'account_code' AS account, l ->> 'budget_to_date' AS to_date, l ->> 'by_month' AS by_month
+FROM jsonb_array_elements(budget_report(:'b37', :'feb37') -> 'lines') l ORDER BY 1;                           -- 5200 166.66 false; 5300 40000.00 true
+SELECT jsonb_array_length(r -> 'months') AS months,
+       (SELECT sum((m ->> 'expense_budget')::numeric) FROM jsonb_array_elements(r -> 'months') m) AS expenses_budgeted,
+       (r -> 'months' -> 11 ->> 'expense_actual') IS NULL OR (r -> 'months' -> 11 ->> 'reached')::boolean AS a_month_not_reached_has_no_actual
+FROM budget_report(:'b37', :'feb37') r;                                                                       -- 12, 141000.00, t
+SELECT copy_budget(:'b37', NULL, 'Months again') AS b37c \gset
+SELECT count(*) AS months_copied FROM budget_line_periods p JOIN budget_lines l ON l.id = p.budget_line_id WHERE l.budget_id = :'b37c';   -- 12
+SELECT delete_budget(:'b37c');
+SELECT delete_budget(:'b37');
+
+\set ON_ERROR_STOP 0
+SELECT save_conference_goals(:'fy37', jsonb_build_array(jsonb_build_object('fund_id', :'local37', 'amount', 5)));    -- the church's own fund: must ERROR
+SELECT save_conference_goals(:'fy37', jsonb_build_array(jsonb_build_object('fund_id', :'tithe37', 'amount', 5),
+                                                         jsonb_build_object('fund_id', :'tithe37', 'amount', 6)));   -- two goals for one fund: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT save_conference_goals(:'fy37', '[]');                                                                  -- a teller: must ERROR
+SELECT conference_goals_report(:'fy37');                                                                      -- a teller: must ERROR
+INSERT INTO conference_goals (church_id, fiscal_year_id, fund_id, amount) VALUES (current_church_id(), :'fy37', :'tithe37', 1);   -- nor on the table: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT save_conference_goals(:'fy37', jsonb_build_array(
+    jsonb_build_object('fund_id', :'tithe37', 'amount', 24000000, 'notes', 'Letter of January'),
+    jsonb_build_object('fund_id', (SELECT id FROM funds WHERE code = 'CONF_OFF'), 'months', '[100000,100000,100000,100000,100000,100000,100000,100000,100000,100000,100000,400000]'::jsonb),
+    jsonb_build_object('fund_id', (SELECT id FROM funds WHERE code = 'CAMP'), 'amount', 0))) AS goals_saved;  -- 2
+SELECT f ->> 'code' AS fund, f ->> 'goal' AS goal, f ->> 'goal_to_date' AS to_date, f ->> 'by_month' AS by_month, f -> 'months' -> 11 ->> 'goal' AS december
+FROM jsonb_array_elements(conference_goals_report(:'fy37', :'feb37') -> 'funds') f ORDER BY 1;               -- CAMP no goal; CONF_OFF 1500000.00 200000.00 true 400000.00; TITHE 24000000.00 4000000.00 false 2000000.00
+-- collected is what the ledger holds for the fund from receipts and their voids in the year
+SELECT bool_and((f ->> 'collected')::numeric = coalesce((SELECT sum(v.amount) FROM v_ledger v JOIN fiscal_years y ON y.id = :'fy37'
+                   WHERE v.fund_id = (f ->> 'fund_id')::uuid AND v.account_type <> 'asset' AND v.source_type IN ('receipt', 'receipt_void')
+                     AND v.entry_date BETWEEN y.start_date AND church_today()), 0)) AS collected_is_the_ledgers
+FROM jsonb_array_elements(conference_goals_report(:'fy37') -> 'funds') f;                                     -- t
+SELECT save_conference_goals(:'fy37', '[]') AS goals_left;                                                    -- 0: the goals are taken back
+RESET ROLE;
+SELECT column_default FROM information_schema.columns WHERE table_name = 'churches' AND column_name = 'default_language';   -- 'sw'::text
 \echo '=== smoke test finished'

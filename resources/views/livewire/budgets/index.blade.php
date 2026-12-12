@@ -8,6 +8,11 @@
 
     <x-notice :notice="$notice" />
 
+    <div class="card mb-4 flex flex-wrap items-center justify-between gap-3">
+        <p class="text-sm">{{ __('Tithe and conference offerings are not in the budget. The goals the conference gives for them are kept on their own page, with what has been collected.') }}</p>
+        <a class="btn-light" href="{{ route('budgets.goals') }}" data-test="goals">{{ __('Conference goals') }}</a>
+    </div>
+
     @forelse ($years as $year => $budgets)
         <div class="card mb-4 overflow-x-auto">
             <h2 class="h2">{{ $year }}</h2>

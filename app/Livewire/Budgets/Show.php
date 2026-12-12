@@ -35,7 +35,11 @@ class Show extends Component
 
     public string $notes = '';
 
-    /** @var list<array{accountId: string, fundId: string, groupId: string, amount: string, notes: string}> */
+    /**
+     * A line is one amount for the year, or (byMonth) one amount for each month, which the year's amount then adds up.
+     *
+     * @var list<array{accountId: string, fundId: string, groupId: string, amount: string, notes: string, byMonth: bool, months: list<string>}>
+     */
     public array $lines = [];
 
     public string $boardVoteDate = '';
@@ -65,14 +69,26 @@ class Show extends Component
         $budget = $this->budget();
         $this->name = $budget->name;
         $this->notes = (string) $budget->notes;
+        // the lines that were typed month by month (part 37); the others are split equally by the database
+        $typed = $this->db()->table('budget_line_periods as p')->join('budget_lines as l', 'l.id', '=', 'p.budget_line_id')
+            ->where('l.budget_id', $this->budgetId)->get(['p.budget_line_id', 'p.period_no', 'p.amount'])->groupBy('budget_line_id');
         $this->lines = $this->db()->table('budget_lines as l')->join('ledger_accounts as a', 'a.id', '=', 'l.account_id')
             ->join('funds as f', 'f.id', '=', 'l.fund_id')->where('l.budget_id', $this->budgetId)
             ->orderBy('a.account_type')->orderBy('a.code')->orderBy('f.name')
-            ->get(['l.account_id', 'l.fund_id', 'l.group_id', 'l.amount', 'l.notes'])
-            ->map(fn ($l) => [
-                'accountId' => $l->account_id, 'fundId' => $l->fund_id, 'groupId' => (string) $l->group_id,
-                'amount' => number_format((float) $l->amount, 2), 'notes' => (string) $l->notes,
-            ])->all();
+            ->get(['l.id', 'l.account_id', 'l.fund_id', 'l.group_id', 'l.amount', 'l.notes'])
+            ->map(function ($l) use ($typed) {
+                $months = $typed->get($l->id);
+
+                return [
+                    'accountId' => $l->account_id, 'fundId' => $l->fund_id, 'groupId' => (string) $l->group_id,
+                    'amount' => number_format((float) $l->amount, 2), 'notes' => (string) $l->notes,
+                    'byMonth' => $months !== null,
+                    'months' => array_map(
+                        fn ($no) => $months === null ? '' : number_format((float) ($months->firstWhere('period_no', $no)->amount ?? 0), 2),
+                        range(1, $this->monthCount()),
+                    ),
+                ];
+            })->all();
 
         if ($budget->status === 'draft' && $this->lines === []) {
             $this->lines = [$this->blankLine()];
@@ -81,7 +97,49 @@ class Show extends Component
 
     private function blankLine(): array
     {
-        return ['accountId' => '', 'fundId' => '', 'groupId' => '', 'amount' => '', 'notes' => ''];
+        return ['accountId' => '', 'fundId' => '', 'groupId' => '', 'amount' => '', 'notes' => '',
+            'byMonth' => false, 'months' => array_fill(0, $this->monthCount(), '')];
+    }
+
+    /** The months of the budget's fiscal year, by their first day. */
+    private function monthStarts(): array
+    {
+        return $this->db()->table('accounting_periods as p')->join('budgets as b', 'b.fiscal_year_id', '=', 'p.fiscal_year_id')
+            ->where('b.id', $this->budgetId)->orderBy('p.period_no')->pluck('p.start_date')->all();
+    }
+
+    private function monthCount(): int
+    {
+        return count($this->monthStarts());
+    }
+
+    /** Open or close the months of a line. Opening them starts from the year's amount in equal portions. */
+    public function byMonth(int $index): void
+    {
+        if (! isset($this->lines[$index])) {
+            return;
+        }
+        $line = &$this->lines[$index];
+        $line['byMonth'] = ! $line['byMonth'];
+
+        if ($line['byMonth'] && implode('', array_map('trim', $line['months'])) === '' && self::number($line['amount']) > 0) {
+            $count = $this->monthCount();
+            $portion = round(self::number($line['amount']) / $count, 2);
+            $line['months'] = array_map(
+                fn ($no) => number_format($no < $count ? $portion : self::number($line['amount']) - $portion * ($count - 1), 2),
+                range(1, $count),
+            );
+        }
+    }
+
+    /** A line's months as typed, or null when the line is one amount for the year. */
+    private static function months(array $line): ?array
+    {
+        if (! $line['byMonth'] || implode('', array_map('trim', $line['months'])) === '') {
+            return null;
+        }
+
+        return array_map(fn ($typed) => trim((string) $typed) === '' ? 0.0 : self::number($typed), $line['months']);
     }
 
     public function addLine(): void
@@ -103,7 +161,13 @@ class Show extends Component
     public function save(): void
     {
         // a line left wholly empty is not a line
-        $this->lines = array_values(array_filter($this->lines, fn ($l) => trim($l['accountId'].$l['fundId'].$l['amount'].$l['notes']) !== ''));
+        $this->lines = array_values(array_filter($this->lines, fn ($l) => trim($l['accountId'].$l['fundId'].$l['amount'].$l['notes'].implode('', $l['months'])) !== ''));
+        // month by month: the year's amount is what the months add up to
+        foreach ($this->lines as $i => $line) {
+            if (($months = self::months($line)) !== null && ! array_filter($line['months'], fn ($m) => trim((string) $m) !== '' && ! preg_match('/^\d[\d, ]*(\.\d{1,2})?$/', trim((string) $m)))) {
+                $this->lines[$i]['amount'] = number_format(array_sum($months), 2);
+            }
+        }
 
         $this->validate([
             'name' => 'required|string|max:80',
@@ -113,7 +177,9 @@ class Show extends Component
             'lines.*.groupId' => 'nullable|uuid',
             'lines.*.amount' => ['required', 'regex:/^\d[\d, ]*(\.\d{1,2})?$/'],
             'lines.*.notes' => 'nullable|string|max:200',
+            'lines.*.months.*' => ['nullable', 'regex:/^\d[\d, ]*(\.\d{1,2})?$/'],
         ], [
+            'lines.*.months.*.regex' => __('Write the amount as a number, such as 125000.'),
             'lines.*.accountId.required' => __('Choose the account.'),
             'lines.*.fundId.required' => __('Choose the fund.'),
             'lines.*.amount.required' => __('Write the amount as a number, such as 125000.'),
@@ -122,7 +188,7 @@ class Show extends Component
 
         $lines = array_map(fn ($l) => [
             'account_id' => $l['accountId'], 'fund_id' => $l['fundId'], 'group_id' => $l['groupId'] !== '' ? $l['groupId'] : null,
-            'amount' => self::number($l['amount']), 'notes' => trim($l['notes']) ?: null,
+            'amount' => self::number($l['amount']), 'notes' => trim($l['notes']) ?: null, 'months' => self::months($l),
         ], $this->lines);
 
         $saved = $this->attempt(
@@ -196,6 +262,7 @@ class Show extends Component
                 ->get(['id', 'name', 'name_local'])->mapWithKeys(fn ($f) => [$f->id => Labels::local($f->name, $f->name_local)])->all(),
             'groups' => $db->table('groups')->where('is_active', true)->orderBy('name')->pluck('name', 'id')->all(),
             'document' => BudgetAgainstActual::document($db, $figures),
+            'monthNames' => array_map(fn ($start) => Labels::day($start, 'M'), $this->monthStarts()),
             'figures' => $figures,
             'currency' => $this->currency(),
             'tz' => $this->timezone(),
