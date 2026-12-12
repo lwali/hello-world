@@ -179,6 +179,31 @@ class Labels
         'once' => 'Once', 'weekly' => 'Weekly', 'monthly' => 'Monthly', 'quarterly' => 'Quarterly', 'yearly' => 'Yearly',
     ];
 
+    /** What the audit log calls a line: a record was added, changed or deleted. */
+    public const AUDIT_ACTION = ['INSERT' => 'Added', 'UPDATE' => 'Changed', 'DELETE' => 'Deleted'];
+
+    /** The database's tables in the words of the screens, for the audit log. A table not listed is shown by its own name. */
+    public const AUDIT_TABLE = [
+        'people' => 'Person', 'households' => 'Household', 'household_members' => 'Household member',
+        'groups' => 'Group', 'group_memberships' => 'Group membership', 'membership_events' => 'Membership event',
+        'parent_child' => 'Parent and child', 'marriages' => 'Marriage', 'member_logins' => 'Member app login',
+        'receipts' => 'Receipt', 'receipt_lines' => 'Receipt line', 'collection_batches' => 'Collection batch',
+        'teller_day_closures' => 'Teller day close', 'sabbath_closures' => 'Sabbath close', 'void_requests' => 'Void request',
+        'pledges' => 'Pledge', 'pledge_campaigns' => 'Pledge campaign', 'receipt_print_runs' => 'Receipt print run',
+        'money_transfers' => 'Transfer', 'fund_transfers' => 'Move between funds', 'money_accounts' => 'Money account',
+        'statement_imports' => 'Statement loaded', 'statement_lines' => 'Statement line', 'statement_layouts' => 'Statement columns',
+        'expense_requests' => 'Expense request', 'expense_request_lines' => 'Expense request line', 'expense_categories' => 'Expense category',
+        'payments' => 'Payment voucher', 'payment_lines' => 'Payment voucher line', 'payment_line_voids' => 'Voided voucher line', 'payees' => 'Payee',
+        'journal_entries' => 'Ledger entry', 'ledger_accounts' => 'Ledger account', 'funds' => 'Fund',
+        'fiscal_years' => 'Fiscal year', 'accounting_periods' => 'Month of the books',
+        'opening_balances' => 'Opening balances', 'opening_balance_lines' => 'Opening balance line',
+        'budgets' => 'Budget', 'budget_lines' => 'Budget line', 'budget_line_periods' => 'Budget line month', 'conference_goals' => 'Conference goal',
+        'giving_categories' => 'Giving', 'giving_category_allocations' => 'Split of a giving',
+        'church_users' => 'User of the church', 'church_user_roles' => 'Role of a user', 'roles' => 'Role', 'role_permissions' => 'Permission of a role',
+        'church_settings' => 'Church setting', 'church_subscriptions' => 'Subscription', 'notification_templates' => 'Message wording',
+        'bulk_sms' => 'SMS to many people', 'sms_credit_ledger' => 'SMS credit',
+    ];
+
     public const BUDGET_STATUS = ['draft' => 'Draft', 'approved' => 'Approved, in force', 'superseded' => 'Replaced by a later version'];
 
     public const PLEDGE_STATUS = ['active' => 'Active', 'fulfilled' => 'Fulfilled', 'cancelled' => 'Withdrawn'];

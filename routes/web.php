@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\EnsureChurchChosen;
+use App\Livewire\Audit;
 use App\Livewire\Auth\ChangePassword;
 use App\Livewire\Auth\ChooseChurch;
 use App\Livewire\Auth\ForgotPassword;
@@ -25,6 +26,7 @@ use App\Livewire\Users;
 use App\Member\ChatFiles;
 use App\Messaging\PhoneList;
 use App\People\MemberSheet;
+use App\Reports\AuditTrail;
 use App\Reports\BudgetAgainstActual;
 use App\Reports\ConferenceGoals;
 use App\Reports\Download;
@@ -240,6 +242,25 @@ Route::middleware('auth')->group(function () {
 
             return ChatFiles::respond($file->storage_key, $file->file_name, $file->content_type);
         })->name('member-chat.file');
+
+        // The audit log: who added, changed or deleted what, and when. Read through
+        // audit_trail (part 39), which asks for 'audit.view'.
+        Route::get('/audit', Audit\Index::class)->name('audit');
+        Route::get('/audit/download/{format}', function (Request $request, string $format) {
+            abort_unless($request->user()->can('audit.view'), 403);
+            $asked = $request->validate([
+                'from' => 'required|date_format:Y-m-d', 'to' => 'required|date_format:Y-m-d|after_or_equal:from',
+                'table' => 'nullable|string|max:63', 'user' => 'nullable|uuid', 'action' => 'nullable|in:INSERT,UPDATE,DELETE', 'search' => 'nullable|string|max:100',
+            ]);
+            $db = DB::connection('staff');
+
+            return Download::respond(
+                AuditTrail::document($db, $asked['from'], $asked['to'], $asked['table'] ?? null, $asked['user'] ?? null, $asked['action'] ?? null, $asked['search'] ?? null),
+                $format,
+                'audit-log-'.$asked['from'].'-to-'.$asked['to'],
+                (string) $db->table('churches')->where('id', session('church_id'))->value('timezone'),
+            );
+        })->name('audit.download');
 
         // Phase 1: the church's own setup
         Route::get('/users', Users\Index::class)->name('users.index');
