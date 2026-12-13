@@ -45,6 +45,11 @@
                              hint="For a day close that was forgotten. 0 means only at the day close." />
                     <x-input label="Warn when SMS credit falls to" name="low_credit_threshold" type="number" min="0"
                              hint="{{ __('Empty uses the platform\'s figure (:count)', ['count' => $credit?->threshold ?? 100]) }}" />
+                    {{-- WhatsApp units are kept apart from SMS credit, so they have their own figure --}}
+                    @if ($whatsappCredit?->has_service || $whatsapp_low_threshold !== '')
+                        <x-input label="Warn when WhatsApp units fall to" name="whatsapp_low_threshold" type="number" min="0"
+                                 hint="{{ __('Empty uses the platform\'s figure (:count)', ['count' => $platformWhatsappThreshold]) }}" />
+                    @endif
                     <label class="flex items-start gap-2 text-sm"><input type="checkbox" class="mt-1" wire:model="guardians_of_minors">
                         <span>{{ __('Tell the parents when a child gives, unless other people are named for that child') }}</span></label>
                     <x-input label="A child is anyone younger than" name="minor_age" type="number" min="10" max="25" />
@@ -112,6 +117,9 @@
                         <li class="text-red-700">{{ __('No subscription.') }}</li>
                     @endforelse
                     <li><strong>{{ __('SMS credit') }}</strong> {{ __(':left left, :used used this month', ['left' => number_format($credit?->balance ?? 0), 'used' => number_format($credit?->used_this_month ?? 0)]) }}</li>
+                    @if ($whatsappCredit?->has_service || ($whatsappCredit?->balance ?? 0) !== 0)
+                        <li><strong>{{ __('WhatsApp units') }}</strong> {{ __(':left left, :used used this month', ['left' => number_format($whatsappCredit->balance), 'used' => number_format($whatsappCredit->used_this_month ?? 0)]) }}</li>
+                    @endif
                 </ul>
                 <p class="hint mt-2">{{ __('Subscriptions and SMS credit are arranged with the platform.') }}</p>
             </section>
