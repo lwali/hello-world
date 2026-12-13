@@ -4,10 +4,13 @@ namespace Tests\Feature;
 
 use App\Database\DatabaseFunction;
 use App\Exceptions\DatabaseRefusal;
+use App\Livewire\Payroll;
 use Database\Seeders\DatabaseSeeder as Demo;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Livewire\Livewire;
+use OpenSpout\Reader\XLSX\Reader;
 use Tests\Support\IssuesReceipts;
 use Tests\TestCase;
 
@@ -318,5 +321,119 @@ class Phase8PayrollTest extends TestCase
         }
         $this->assertSame(0, (int) $this->asUser('admin-b', fn () => DB::connection('staff')->table('payroll_workers')->count(), Demo::CHURCH_B));
         $this->refused('pastor', 'payroll_run_sheet', [$run], 'Pay run not found', Demo::CHURCH_B);
+    }
+
+    /** The cells of every sheet of a downloaded workbook, as text. */
+    private function workbook(string $path): string
+    {
+        $reader = new Reader;
+        $reader->open($path);
+        $text = '';
+        foreach ($reader->getSheetIterator() as $sheet) {
+            foreach ($sheet->getRowIterator() as $row) {
+                $text .= implode(' | ', array_map(fn ($v) => $v instanceof \DateTimeInterface ? $v->format('Y-m-d') : (string) $v, $row->toArray()))."\n";
+            }
+        }
+        $reader->close();
+
+        return $text;
+    }
+
+    public function test_the_payroll_on_the_screens_from_a_worker_to_the_payslip(): void
+    {
+        $this->clear();
+        $name = 'Screen Worker '.Str::random(5);
+        $item = 'Risk allowance '.Str::random(4);
+        $pension = $this->payee('Pension fund '.Str::random(4));
+        $this->owner()->table('payroll_items')->where('church_id', Demo::CHURCH_A)->whereIn('name', ['Pension fund, worker\'s share', 'Pension fund, church\'s share'])->update(['payee_id' => $pension]);
+
+        // who opens the payroll: those who keep, approve or read it; not the Administrator, the Clerk or a teller
+        foreach (['treasurer', 'assistant', 'pastor'] as $user) {
+            $this->signedIn($user)->get('/')->assertSee('Payroll');
+            $this->signedIn($user)->get('/payroll')->assertOk()->assertSee('Payroll');
+            $this->signedIn($user)->get('/payroll/workers')->assertOk()->assertSee('Workers and pay items');
+            $this->signedIn($user)->get('/payroll/summary')->assertOk()->assertSee('Payroll summary');
+        }
+        $this->signedIn('pastor')->get('/payroll/workers')->assertDontSee('Add a worker');
+        foreach (['admin', 'clerk', 'teller1'] as $user) {
+            $this->signedIn($user)->get('/')->assertDontSee('Payroll');
+            foreach (['/payroll', '/payroll/workers', '/payroll/summary', '/payroll/summary/download/xlsx?from=2026-01-01&to=2026-12-01'] as $page) {
+                $this->signedIn($user)->get($page)->assertForbidden();
+            }
+        }
+
+        // the Treasurer adds a pay item and a worker who gets it and the pension fund
+        $this->onScreen('treasurer', fn () => Livewire::test(Payroll\Workers::class)
+            ->call('openItem', 'new')->call('saveItem')->assertHasErrors('itemName')
+            ->set('itemName', $item)->set('itemKind', 'allowance')->set('itemCalc', 'percent_gross')
+            ->call('saveItem')->assertHasErrors('itemCalc')
+            ->set('itemCalc', 'percent_basic')->set('itemRate', '10')->call('saveItem')->assertHasNoErrors()->assertSee($item));
+        $itemId = $this->item($item);
+
+        $this->onScreen('treasurer', fn () => Livewire::test(Payroll\Workers::class)
+            ->call('openWorker', 'new')->call('saveWorker')->assertHasErrors(['name', 'basicPay'])
+            ->set('name', $name)->set('jobTitle', 'Secretary')->set('basicPay', '400,000')->set('payMethod', 'mobile_money')->set('payAccount', '0712 000 111')
+            ->set("gets.{$itemId}.on", true)
+            ->set('gets.'.$this->item('Pension fund, worker\'s share').'.on', true)
+            ->set('gets.'.$this->item('Pension fund, church\'s share').'.on', true)
+            ->call('saveWorker')->assertHasNoErrors()->assertSee('The worker was saved.')
+            // 400,000 and 10% risk allowance is 440,000 gross; 10% to the pension fund leaves 396,000
+            ->assertSee($name)->assertSee('44,000.00')->assertSee('396,000.00'));
+        $worker = $this->owner()->table('payroll_workers')->where('name', $name)->first();
+        $this->assertSame($this->userId('treasurer'), $worker->created_by);
+
+        // the Pastor may not keep workers: the screen refuses, and so would the database
+        $this->onScreen('pastor', fn () => Livewire::test(Payroll\Workers::class)->call('openWorker', $worker->id)->assertForbidden());
+
+        // the Assistant prepares this month's run on the screen and is taken to it
+        $this->onScreen('assistant', fn () => Livewire::test(Payroll\Index::class)
+            ->assertSee('Prepare the pay run')->set('month', $this->month())->call('prepare')->assertHasNoErrors()->assertRedirect());
+        $run = $this->owner()->table('payroll_runs')->where('church_id', Demo::CHURCH_A)->where('period_month', $this->month())->where('status', 'draft')->first();
+        $this->assertNotNull($run);
+        $line = $this->owner()->table('payroll_run_lines')->where('run_id', $run->id)->first();
+
+        // this month's PAYE is typed on the line; then the run is sent
+        $paye = $this->item('PAYE (income tax)');
+        $this->owner()->table('payroll_items')->where('id', $paye)->update(['payee_id' => $pension]);
+        $this->onScreen('assistant', fn () => Livewire::test(Payroll\Run::class, ['run' => $run->id])
+            ->assertSee($name)->assertSee('Draft')->assertSee('Send for approval')->assertDontSee('Payslip')
+            ->call('openLine', $line->id)->assertSet('basic', '400000')->assertSet("amounts.{$itemId}", '40000')
+            ->set("amounts.{$paye}", '12,000')->set('lineNote', 'PAYE from the tax table')
+            ->call('saveLine')->assertHasNoErrors()->assertSee('The line was saved.')->assertSee('384,000.00')
+            ->call('send')->assertHasNoErrors()->assertSee('Waiting for approval')->assertSee('Take it back to change it')->assertDontSee('Approve the pay run'));
+
+        // the Treasurer prepared nothing here, so may approve; the Pastor sends it back first
+        $this->onScreen('pastor', fn () => Livewire::test(Payroll\Run::class, ['run' => $run->id])
+            ->call('show', 'back')->call('sendBack')->assertHasErrors('database')
+            ->set('reason', 'Add the pay date')->call('sendBack')->assertHasNoErrors()->assertSee('Add the pay date'));
+        $this->onScreen('assistant', fn () => Livewire::test(Payroll\Run::class, ['run' => $run->id])
+            ->assertSee('Sent back:')->set('payDate', Carbon::parse($this->month())->endOfMonth()->toDateString())->call('send')->assertHasNoErrors());
+        $this->onScreen('assistant', fn () => Livewire::test(Payroll\Run::class, ['run' => $run->id])
+            ->call('approve')->assertHasErrors('database'));
+        $this->onScreen('pastor', fn () => Livewire::test(Payroll\Run::class, ['run' => $run->id])
+            ->call('show', 'approve')->set('reason', 'Board vote 12')->call('approve')->assertHasNoErrors()
+            ->assertSee('The pay run was approved.')->assertSee('Approved, to be paid')->assertSee('Paying it')->assertSee('Payslip')->assertSee('Net pay, '));
+        $this->assertSame('approved', $this->owner()->table('payroll_runs')->where('id', $run->id)->value('status'));
+
+        // the papers: the pay sheet as Excel and PDF, the payslip, the summary
+        $this->signedIn('pastor')->get('/payroll')->assertSee($run->run_number)->assertSee('Approved, to be paid');
+        $text = $this->workbook($this->signedIn('assistant')->get("/payroll/runs/{$run->id}/download/xlsx")->assertOk()->baseResponse->getFile()->getPathname());
+        foreach (['Pay sheet', $name, 'Secretary', $item, 'PAYE (income tax)', 'Where the money goes', 'Cost to the church', 'Signature'] as $expected) {
+            $this->assertStringContainsString($expected, $text);
+        }
+        foreach (["/payroll/runs/{$run->id}/download/pdf", "/payroll/runs/{$run->id}/payslip/{$line->id}", '/payroll/summary/download/pdf?from='.$this->month().'&to='.$this->month()] as $file) {
+            $pdf = $this->signedIn('pastor')->get($file)->assertOk();
+            $this->assertStringStartsWith('%PDF-1.4', file_get_contents($pdf->baseResponse->getFile()->getPathname()));
+        }
+        $this->signedIn('treasurer')->get('/payroll/summary?from='.$this->month().'&to='.$this->month())->assertOk()
+            ->assertSee($name)->assertSee('By pay item')->assertSee('12,000.00');
+        $this->signedIn('admin')->get("/payroll/runs/{$run->id}")->assertForbidden();
+        $this->signedIn('admin')->get("/payroll/runs/{$run->id}/payslip/{$line->id}")->assertForbidden();
+        $this->signedIn('pastor', Demo::CHURCH_B)->get("/payroll/runs/{$run->id}")->assertNotFound();
+
+        // cancelled by the Pastor with a reason, while nothing is paid
+        $this->onScreen('pastor', fn () => Livewire::test(Payroll\Run::class, ['run' => $run->id])
+            ->call('show', 'cancel')->call('cancel')->assertHasErrors('database')
+            ->set('reason', 'Prepared for the wrong month')->call('cancel')->assertHasNoErrors()->assertSee('Cancelled'));
     }
 }

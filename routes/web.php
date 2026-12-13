@@ -24,6 +24,7 @@ use App\Livewire\Ledger;
 use App\Livewire\MemberApp;
 use App\Livewire\Messages;
 use App\Livewire\Payments;
+use App\Livewire\Payroll;
 use App\Livewire\People;
 use App\Livewire\Platform;
 use App\Livewire\Reports;
