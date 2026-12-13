@@ -232,6 +232,20 @@ class Labels
 
     public const ASSET_CONDITION = ['good' => 'Good', 'fair' => 'Fair', 'poor' => 'Poor'];
 
+    /** Payroll (part 46): a pay item, how it is worked out, a worker, how a worker is paid, where a pay run stands. */
+    public const PAY_ITEM_KIND = ['allowance' => 'Allowance', 'deduction' => 'Deduction', 'employer' => 'Paid by the church on top'];
+
+    public const PAY_ITEM_CALC = ['fixed' => 'A fixed amount', 'percent_basic' => 'A percentage of the basic pay', 'percent_gross' => 'A percentage of the gross pay'];
+
+    public const WORKER_KIND = ['employee' => 'Employed worker', 'allowance' => 'Helper on an allowance'];
+
+    public const WORKER_PAY_METHOD = ['cash' => 'Cash', 'bank_transfer' => 'Bank transfer', 'mobile_money' => 'Mobile money', 'cheque' => 'Cheque'];
+
+    public const PAY_RUN_STATE = [
+        'draft' => 'Draft', 'submitted' => 'Waiting for approval', 'approved' => 'Approved, to be paid', 'part_paid' => 'Partly paid',
+        'paid' => 'Paid', 'cancelled' => 'Cancelled',
+    ];
+
     public const ASSET_ACQUIRED = ['bought' => 'Bought', 'donated' => 'Donated', 'built' => 'Built by the church', 'other' => 'Other'];
 
     public const ASSET_DISPOSAL = ['sold' => 'Sold', 'given_away' => 'Given away', 'scrapped' => 'Scrapped'];
