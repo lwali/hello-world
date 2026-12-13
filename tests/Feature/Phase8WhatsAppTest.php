@@ -7,6 +7,7 @@ use App\Exceptions\DatabaseRefusal;
 use App\Livewire\Member;
 use App\Livewire\People;
 use App\Livewire\Platform;
+use App\Livewire\Settings;
 use App\Member\MemberSession;
 use App\Messaging\OutboundMessage;
 use App\Messaging\ProviderManager;
@@ -495,6 +496,31 @@ class Phase8WhatsAppTest extends TestCase
         $this->signedIn('treasurer')->get('/billing')->assertOk()->assertSee('WhatsApp units are low: 40 left.');
         $this->asUser('platform', fn () => DatabaseFunction::call('add_whatsapp_credit', [Demo::CHURCH_A, 1000, 'adjustment', null, 'Set for a test']));
         $this->signedIn('treasurer')->get('/billing')->assertOk()->assertDontSee('WhatsApp units are low');
+
+        // the church sets its own figure for the warning (Church settings); empty goes back to the platform's 100
+        $now = $this->balance();
+        $this->onScreen('admin', function () use ($now) {
+            Livewire::test(Settings\Church::class)
+                ->assertSee('Warn when WhatsApp units fall to')->assertSet('whatsapp_low_threshold', '')
+                ->set('whatsapp_low_threshold', '-1')->call('saveSettings')->assertHasErrors('whatsapp_low_threshold')
+                ->set('whatsapp_low_threshold', (string) ($now + 5))->call('saveSettings')->assertHasNoErrors();
+        });
+        $this->assertSame((string) ($now + 5), $this->owner()->table('church_settings')->where('church_id', Demo::CHURCH_A)->where('key', 'whatsapp.low_credit_threshold')->value('value'));
+        $this->signedIn('treasurer')->get('/billing')->assertOk()->assertSee('WhatsApp units are low');
+        // the SMS warning keeps its own figure
+        $this->assertNotSame($now + 5, (int) $this->owner()->scalar('select threshold from v_sms_credit where church_id = ?', [Demo::CHURCH_A]));
+
+        $this->onScreen('admin', fn () => Livewire::test(Settings\Church::class)->set('whatsapp_low_threshold', '')->call('saveSettings')->assertHasNoErrors());
+        $this->assertFalse($this->owner()->table('church_settings')->where('church_id', Demo::CHURCH_A)->where('key', 'whatsapp.low_credit_threshold')->exists());
+        $this->signedIn('treasurer')->get('/billing')->assertOk()->assertDontSee('WhatsApp units are low');
+
+        // a teller, who does not set the church up, cannot change the figure
+        try {
+            $this->asUser('teller1', fn () => DB::connection('staff')->insert("insert into church_settings (church_id, key, value) values (current_church_id(), 'whatsapp.low_credit_threshold', '5')"));
+            $this->fail('A teller changed a church setting.');
+        } catch (QueryException $e) {
+            $this->assertStringContainsString('You do not have permission', $e->getMessage());
+        }
     }
 
     // ---- Meta's reports ----------------------------------------------------------------

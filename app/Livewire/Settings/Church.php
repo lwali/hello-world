@@ -40,6 +40,9 @@ class Church extends Component
 
     public string $low_credit_threshold = '';
 
+    /** WhatsApp units are a balance of their own (part 41), with their own warning figure. */
+    public string $whatsapp_low_threshold = '';
+
     public string $receipt_footer = '';
 
     // the member app: may members sign up alone, and change their own contact details
@@ -64,6 +67,7 @@ class Church extends Component
         $this->guardians_of_minors = (bool) ($settings['notifications.guardians_of_minors'] ?? true);
         $this->minor_age = (string) ($settings['notifications.minor_age'] ?? 18);
         $this->low_credit_threshold = (string) ($settings['sms.low_credit_threshold'] ?? '');
+        $this->whatsapp_low_threshold = (string) ($settings['whatsapp.low_credit_threshold'] ?? '');
         $this->receipt_footer = (string) ($settings['receipt.footer'] ?? '');
         $this->member_signup = (bool) ($settings['member_portal.self_signup'] ?? true);
         $this->member_edit_contact = (bool) ($settings['member_portal.edit_contact'] ?? true);
@@ -93,8 +97,10 @@ class Church extends Component
             'auto_release_hours' => 'required|integer|min:0|max:168',
             'minor_age' => 'required|integer|min:10|max:25',
             'low_credit_threshold' => 'nullable|integer|min:0',
+            'whatsapp_low_threshold' => 'nullable|integer|min:0|max:1000000',
             'receipt_footer' => 'nullable|string|max:200',
-        ], attributes: ['auto_release_hours' => 'hours', 'minor_age' => 'age', 'low_credit_threshold' => 'SMS credit warning', 'receipt_footer' => 'receipt footer']);
+        ], attributes: ['auto_release_hours' => 'hours', 'minor_age' => 'age', 'low_credit_threshold' => 'SMS credit warning',
+            'whatsapp_low_threshold' => 'WhatsApp units warning', 'receipt_footer' => 'receipt footer']);
 
         $settings = [
             'notifications.send_mode' => $this->send_mode,
@@ -102,6 +108,7 @@ class Church extends Component
             'notifications.guardians_of_minors' => $this->guardians_of_minors,
             'notifications.minor_age' => (int) $this->minor_age,
             'sms.low_credit_threshold' => $this->low_credit_threshold === '' ? null : (int) $this->low_credit_threshold,
+            'whatsapp.low_credit_threshold' => $this->whatsapp_low_threshold === '' ? null : (int) $this->whatsapp_low_threshold,
             'receipt.footer' => trim($this->receipt_footer) === '' ? null : trim($this->receipt_footer),
             'member_portal.self_signup' => $this->member_signup,
             'member_portal.edit_contact' => $this->member_edit_contact,
@@ -145,6 +152,8 @@ class Church extends Component
             'subscriptions' => $db->table('v_church_subscriptions')->where('church_id', $this->churchId())
                 ->whereNotIn('status', ['cancelled', 'expired'])->orderBy('service_code')->get(),
             'credit' => $db->selectOne('select * from sms_credit_status()'),
+            'whatsappCredit' => $db->selectOne('select * from whatsapp_credit_status()'),
+            'platformWhatsappThreshold' => (int) ($db->scalar("select value #>> '{}' from platform_settings where key = 'whatsapp.low_credit_threshold'") ?? 100),
             'sender' => $db->table('church_sms_sender_ids')->first(),
             'platformSender' => $db->scalar("select value #>> '{}' from platform_settings where key = 'sms.default_sender_id'"),
             'fiscalYears' => $db->table('fiscal_years')->orderByDesc('start_date')->limit(3)->get(['name', 'start_date', 'end_date', 'status']),
