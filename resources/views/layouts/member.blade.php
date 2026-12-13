@@ -18,7 +18,7 @@
             <p class="truncate text-base font-semibold" data-test="church-name">{{ $frame->church_name }}</p>
             <p class="truncate text-xs text-teal-100">{{ $frame->person_name }}@if ($frame->member_number) · {{ $frame->member_number }}@endif</p>
         </div>
-        <a href="{{ route('member.me') }}" class="shrink-0 rounded-full border border-teal-200 px-3 py-1 text-sm {{ request()->routeIs('member.me') ? 'bg-white text-teal-900' : '' }}">{{ __('More') }}</a>
+        <a href="{{ route('member.me') }}" class="shrink-0 rounded-full border border-teal-200 px-3 py-1 text-sm font-medium transition-colors hover:bg-teal-700 {{ request()->routeIs('member.me') ? 'bg-white text-teal-900 hover:bg-white' : '' }}">{{ __('More') }}</a>
     </header>
 
     {{-- Subscription lapsed: the database already refuses what a member sends; this tells them why. --}}
@@ -35,12 +35,12 @@
         {{ $slot }}
     </main>
 
-    <nav class="fixed inset-x-0 bottom-0 z-10 border-t border-slate-200 bg-white" aria-label="{{ __('Main menu') }}" style="padding-bottom: env(safe-area-inset-bottom)">
+    <nav class="fixed inset-x-0 bottom-0 z-10 border-t border-slate-300 bg-white" aria-label="{{ __('Main menu') }}" style="padding-bottom: env(safe-area-inset-bottom)">
         <ul class="mx-auto flex max-w-xl">
             @foreach ($tabs as [$route, $label, $icon, $count])
                 <li class="flex-1">
                     <a href="{{ route($route) }}" @if (request()->routeIs($route)) aria-current="page" @endif
-                       class="relative flex flex-col items-center gap-0.5 px-1 py-2 text-xs {{ request()->routeIs($route) ? 'font-semibold text-teal-800' : 'text-slate-600' }}">
+                       class="relative flex flex-col items-center gap-0.5 border-t-2 px-1 py-2 text-xs transition-colors hover:bg-slate-50 hover:text-teal-800 {{ request()->routeIs($route) ? 'border-teal-700 font-semibold text-teal-800' : 'border-transparent text-slate-600' }}">
                         <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ $icon }}"/></svg>
                         <span>{{ __($label) }}</span>
                         @if ($count)

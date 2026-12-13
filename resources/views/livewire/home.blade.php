@@ -1,4 +1,4 @@
-<div class="rounded-lg bg-white p-6 shadow">
+<div class="card">
     <h1 class="text-xl font-semibold">{{ __('Welcome, :name', ['name' => auth()->user()->full_name]) }}</h1>
 
     @if ($hasChurch)
