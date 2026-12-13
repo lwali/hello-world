@@ -72,14 +72,15 @@ class Phase8PayrollTest extends TestCase
         return $id;
     }
 
-    /** The demo church starts each test with no worker at work and no open run for the month. */
+    /** The demo church starts each test with no worker at work and no run in the month (an approved one of an earlier test is moved to a month long ago). */
     private function clear(): void
     {
         $this->owner()->table('payroll_workers')->where('church_id', Demo::CHURCH_A)->update(['is_active' => false]);
         $this->owner()->table('payroll_runs')->where('church_id', Demo::CHURCH_A)->whereIn('status', ['draft', 'submitted'])->update(['status' => 'cancelled']);
         $this->owner()->statement(
-            "update payroll_runs set period_month = (period_month - interval '10 years')::date where church_id = ? and status = 'approved' and period_month >= date '2020-01-01'",
-            [Demo::CHURCH_A]
+            "update payroll_runs set period_month = ((select least(min(period_month), date '2010-01-01') from payroll_runs where church_id = ?) - interval '1 month')::date
+              where church_id = ? and status = 'approved' and period_month >= date '2020-01-01'",
+            [Demo::CHURCH_A, Demo::CHURCH_A]
         );
     }
 
@@ -285,6 +286,24 @@ class Phase8PayrollTest extends TestCase
             $this->assertStringContainsString('holds conference money', $e->getMessage());
         }
         $this->assertNotNull($cleaner);
+    }
+
+    public function test_workers_with_no_statutory_deductions_make_one_request_for_their_pay(): void
+    {
+        $this->clear();
+        // most churches' workers earn too little for PAYE or a pension fund: nothing is ticked, nothing is deducted
+        $this->worker('Plain Guard', 150000);
+        $this->worker('Plain Cleaner', 90000, ['Transport allowance' => 10000]);
+
+        $run = $this->asUser('assistant', fn () => DatabaseFunction::value('prepare_payroll_run', [$this->month()]));
+        $this->asUser('assistant', fn () => DatabaseFunction::call('submit_payroll_run', [$run]));
+        $this->assertSame(1, $this->asUser('pastor', fn () => DatabaseFunction::value('approve_payroll_run', [$run])));
+
+        $sheet = $this->sheet('pastor', $run);
+        $this->assertEquals([250000, 0, 0, 250000, 250000], [$sheet['run']['gross'], $sheet['run']['deductions'], $sheet['run']['employer'], $sheet['run']['net'], $sheet['run']['cost']]);
+        $this->assertCount(1, $sheet['requests']);
+        $this->assertNull($sheet['requests'][0]['payee']);
+        $this->assertEquals(250000, $sheet['requests'][0]['total']);
     }
 
     public function test_pay_is_private(): void
