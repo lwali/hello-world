@@ -23,6 +23,7 @@ return [
     ['label' => 'Tellers and approvals', 'permission' => 'tellers.supervise|transfers.approve|receipts.void.approve', 'route' => 'approvals'],
     ['label' => 'Sabbath close', 'permission' => 'sabbath.close', 'route' => 'sabbaths'],
     ['label' => 'Pledges', 'permission' => 'pledges.manage|receipts.create', 'route' => 'pledges'],
+    ['label' => 'Campaign reports', 'permission' => 'ledger.view|pledges.manage', 'route' => 'campaigns.index', 'active' => 'campaigns.*'],
     ['label' => 'Gifts sent by members', 'permission' => 'receipts.create', 'route' => 'member-gifts'],
     ['label' => 'Chat with members', 'permission' => 'members.chat', 'route' => 'member-chat'],
     ['label' => 'Member app sign-ups', 'permission' => 'members.portal', 'route' => 'member-signups'],

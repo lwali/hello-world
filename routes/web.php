@@ -13,6 +13,7 @@ use App\Livewire\Auth\Login;
 use App\Livewire\Auth\SetPassword;
 use App\Livewire\Banking;
 use App\Livewire\Budgets;
+use App\Livewire\Campaigns;
 use App\Livewire\Collections;
 use App\Livewire\Conference;
 use App\Livewire\GoLive;
@@ -34,6 +35,7 @@ use App\People\MemberSheet;
 use App\Reports\AssetRegister;
 use App\Reports\AuditTrail;
 use App\Reports\BudgetAgainstActual;
+use App\Reports\CampaignReport;
 use App\Reports\Conference\ConferenceReport;
 use App\Reports\ConferenceGoals;
 use App\Reports\Download;
@@ -277,6 +279,40 @@ Route::middleware('auth')->group(function () {
         })->name('assets.download');
         Route::get('/assets/{asset}', Assets\Show::class)->name('assets.show');
         Route::get('/assets/{asset}/change', Assets\Form::class)->name('assets.edit');
+
+        // Phase 8: campaign reporting (part 45). How far each pledge campaign has
+        // come against its goal. Every figure is a database function's, which
+        // checks who asks and leaves givers' names out where they may not be seen.
+        Route::get('/campaigns', Campaigns\Index::class)->name('campaigns.index');
+        Route::get('/campaigns/download/{format}', function (Request $request, string $format) {
+            abort_unless($request->user()->can('ledger.view') || $request->user()->can('pledges.manage'), 403);
+            $asked = $request->validate(['asOf' => 'nullable|date_format:Y-m-d|before_or_equal:today']);
+            $db = DB::connection('staff');
+            $day = $asked['asOf'] ?? (string) $db->scalar('select church_today()');
+
+            return Download::respond(
+                CampaignReport::overview($db, $day),
+                $format,
+                'campaigns-'.$day,
+                (string) $db->table('churches')->where('id', session('church_id'))->value('timezone'),
+            );
+        })->name('campaigns.download');
+        Route::get('/campaigns/{campaign}', Campaigns\Show::class)->name('campaigns.show');
+        Route::get('/campaigns/{campaign}/download/{format}', function (Request $request, string $campaign, string $format) {
+            abort_unless($request->user()->can('ledger.view') || $request->user()->can('pledges.manage'), 403);
+            abort_unless(Str::isUuid($campaign), 404);
+            $asked = $request->validate(['asOf' => 'nullable|date_format:Y-m-d|before_or_equal:today']);
+            $db = DB::connection('staff');
+            $name = $db->table('pledge_campaigns')->where('id', $campaign)->value('name') ?? abort(404);
+            $day = $asked['asOf'] ?? (string) $db->scalar('select church_today()');
+
+            return Download::respond(
+                CampaignReport::document($db, $campaign, $day),
+                $format,
+                'campaign-'.$name.'-'.$day,
+                (string) $db->table('churches')->where('id', session('church_id'))->value('timezone'),
+            );
+        })->name('campaigns.report');
 
         // The audit log: who added, changed or deleted what, and when. Read through
         // audit_trail (part 39), which asks for 'audit.view'.

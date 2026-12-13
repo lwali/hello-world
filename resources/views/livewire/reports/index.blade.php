@@ -21,6 +21,13 @@
                         <td class="text-slate-600">{{ __('One person\'s giving for a period, to print or to download. Open the person under People and choose "Giving statement".') }}</td>
                     </tr>
                 @endif
+                @if ($canSeeCampaigns)
+                    <tr data-test="report-campaigns">
+                        <td class="w-8 text-slate-500"></td>
+                        <td class="whitespace-nowrap"><a class="link font-medium" href="{{ route('campaigns.index') }}">{{ __('Campaign reports') }}</a></td>
+                        <td class="text-slate-600">{{ __('How far each campaign has come: its goal, what is pledged, what has been received and what is still expected.') }}</td>
+                    </tr>
+                @endif
                 @if ($canSeeBudgets)
                     <tr data-test="report-budget">
                         <td class="w-8 text-slate-500"></td>

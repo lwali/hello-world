@@ -3688,4 +3688,40 @@ SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
 SET app.current_church_id = '00000000-0000-0000-0000-00000000bbbb';
 SELECT count(*) AS assets_of_another_church FROM fixed_assets;                                                -- 0
 RESET ROLE;
+\echo '=== part 45: campaign reports, read from the pledges and the receipts'
+SET ROLE tester;
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+\set ON_ERROR_STOP 1
+-- every campaign on one line; what was received on pledges is what the pledges' progress says was paid
+SELECT c ->> 'name' AS campaign, c ->> 'goal' AS goal, c ->> 'pledges' AS pledges, c ->> 'pledged' AS pledged,
+       c ->> 'on_pledges' AS on_pledges, c ->> 'other' AS other, c ->> 'received' AS received, c ->> 'outstanding' AS outstanding, c ->> 'percent' AS percent
+FROM jsonb_array_elements(campaigns_overview() -> 'campaigns') c ORDER BY 1;
+SELECT bool_and((c ->> 'on_pledges')::numeric = (SELECT coalesce(sum(v.paid), 0) FROM v_pledge_progress v WHERE v.campaign_id = (c ->> 'id')::uuid)) AS on_pledges_agree
+FROM jsonb_array_elements(campaigns_overview() -> 'campaigns') c;                                              -- t
+-- one campaign: Grace's building pledge, with her name for the Treasurer
+SELECT campaign_id AS campaign45 FROM pledges WHERE id = '00000000-0000-0000-0000-00000000c0b1' \gset
+SELECT r -> 'totals' ->> 'pledged' AS pledged, r -> 'totals' ->> 'received' AS received,
+       (r -> 'totals' ->> 'received')::numeric = (r -> 'totals' ->> 'on_pledges')::numeric + (r -> 'totals' ->> 'other')::numeric AS adds_up,
+       (SELECT (m ->> 'running')::numeric FROM jsonb_array_elements(r -> 'months') m ORDER BY m ->> 'month' DESC LIMIT 1)
+           = (r -> 'totals' ->> 'received')::numeric AS months_end_at_received,
+       r ->> 'names' AS names, jsonb_array_length(r -> 'pledges') AS pledges_listed
+FROM campaign_report(:'campaign45') r;
+-- before the campaign's first day nothing is pledged or received
+SELECT r -> 'totals' ->> 'pledges' AS pledges, r -> 'totals' ->> 'received' AS received
+FROM campaign_report(:'campaign45', '2020-01-01') r;                                                           -- 0, 0
+-- a teller reads neither report and no gift through campaign_gifts
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT count(*) AS gifts_a_teller_reads FROM campaign_gifts(:'campaign45');                                   -- 0
+\set ON_ERROR_STOP 0
+SELECT campaigns_overview();                                                                                  -- must ERROR
+SELECT campaign_report(:'campaign45');                                                                        -- must ERROR
+\set ON_ERROR_STOP 1
+-- another church has no such campaign
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SET app.current_church_id = '00000000-0000-0000-0000-00000000bbbb';
+\set ON_ERROR_STOP 0
+SELECT campaign_report(:'campaign45');                                                                        -- must ERROR
+\set ON_ERROR_STOP 1
+RESET ROLE;
 \echo '=== smoke test finished'

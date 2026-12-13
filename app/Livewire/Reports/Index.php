@@ -53,6 +53,7 @@ class Index extends Component
         return view('livewire.reports.index', [
             'reports' => $reports,
             'canSeePeople' => $this->allowed('receipts.view') && $this->allowed('members.view'),
+            'canSeeCampaigns' => $this->allowed('ledger.view|pledges.manage'),
             'canSeeBudgets' => $this->allowed('budgets.manage|budgets.approve|ledger.view'),
         ]);
     }
