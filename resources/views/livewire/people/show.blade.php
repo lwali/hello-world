@@ -93,6 +93,7 @@
                         <x-input label="Date of marriage (if known)" name="marriageDate" type="date" />
                     @else
                         <x-input label="Relationship" name="toldRelationship" :options="Labels::CONTACT_RELATIONSHIP" />
+                        <x-input label="Told by" name="toldChannel" :options="['sms' => 'SMS', 'whatsapp' => 'WhatsApp']" hint="WhatsApp only with their agreement, and only when the church has the WhatsApp service." />
                         @if (! $pickedId)
                             <p class="hint">{{ __('Or someone who is not on the church\'s record:') }}</p>
                             <div class="grid gap-3 md:grid-cols-2">
@@ -173,7 +174,7 @@
                                 @if ($contact->recipient_person_id)
                                     <a class="link" href="{{ route('people.show', $contact->recipient_person_id) }}">{{ $contact->name }}</a>
                                 @else {{ $contact->name }} @endif
-                                <span class="text-slate-500">({{ strtolower(Labels::of('CONTACT_RELATIONSHIP', $contact->relationship)) }}) {{ $contact->address ?: __('no phone on record') }}</span>
+                                <span class="text-slate-500">({{ strtolower(Labels::of('CONTACT_RELATIONSHIP', $contact->relationship)) }}) {{ $contact->address ?: __('no phone on record') }} · {{ Labels::of('CHANNEL', $contact->channel) }}</span>
                                 @if ($canManage) <button type="button" class="ml-2 text-xs text-red-700 underline" wire:click="removeContact('{{ $contact->id }}')">{{ __('remove') }}</button> @endif
                             </div>
                         @empty
@@ -182,6 +183,39 @@
                     </dd>
                 </div>
             </dl>
+        </section>
+
+        {{-- how this person's own receipt messages come (part 41) --}}
+        <section class="card" data-test="receipt-messages">
+            <div class="mb-3 flex items-center justify-between">
+                <h2 class="h2">{{ __('Receipt messages') }}</h2>
+                @if ($canManage) <button type="button" class="btn-light" wire:click="show('messages')">{{ __('Change') }}</button> @endif
+            </div>
+            @if ($open === 'messages')
+                <form wire:submit="saveMessages" class="mb-4 space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
+                    @foreach ($receiptMessages as $choice)
+                        <label class="flex items-start gap-2 text-sm" wire:key="rm-{{ $choice->channel }}">
+                            <input type="checkbox" class="mt-1" wire:model="receiptBy.{{ $choice->channel }}">
+                            <span>{{ Labels::of('CHANNEL', $choice->channel) }}
+                                <span class="text-slate-500">{{ $choice->address ?: ($choice->channel === 'email' ? __('no email on record') : __('no phone on record')) }}</span>
+                                @if (! $choice->available) <span class="badge-amber">{{ __('The church does not have this service') }}</span> @endif
+                            </span>
+                        </label>
+                    @endforeach
+                    <p class="hint">{{ __('Tick only what the person has agreed to. On WhatsApp the wording is the platform\'s approved one.') }}</p>
+                    <button type="submit" class="btn" wire:loading.attr="disabled">{{ __('Save') }}</button>
+                </form>
+            @endif
+            @php $chosen = array_filter($receiptMessages, fn ($choice) => $choice->enabled); @endphp
+            <p class="text-sm">
+                @forelse ($chosen as $choice)
+                    <span class="mr-3 whitespace-nowrap"><span class="badge-green">{{ Labels::of('CHANNEL', $choice->channel) }}</span>
+                        <span class="text-slate-600">{{ $choice->address ?: __('nowhere to send it') }}</span>
+                        @if (! $choice->available) <span class="badge-amber">{{ __('The church does not have this service') }}</span> @endif</span>
+                @empty
+                    <span class="text-slate-400">{{ __(':name gets no message when a receipt is issued.', ['name' => $person->first_name]) }}</span>
+                @endforelse
+            </p>
         </section>
 
         {{-- household and groups --}}

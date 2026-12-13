@@ -24,13 +24,19 @@ class ProviderManager
     /**
      * The provider that carries this message. On a test copy MESSAGING_SMS_ONLY_TO
      * lists the only phones a real SMS may reach: any other SMS goes to the
-     * stand-in, which logs it and sends nothing.
+     * stand-in, which logs it and sends nothing. The same holds for WhatsApp
+     * (MESSAGING_WHATSAPP_ONLY_TO, or the SMS list when that is not given).
      */
     public function forMessage(OutboundMessage $message): MessageProvider
     {
-        $allowed = config('messaging.sms_only_to', []);
+        // WhatsApp goes to a phone too, and has its own list (the SMS list unless another is given)
+        $allowed = match ($message->channel) {
+            'sms' => config('messaging.sms_only_to', []),
+            'whatsapp' => config('messaging.whatsapp_only_to', []),
+            default => [],
+        };
 
-        if ($message->channel === 'sms' && $allowed !== []
+        if ($allowed !== []
             && ! in_array(self::digits($message->to), array_map(self::digits(...), $allowed), true)) {
             return $this->named('standin');
         }

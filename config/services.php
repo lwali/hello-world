@@ -47,4 +47,20 @@ return [
         'timezone' => env('ESKI_TIMEZONE', 'Africa/Dar_es_Salaam'),
     ],
 
+    // Meta's WhatsApp Cloud API (docs/whatsapp.md has the steps). The token is a
+    // permanent "system user" token of the platform's Meta Business account with
+    // whatsapp_business_messaging; the phone number id is the id Meta gives the
+    // sending number (not the number itself). The app secret signs the delivery
+    // reports Meta posts to /webhooks/whatsapp; the verify token is any long word
+    // of our own, typed once into Meta when the webhook is set up.
+    'whatsapp' => [
+        'base_url' => env('WHATSAPP_BASE_URL', 'https://graph.facebook.com'),
+        'version' => env('WHATSAPP_API_VERSION', 'v27.0'),
+        'token' => env('WHATSAPP_TOKEN'),
+        'phone_number_id' => env('WHATSAPP_PHONE_NUMBER_ID'),
+        'app_secret' => env('WHATSAPP_APP_SECRET'),
+        'verify_token' => env('WHATSAPP_VERIFY_TOKEN'),
+        'timeout' => env('WHATSAPP_TIMEOUT', 20),
+    ],
+
 ];

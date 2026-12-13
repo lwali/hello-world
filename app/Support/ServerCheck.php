@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Messaging\Providers\WhatsAppCloudProvider;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -71,6 +72,15 @@ final class ServerCheck
         $add(__('SMS'), $sms !== 'standin' && $onlyTo === [],
             'MESSAGING_SMS_PROVIDER='.$sms.($onlyTo !== [] ? ', MESSAGING_SMS_ONLY_TO '.__('lists :count phones', ['count' => count($onlyTo)]) : ''),
             __('On the live server set the SMS provider and leave MESSAGING_SMS_ONLY_TO empty. On a test copy keep the list, so that only those phones get a real SMS.'));
+
+        // WhatsApp is ready when it is connected to Meta in full, or honestly not connected at all (the stand-in)
+        $whatsapp = (string) config('messaging.channels.whatsapp');
+        $whatsappOnlyTo = (array) config('messaging.whatsapp_only_to');
+        $connected = $whatsapp !== 'meta' || (WhatsAppCloudProvider::configured() && config('services.whatsapp.app_secret') && config('services.whatsapp.verify_token'));
+        $add(__('WhatsApp'), $whatsapp === 'standin' || ($connected && $whatsappOnlyTo === []),
+            'MESSAGING_WHATSAPP_PROVIDER='.$whatsapp.($whatsapp === 'standin' ? ' ('.__('no WhatsApp message reaches a phone').')' : '')
+                .($whatsappOnlyTo !== [] && $whatsapp !== 'standin' ? ', MESSAGING_WHATSAPP_ONLY_TO '.__('lists :count phones', ['count' => count($whatsappOnlyTo)]) : ''),
+            __('Set the WHATSAPP_ lines in .env (docs/whatsapp.md) and leave MESSAGING_WHATSAPP_ONLY_TO empty on the live server.'));
 
         $mailer = (string) config('mail.default');
         $add(__('Email'), ! in_array($mailer, ['log', 'array'], true), 'MAIL_MAILER='.$mailer,

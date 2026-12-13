@@ -17,6 +17,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // inside one transaction. Livewire's own requests pass through here too.
         $middleware->web(append: [SetDatabaseContext::class]);
 
+        // Meta posts WhatsApp delivery reports with its own signature, not our form token.
+        $middleware->validateCsrfTokens(except: ['webhooks/*']);
+
         // The member app (everything under /m) has its own sign-in page and home.
         $middleware->redirectGuestsTo(fn (Request $request) => $request->is('m', 'm/*') ? route('member.login') : route('login'));
         $middleware->redirectUsersTo(fn (Request $request) => $request->is('m', 'm/*') ? route('member.home') : route('home'));

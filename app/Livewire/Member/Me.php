@@ -13,7 +13,8 @@ use Livewire\Component;
 /**
  * The member's own details as the church holds them, the contact details they
  * may change themselves (update_my_contact, part 38; a church can turn that
- * off), the language, the password, and installing the app on the phone.
+ * off), how their receipt messages come (SMS, WhatsApp, email: part 41), the
+ * language, the password, and installing the app on the phone.
  */
 #[Layout('layouts.member')]
 #[Title('More')]
@@ -27,6 +28,9 @@ class Me extends Component
     public array $f = [];
 
     public bool $paper = false;
+
+    /** How my receipt messages come: channel => chosen (set_my_receipt_messages, part 41). */
+    public array $receiptBy = [];
 
     public string $current = '';
 
@@ -42,6 +46,23 @@ class Me extends Component
             $this->f[$field] = (string) ($profile->{$field} ?? '');
         }
         $this->paper = (bool) $profile->wants_paper_receipt;
+
+        foreach ($this->receiptMessages() as $choice) {
+            $this->receiptBy[$choice->channel] = (bool) $choice->enabled;
+        }
+    }
+
+    /** Each channel, whether I chose it, where it would go and whether the church sends on it. */
+    private function receiptMessages(): array
+    {
+        return $this->db()->select('select * from my_receipt_messages()');
+    }
+
+    public function saveMessages(): void
+    {
+        $chosen = array_values(array_intersect(['sms', 'whatsapp', 'email'], array_keys(array_filter($this->receiptBy))));
+
+        $this->step('set_my_receipt_messages', ['{'.implode(',', $chosen).'}'], __('Saved. It holds for receipts issued from now on.'));
     }
 
     public function saveContact(): void
@@ -84,8 +105,10 @@ class Me extends Component
         return view('livewire.member.me', [
             'profile' => $db->table('v_my_profile')->first(),
             'groups' => $db->table('v_my_groups')->orderBy('group_name')->get(),
+            'receiptMessages' => $this->receiptMessages(),
             'severalChurches' => count($member->churches()) > 1,
             'canEdit' => (bool) $this->frame->can_edit_contact && $this->canSend(),
+            'canSend' => $this->canSend(),
             'minimum' => Passwords::MIN_LENGTH,
         ]);
     }

@@ -213,6 +213,7 @@ class Labels
         'church_users' => 'User of the church', 'church_user_roles' => 'Role of a user', 'roles' => 'Role', 'role_permissions' => 'Permission of a role',
         'church_settings' => 'Church setting', 'church_subscriptions' => 'Subscription', 'notification_templates' => 'Message wording',
         'bulk_sms' => 'SMS to many people', 'sms_credit_ledger' => 'SMS credit',
+        'whatsapp_templates' => 'WhatsApp wording', 'notification_preferences' => 'How receipt messages come', 'notification_contacts' => 'Person told about giving',
     ];
 
     public const BUDGET_STATUS = ['draft' => 'Draft', 'approved' => 'Approved, in force', 'superseded' => 'Replaced by a later version'];

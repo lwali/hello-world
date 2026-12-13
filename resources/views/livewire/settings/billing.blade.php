@@ -70,7 +70,8 @@
                     @empty
                         <li class="text-red-700">{{ __('No subscription.') }}</li>
                     @endforelse
-                    <li><strong>{{ __('SMS credit') }}</strong> {{ __(':left left, :used used this month', ['left' => number_format($credit?->balance ?? 0), 'used' => number_format($credit?->used_this_month ?? 0)]) }}</li>
+                    <li><strong>{{ __('SMS credit') }}</strong> {{ __(':left left, :used used this month', ['left' => number_format($credit?->balance ?? 0), 'used' => number_format($credit?->used_this_month ?? 0)]) }}
+                        @if ($subscriptions->contains('service_code', 'whatsapp')) <br><span class="text-slate-600">{{ __('A WhatsApp message uses the same units: :count for each message.', ['count' => $whatsappUnits]) }}</span> @endif</li>
                 </ul>
             </section>
 

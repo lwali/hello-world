@@ -39,6 +39,7 @@ class Billing extends Component
             'subscriptions' => $db->table('v_church_subscriptions')->where('church_id', $church)
                 ->whereNotIn('status', ['cancelled', 'expired'])->orderBy('service_code')->get(),
             'credit' => $db->selectOne('select * from sms_credit_status()'),
+            'whatsappUnits' => (int) $db->scalar('select whatsapp_units()'),
             'invoices' => $db->table('v_platform_invoices')->where('church_id', $church)
                 ->orderByRaw("status = 'issued' desc, issued_on desc, invoice_number desc")->limit(200)->get(),
             'lines' => $this->openId ? Invoices::lines($db, $this->openId) : [],

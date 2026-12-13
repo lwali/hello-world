@@ -44,6 +44,12 @@ class Show extends Component
 
     public string $outsidePhone = '';
 
+    /** How someone told about this person's giving is written to: sms or whatsapp. */
+    public string $toldChannel = 'sms';
+
+    /** How this person's own receipt messages come: channel => chosen (the "messages" form). */
+    public array $receiptBy = [];
+
     // end a marriage
     public string $endDate = '';
 
@@ -94,6 +100,30 @@ class Show extends Component
         $this->unpick();
         $this->resetErrorBag();
         $this->notice = null;
+
+        if ($this->open === 'messages') {
+            $this->receiptBy = [];
+            foreach ($this->receiptMessages() as $choice) {
+                $this->receiptBy[$choice->channel] = (bool) $choice->enabled;
+            }
+        }
+    }
+
+    /** The database's answer: each channel, whether it is chosen, where it would go, whether the church sends on it. */
+    private function receiptMessages(): array
+    {
+        return $this->db()->select('select * from receipt_message_choices(?)', [$this->personId]);
+    }
+
+    /** The person's own receipt messages: the database's set_receipt_messages (part 41). */
+    public function saveMessages(): void
+    {
+        $chosen = array_keys(array_filter($this->receiptBy));
+        abort_unless(array_diff($chosen, array_keys(Labels::CHANNEL)) === [], 404);
+
+        if ($this->step('set_receipt_messages', [$this->personId, '{'.implode(',', $chosen).'}'], __('Saved. It holds for receipts issued from now on.')) !== null) {
+            $this->open = null;
+        }
     }
 
     private function today(): string
@@ -121,6 +151,7 @@ class Show extends Component
             'parentType' => [Rule::in(array_keys(Labels::PARENT_CHILD))],
             'marriageDate' => 'nullable|date',
             'toldRelationship' => [Rule::in(array_keys(Labels::CONTACT_RELATIONSHIP))],
+            'toldChannel' => [Rule::in(['sms', 'whatsapp'])],
         ]);
 
         $church = $this->churchId();
@@ -145,7 +176,7 @@ class Show extends Component
                     'recipient_person_id' => $outside ? null : $other,
                     'recipient_name' => $outside ? trim($this->outsideName) : null,
                     'address' => $outside ? Phone::normalize($this->outsidePhone, $this->country()) : null,
-                    'relationship' => $this->toldRelationship, 'channel' => 'sms',
+                    'relationship' => $this->toldRelationship, 'channel' => $this->toldChannel,
                 ]),
             };
 
@@ -363,8 +394,9 @@ class Show extends Component
                 ->orderByDesc('e.event_date')->orderByDesc('e.created_at')->get(),
             'contacts' => $db->table('notification_contacts as c')->leftJoin('people as o', 'o.id', '=', 'c.recipient_person_id')
                 ->where('c.subject_person_id', $id)->where('c.is_active', true)
-                ->selectRaw("c.id, c.relationship, c.recipient_person_id, coalesce({$this->nameSql()}, c.recipient_name) as name, coalesce(c.address, o.phone_mobile) as address")
+                ->selectRaw("c.id, c.relationship, c.channel, c.recipient_person_id, coalesce({$this->nameSql()}, c.recipient_name) as name, coalesce(c.address, o.phone_mobile) as address")
                 ->get(),
+            'receiptMessages' => $this->receiptMessages(),
             'allHouseholds' => $this->open === 'household' ? $db->table('households')->where('is_active', true)->orderBy('name')->pluck('name', 'id')->all() : [],
             'allGroups' => $this->open === 'group' ? $db->table('groups')->where('is_active', true)->orderBy('name')->pluck('name', 'id')->all() : [],
             'groupRoles' => $this->open === 'group' ? $db->table('group_roles')->orderBy('sort_order')->pluck('name', 'id')->all() : [],
