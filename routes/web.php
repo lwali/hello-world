@@ -4,6 +4,7 @@ use App\Billing\Invoices;
 use App\Conference\Conferences;
 use App\Http\Controllers\WhatsAppWebhook;
 use App\Http\Middleware\EnsureChurchChosen;
+use App\Livewire\Assets;
 use App\Livewire\Audit;
 use App\Livewire\Auth\ChangePassword;
 use App\Livewire\Auth\ChooseChurch;
@@ -30,6 +31,7 @@ use App\Livewire\Users;
 use App\Member\ChatFiles;
 use App\Messaging\PhoneList;
 use App\People\MemberSheet;
+use App\Reports\AssetRegister;
 use App\Reports\AuditTrail;
 use App\Reports\BudgetAgainstActual;
 use App\Reports\Conference\ConferenceReport;
@@ -254,6 +256,27 @@ Route::middleware('auth')->group(function () {
 
             return ChatFiles::respond($file->storage_key, $file->file_name, $file->content_type);
         })->name('member-chat.file');
+
+        // Phase 8: the fixed asset register (part 44). A list beside the books: the
+        // database decides who reads it ('assets.view') and who changes it
+        // ('assets.manage'), and nothing here posts to the ledger.
+        Route::get('/assets', Assets\Index::class)->name('assets.index');
+        Route::get('/assets/new', Assets\Form::class)->name('assets.create');
+        Route::get('/assets/download/{format}', function (Request $request, string $format) {
+            abort_unless($request->user()->can('assets.view') || $request->user()->can('assets.manage'), 403);
+            $asked = $request->validate(['asOf' => 'nullable|date_format:Y-m-d|before_or_equal:today']);
+            $db = DB::connection('staff');
+            $day = $asked['asOf'] ?? (string) $db->scalar('select church_today()');
+
+            return Download::respond(
+                AssetRegister::document($db, $day),
+                $format,
+                'fixed-assets-'.$day,
+                (string) $db->table('churches')->where('id', session('church_id'))->value('timezone'),
+            );
+        })->name('assets.download');
+        Route::get('/assets/{asset}', Assets\Show::class)->name('assets.show');
+        Route::get('/assets/{asset}/change', Assets\Form::class)->name('assets.edit');
 
         // The audit log: who added, changed or deleted what, and when. Read through
         // audit_trail (part 39), which asks for 'audit.view'.

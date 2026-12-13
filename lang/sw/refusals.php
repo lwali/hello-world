@@ -735,4 +735,22 @@ return [
     'That person is not a user of this conference' => 'Mtu huyo si mtumiaji wa Konferensi hii',
     'Choose a district' => 'Chagua mtaa',
     '% is a district of another conference than the one % belongs to' => '%1 ni mtaa wa Konferensi nyingine, si ile ambayo %2 lipo chini yake',
+
+    // ---- The fixed asset register (part 44) ---------------------------------------------------------------------------
+    'An asset is not deleted after the day it was entered; record that it was disposed of or lost instead' => 'Mali haifutwi baada ya siku ilipoingizwa; badala yake rekodi kuwa imeondolewa au imepotea',
+    'An asset stays in the church and on the day it was entered' => 'Mali hubaki katika kanisa lake na katika siku ilipoingizwa',
+    'The date the asset was acquired (%) is in the future' => 'Tarehe ya kupatikana kwa mali (%) ni ya baadaye',
+    'An asset points at a voucher that was paid; this one is not' => 'Mali huonyesha hati ya malipo iliyokwisha lipwa; hii haijalipwa',
+    'Give the date the asset was disposed of or lost' => 'Weka tarehe ambayo mali iliondolewa au ilipotea',
+    'The date the asset was disposed of or lost (%) is in the future' => 'Tarehe ambayo mali iliondolewa au ilipotea (%) ni ya baadaye',
+    'The asset was acquired on %; it cannot have left before that' => 'Mali ilipatikana tarehe %; haiwezi kuwa iliondoka kabla ya hapo',
+    'Say how the asset was disposed of: sold, given away or scrapped' => 'Eleza jinsi mali ilivyoondolewa: imeuzwa, imetolewa bure au imetupwa',
+    'Asset not found' => 'Mali haikupatikana',
+    '% is no longer in the register\'s count: it was disposed of or lost on %' => '%1 haipo tena kwenye hesabu ya daftari: iliondolewa au ilipotea tarehe %2',
+    'The date of the check (%) is in the future' => 'Tarehe ya ukaguzi (%) ni ya baadaye',
+    'The asset was acquired on %; it cannot have been checked before that' => 'Mali ilipatikana tarehe %; haiwezi kuwa ilikaguliwa kabla ya hapo',
+    'add or change a fixed asset' => 'kuongeza au kubadilisha mali ya kudumu',
+    'add or change an asset category' => 'kuongeza au kubadilisha kundi la mali',
+    'record a check of the assets' => 'kurekodi ukaguzi wa mali',
+    'see the fixed asset register' => 'kuona daftari la mali za kudumu',
 ];

@@ -42,6 +42,7 @@ return [
     ['label' => 'Current balances', 'permission' => 'ledger.view', 'route' => 'reports.balances'],
     ['label' => 'Reports', 'permission' => 'ledger.view|receipts.print', 'route' => 'reports.index', 'active' => ['reports.index', 'reports.show', 'reports.receipts']],
     ['label' => 'Budgets', 'permission' => 'budgets.manage|budgets.approve|ledger.view', 'route' => 'budgets.index', 'active' => 'budgets.*'],
+    ['label' => 'Fixed assets', 'permission' => 'assets.view|assets.manage', 'route' => 'assets.index', 'active' => 'assets.*'],
     ['label' => 'Ready to start', 'permission' => 'settings.manage|users.manage|opening_balances.enter|opening_balances.sign_off', 'route' => 'go-live'],
     ['label' => 'Users and roles', 'permission' => 'users.manage', 'route' => 'users.index', 'active' => ['users.*', 'roles.*']],
     ['label' => 'Money accounts', 'permission' => 'settings.manage', 'route' => 'money-accounts.index'],
