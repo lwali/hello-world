@@ -23,6 +23,11 @@
                     {{ __('Code :code · :conference · currency :currency · time zone :timezone.', ['code' => $church->code, 'conference' => $church->conference ?: __('no conference set'), 'currency' => $church->currency_code, 'timezone' => $church->timezone]) }}
                     {{ __('These are changed by the platform admin.') }}
                 </p>
+                @if ($conferenceUsers)
+                    <p class="hint" data-test="conference-users">
+                        {{ __('At the conference, these people see this church\'s totals in the conference\'s reports (tithe, conference offerings, the total received for the church\'s own funds, remittances and membership): :names. They see no giver\'s name, and nothing of what the church spends or holds.', ['names' => collect($conferenceUsers)->map(fn ($user) => $user->full_name.' ('.$user->organization_name.')')->implode(', ')]) }}
+                    </p>
+                @endif
                 <button type="submit" class="btn">{{ __('Save') }}</button>
             </form>
 

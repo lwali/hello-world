@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Conference\Conferences;
 use App\Member\MemberSession;
 use App\Tenancy\ChurchContext;
 use Closure;
@@ -14,7 +15,7 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class EnsureChurchChosen
 {
-    public function __construct(private ChurchContext $context, private MemberSession $member) {}
+    public function __construct(private ChurchContext $context, private MemberSession $member, private Conferences $conferences) {}
 
     public function handle(Request $request, Closure $next): Response
     {
@@ -40,8 +41,9 @@ class EnsureChurchChosen
             return redirect()->route('church.choose');
         }
 
-        // No church: a platform admin still gets the frame.
-        if ($user->is_platform_admin) {
+        // No church: a platform admin still gets the frame, and so does a
+        // conference user, who reads across churches and works in none.
+        if ($user->is_platform_admin || $this->conferences->any()) {
             return $next($request);
         }
 

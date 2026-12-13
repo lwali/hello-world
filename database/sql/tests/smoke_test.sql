@@ -3562,4 +3562,64 @@ SELECT p.membership_status, e.event_type, e.other_church_id = '00000000-0000-000
 FROM people p JOIN membership_events e ON e.person_id = p.id AND e.transfer_id = :'tr42'
 WHERE p.id = '00000000-0000-0000-0000-000000004201';                                                          -- transferred_out, transfer_out, t, 2026-12-05
 SELECT count(*) AS linked_again FROM parent_child WHERE church_id = '00000000-0000-0000-0000-00000000bbbb' AND parent_id = :'musa42' AND child_id = :'mary42';   -- 1
+\echo '=== part 43: conference-level reports across churches'
+-- a conference officer who is a user of no church, a district of the conference with the Other church in it, and its pastor
+INSERT INTO users (id, username, full_name) VALUES
+ ('00000000-0000-0000-0000-000000004301', 'conf-officer', 'Conference Officer'),
+ ('00000000-0000-0000-0000-000000004302', 'district-pastor', 'District Pastor');
+SET ROLE tester;
+SET app.current_church_id = '';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
+SELECT add_organization_user('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-000000004301');
+SELECT save_organization('Coast District', 'district', NULL, '00000000-0000-0000-0000-0000000000c1') AS district43 \gset
+SELECT set_church_district('00000000-0000-0000-0000-00000000bbbb', :'district43');
+SELECT add_organization_user(:'district43', '00000000-0000-0000-0000-000000004302');
+\set ON_ERROR_STOP 0
+SELECT add_organization_user('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-000000004301');   -- already a user: must ERROR
+SELECT conference_frame('00000000-0000-0000-0000-0000000000c1');                                              -- a platform admin is not a conference user: must ERROR
+INSERT INTO organization_users (organization_id, user_id) VALUES ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000a4');   -- written by the steps only: must ERROR
+\set ON_ERROR_STOP 1
+-- the Treasurer of a church is not a conference user, and names none
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+\set ON_ERROR_STOP 0
+SELECT conference_giving_report('00000000-0000-0000-0000-0000000000c1', current_date - 30, current_date + 8);  -- must ERROR
+SELECT add_organization_user('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000a1');  -- only a platform admin: must ERROR
+SELECT set_church_district('00000000-0000-0000-0000-00000000aaaa', :'district43');                             -- only a platform admin: must ERROR
+\set ON_ERROR_STOP 1
+SELECT full_name, organization_name FROM church_conference_users();                                           -- Conference Officer, South-East Conference
+-- the conference officer: no church, every church of the conference in every report, no row of any church's own tables
+SET app.current_church_id = '';
+SET app.current_user_id = '00000000-0000-0000-0000-000000004301';
+SELECT name, churches FROM my_organizations() ORDER BY churches DESC;                                         -- South-East Conference 4, Coast District 1
+SELECT jsonb_array_length(conference_frame('00000000-0000-0000-0000-0000000000c1') -> 'churches') AS churches;  -- 4
+SELECT c ->> 'name' AS church, (c ->> 'total')::numeric > 0 AS for_conference, c ? 'local' AS own_funds_as_one_total
+FROM jsonb_array_elements(conference_giving_report('00000000-0000-0000-0000-0000000000c1', current_date - 300, current_date + 8) -> 'churches') c;   -- the four churches of the conference
+SELECT c ->> 'name' AS church,
+       (c ->> 'owed_end')::numeric = (c ->> 'owed_start')::numeric + (c ->> 'collected')::numeric - (c ->> 'remitted')::numeric + (c ->> 'other')::numeric AS adds_up
+FROM jsonb_array_elements(conference_remittance_report('00000000-0000-0000-0000-0000000000c1', current_date - 300, current_date + 8) -> 'churches') c;   -- t for each church
+SELECT (SELECT (c ->> 'owed_end')::numeric FROM jsonb_array_elements(conference_remittance_report('00000000-0000-0000-0000-0000000000c1', current_date - 300, current_date + 8) -> 'churches') c
+         WHERE c ->> 'name' = 'Temeke SDA') AS owed_by_temeke;
+SELECT jsonb_array_length(conference_goals_by_church('00000000-0000-0000-0000-0000000000c1') -> 'churches') AS churches_with_goals_or_not;   -- 4
+SELECT c ->> 'name' AS church, c ->> 'members' AS members, c ->> 'tithe_givers' AS returned_tithe
+FROM jsonb_array_elements(conference_membership_report('00000000-0000-0000-0000-0000000000c1', current_date - 300, current_date + 8) -> 'churches') c;
+SELECT (SELECT count(*) FROM receipts) AS receipts, (SELECT count(*) FROM people) AS people, (SELECT count(*) FROM journal_lines) AS journal_lines;   -- 0, 0, 0
+\set ON_ERROR_STOP 0
+SELECT conference_giving_report('00000000-0000-0000-0000-0000000000c1', current_date, current_date - 1);       -- the period backwards: must ERROR
+\set ON_ERROR_STOP 1
+-- the district pastor: the churches of his district only
+SET app.current_user_id = '00000000-0000-0000-0000-000000004302';
+SELECT string_agg(c ->> 'name', ', ') AS churches FROM jsonb_array_elements(conference_frame(:'district43') -> 'churches') c;   -- Other SDA
+\set ON_ERROR_STOP 0
+SELECT conference_frame('00000000-0000-0000-0000-0000000000c1');                                              -- the conference above his district: must ERROR
+\set ON_ERROR_STOP 1
+-- ended by the platform admin, the reports close at once
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
+SELECT end_organization_user(:'district43', '00000000-0000-0000-0000-000000004302');
+SET app.current_user_id = '00000000-0000-0000-0000-000000004302';
+SELECT count(*) AS conferences FROM my_organizations();                                                       -- 0
+\set ON_ERROR_STOP 0
+SELECT conference_frame(:'district43');                                                                       -- must ERROR
+\set ON_ERROR_STOP 1
+RESET ROLE;
 \echo '=== smoke test finished'

@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Conference\Conferences;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Layout;
@@ -12,7 +13,7 @@ use Livewire\Component;
 #[Title('Home')]
 class Home extends Component
 {
-    public function render()
+    public function render(Conferences $conferences)
     {
         $churchId = session('church_id');
 
@@ -24,6 +25,7 @@ class Home extends Component
                 ->pluck('r.name')
                 ->all(),
             'hasChurch' => $churchId !== null,
+            'conferences' => array_map(fn ($o) => $o->name, array_values($conferences->mine())),
         ]);
     }
 }

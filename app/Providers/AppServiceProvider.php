@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Auth\Permissions;
+use App\Conference\Conferences;
 use App\Database\SqlPartMigrator;
 use App\Database\SqlPartRepository;
 use App\Member\MemberSession;
@@ -31,6 +32,9 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(Permissions::class);
 
         $this->app->scoped(ChurchContext::class);
+
+        // The conferences whose reports the user may open (part 43), asked once per request.
+        $this->app->scoped(Conferences::class);
 
         $this->app->scoped(MemberSession::class);
 

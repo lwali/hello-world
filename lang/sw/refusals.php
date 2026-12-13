@@ -721,4 +721,18 @@ return [
     'decline a membership transfer' => 'kukataa uhamisho wa ushirika',
     'cancel a membership transfer' => 'kurudisha uhamisho wa ushirika',
     'accept a membership transfer' => 'kukubali uhamisho wa ushirika',
+
+    // ---- Conference reports and conference users (part 43) ----------------------------------------------------------
+    'You are not a conference user of this conference' => 'Wewe si mtumiaji wa Konferensi hii',
+    'Only a platform admin can %' => 'Ni msimamizi wa mfumo pekee anayeweza %',
+    'name a conference\'s users' => 'kutaja watumiaji wa Konferensi',
+    'put a church in a district' => 'kuweka kanisa katika mtaa',
+    'Organization not found' => 'Konferensi haikupatikana',
+    '% is closed; it takes no new users' => '% imefungwa; haipokei watumiaji wapya',
+    'That login was not found' => 'Akaunti hiyo ya kuingia haikupatikana',
+    'The login of % is closed' => 'Akaunti ya kuingia ya % imefungwa',
+    '% is already a user of %' => '%1 tayari ni mtumiaji wa %2',
+    'That person is not a user of this conference' => 'Mtu huyo si mtumiaji wa Konferensi hii',
+    'Choose a district' => 'Chagua mtaa',
+    '% is a district of another conference than the one % belongs to' => '%1 ni mtaa wa Konferensi nyingine, si ile ambayo %2 lipo chini yake',
 ];

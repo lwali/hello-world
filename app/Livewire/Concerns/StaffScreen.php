@@ -3,6 +3,7 @@
 namespace App\Livewire\Concerns;
 
 use App\Auth\Permissions;
+use App\Conference\Conferences;
 use App\Database\DatabaseFunction;
 use App\Database\Write;
 use App\Exceptions\DatabaseRefusal;
@@ -15,7 +16,8 @@ use Illuminate\Support\Facades\DB;
  *
  * A screen names the permission that opens it (PERMISSION, or "a|b" for
  * either of two; asked of the
- * database on every request) or says it is for platform admins (PLATFORM).
+ * database on every request), or says it is for platform admins (PLATFORM)
+ * or for the users of a conference (CONFERENCE), who need no church.
  * That only decides what is shown: each write is checked again by the
  * database, whose refusal is shown to the user in its own words.
  *
@@ -31,6 +33,12 @@ trait StaffScreen
     {
         if (defined(static::class.'::PLATFORM')) {
             abort_unless((bool) Auth::user()?->is_platform_admin, 403);
+
+            return;
+        }
+
+        if (defined(static::class.'::CONFERENCE')) {
+            abort_unless(app(Conferences::class)->any(), 403);
 
             return;
         }
