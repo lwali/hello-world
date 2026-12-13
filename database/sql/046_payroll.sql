@@ -494,6 +494,25 @@ BEGIN
     RETURN NEW;
 END $$;
 
+-- Replaces part 15's guard: approving a pay run writes the lines of its
+-- (already approved) requests. Everything else is as it was.
+CREATE OR REPLACE FUNCTION expense_request_lines_guard() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE v_status request_status_type; v_run uuid;
+BEGIN
+    SELECT status, payroll_run_id INTO v_status, v_run FROM expense_requests
+     WHERE id = CASE WHEN TG_OP = 'DELETE' THEN OLD.request_id ELSE NEW.request_id END;
+    IF v_status IS NULL THEN RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END; END IF;   -- request being deleted
+    IF TG_OP = 'INSERT' AND v_run IS NOT NULL AND v_status = 'approved' AND payroll_step() THEN
+        RETURN NEW;
+    END IF;
+    IF v_status NOT IN ('draft', 'submitted') THEN
+        RAISE EXCEPTION 'Lines of an expense request that is % cannot be changed', v_status;
+    END IF;
+    PERFORM require_permission('expenses.request', 'change an expense request');
+    RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+END $$;
+
 
 -- =============================================================================
 -- 5. WHAT A WORKER'S MONTH COMES TO
