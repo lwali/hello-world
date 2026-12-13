@@ -40,6 +40,12 @@ class ChurchStatus
         return DB::connection('staff')->selectOne('select * from billing_status()');
     }
 
+    /** How many membership transfers wait for this church's part (part 42); 0 for a user who does not keep the roll. */
+    public function transfersWaiting(): int
+    {
+        return (int) DB::connection('staff')->scalar('select transfers_waiting()');
+    }
+
     public function churchName(string $churchId): ?string
     {
         return DB::connection('staff')->table('churches')->where('id', $churchId)->value('name');

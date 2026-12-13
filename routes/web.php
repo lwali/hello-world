@@ -93,6 +93,8 @@ Route::middleware('auth')->group(function () {
                 'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             ])->deleteFileAfterSend();
         })->middleware('can:members.manage')->name('people.import.template');
+        // Phase 8: a member moves to or from another church on the platform (part 42).
+        Route::get('/member-transfers', People\Transfers::class)->name('member-transfers');
         Route::get('/people/{person}', People\Show::class)->name('people.show');
         Route::get('/people/{person}/change', People\Form::class)->name('people.edit');
         Route::get('/households', Households\Index::class)->name('households.index');

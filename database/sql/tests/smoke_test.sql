@@ -3515,4 +3515,51 @@ SELECT (SELECT coalesce(sum(units), 0) FROM whatsapp_credit_ledger WHERE church_
 \set ON_ERROR_STOP 0
 DELETE FROM whatsapp_credit_ledger;                                                                           -- a permanent record, for the operator too: must ERROR
 \set ON_ERROR_STOP 1
+\echo '=== part 42: a member transfers between two churches on the platform'
+-- Treasurer A (a1) keeps the roll in both churches here, so one login takes each church's part in turn
+INSERT INTO people (id, church_id, first_name, last_name, phone_mobile, membership_status)
+VALUES ('00000000-0000-0000-0000-000000004201', '00000000-0000-0000-0000-00000000aaaa', 'Musa', 'Mover', '+255742000042', 'member'),
+       ('00000000-0000-0000-0000-000000004202', '00000000-0000-0000-0000-00000000aaaa', 'Mary', 'Mover', NULL, 'non_member');
+INSERT INTO parent_child (church_id, parent_id, child_id)
+VALUES ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-000000004201', '00000000-0000-0000-0000-000000004202');
+INSERT INTO membership_events (church_id, person_id, event_type, event_date, place)
+VALUES ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-000000004201', 'baptism', '2005-08-13', 'Morogoro');
+SET ROLE tester;
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SET app.current_church_id = '00000000-0000-0000-0000-00000000bbbb';
+SELECT church_name FROM transfer_churches();                                                                  -- the other churches, never itself
+SELECT request_transfer_in('00000000-0000-0000-0000-00000000aaaa', 'Musa Mover', '0742 000 042') AS tr42 \gset
+SELECT direction, status, our_turn, person_id IS NULL AS not_named_yet FROM v_membership_transfers WHERE transfer_id = :'tr42';   -- in, requested, f, t
+\set ON_ERROR_STOP 0
+SELECT accept_transfer(:'tr42');                                                                              -- no letter yet: must ERROR
+SELECT grant_transfer_letter(:'tr42', '00000000-0000-0000-0000-000000004201');                                -- the receiving church grants no letter: must ERROR
+INSERT INTO membership_transfers (from_church_id, to_church_id, person_name) VALUES ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-00000000bbbb', 'By hand');    -- written by the steps only: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+\set ON_ERROR_STOP 0
+SELECT grant_transfer_letter(:'tr42');                                                                        -- which of our people is it: must ERROR
+SELECT cancel_transfer(:'tr42', 'Not ours to take back');                                                     -- the other church asked: must ERROR
+\set ON_ERROR_STOP 1
+SELECT grant_transfer_letter(:'tr42', '00000000-0000-0000-0000-000000004201', '2026-11-29', '2026-12-05');
+SELECT request_transfer_out('00000000-0000-0000-0000-000000004202', '00000000-0000-0000-0000-00000000bbbb', 'With her father') AS tr42b \gset
+SELECT grant_transfer_letter(:'tr42b');
+\set ON_ERROR_STOP 0
+SELECT request_transfer_out('00000000-0000-0000-0000-000000004201', '00000000-0000-0000-0000-00000000bbbb');                                     -- already under way: must ERROR
+SELECT accept_transfer(:'tr42');                                                                              -- the sending church does not accept: must ERROR
+\set ON_ERROR_STOP 1
+SELECT membership_status FROM people WHERE id = '00000000-0000-0000-0000-000000004201';                       -- member: nothing moves before the acceptance
+SET app.current_church_id = '00000000-0000-0000-0000-00000000bbbb';
+SELECT transfers_waiting() AS waiting;                                                                        -- 2
+SELECT accept_transfer(:'tr42', '2026-12-12', NULL, 'B-042') AS musa42 \gset
+SELECT accept_transfer(:'tr42b') AS mary42 \gset
+SELECT status, moved ->> 'family_links' AS links, moved ->> 'was_member' AS was_member FROM v_membership_transfers
+ WHERE transfer_id IN (:'tr42', :'tr42b') ORDER BY person_name;                                               -- accepted 1 false (Mary); accepted 0 true (Musa)
+RESET ROLE;
+SELECT church_id = '00000000-0000-0000-0000-00000000bbbb' AS in_b, membership_status, member_number, phone_mobile FROM people WHERE id = :'musa42';   -- t, member, B-042, +255742000042
+SELECT membership_status FROM people WHERE id = :'mary42';                                                    -- non_member
+SELECT string_agg(event_type::text, ', ' ORDER BY event_date) FROM membership_events WHERE person_id = :'musa42';  -- baptism, transfer_in
+SELECT p.membership_status, e.event_type, e.other_church_id = '00000000-0000-0000-0000-00000000bbbb' AS names_b, e.business_vote_date
+FROM people p JOIN membership_events e ON e.person_id = p.id AND e.transfer_id = :'tr42'
+WHERE p.id = '00000000-0000-0000-0000-000000004201';                                                          -- transferred_out, transfer_out, t, 2026-12-05
+SELECT count(*) AS linked_again FROM parent_child WHERE church_id = '00000000-0000-0000-0000-00000000bbbb' AND parent_id = :'musa42' AND child_id = :'mary42';   -- 1
 \echo '=== smoke test finished'

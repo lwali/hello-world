@@ -20,6 +20,7 @@
                 @if ($canSeeGiving) <a href="{{ route('people.statement', $person->id) }}" class="btn-light" data-test="statement">{{ __('Giving statement') }}</a> @endif
                 @if ($canManage)
                 <a href="{{ route('people.edit', $person->id) }}" class="btn">{{ __('Change details') }}</a>
+                @if ($person->is_active) <a href="{{ route('member-transfers', ['person' => $person->id]) }}" class="btn-light" data-test="transfer-out">{{ __('Transfer to another church') }}</a> @endif
                 @if ($person->is_archived)
                     <button type="button" class="btn-light" wire:click="archive(false)">{{ __('Bring back') }}</button>
                 @else
