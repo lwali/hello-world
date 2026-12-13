@@ -978,7 +978,7 @@ Part 5 made `asset_categories` and `fixed_assets` and part 2 the permission `ass
 
 `seed_asset_defaults(church)` gives a church the usual categories (Land with no useful life, Buildings 50 years, Furniture 10, Musical instruments 10, Sound and media equipment 5, Computers and office equipment 4, Kitchen equipment 5, Generators and machinery 10, Vehicles 5, Other assets 5); `setup_church` now calls it, and the churches that exist got them. A church changes the lives and adds its own.
 
-Not built: posting assets or depreciation to the ledger (account 1500 stays unused), photos or documents of an asset, printing tag labels, counting many assets on one page, and loading a register from a spreadsheet.
+Not built, and noted for a future version (`docs/fixed-assets.md`): posting assets or depreciation to the ledger (account 1500 stays unused), photos or documents of an asset, printing tag labels, counting many assets on one page, and loading a register from a spreadsheet.
 
 ## The reports of the old system, and where each is now
 
