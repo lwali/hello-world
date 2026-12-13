@@ -71,7 +71,8 @@
                         <td class="text-right tabular-nums">{{ $row->goal_amount === null ? '' : Labels::money($row->goal_amount) }}</td>
                         <td class="text-right tabular-nums">{{ Labels::money($row->pledged) }} <span class="text-slate-500">({{ $row->pledges }})</span></td>
                         <td class="text-right tabular-nums">{{ Labels::money($row->paid) }}</td>
-                        <td class="text-right">@if ($canManage) <button type="button" class="link" wire:click="edit('{{ $row->id }}')">{{ __('Change') }}</button> @endif</td>
+                        <td class="whitespace-nowrap text-right">@if ($canReport) <a class="link" href="{{ route('campaigns.show', $row->id) }}">{{ __('Report') }}</a> @endif
+                            @if ($canManage) <button type="button" class="link ml-2" wire:click="edit('{{ $row->id }}')">{{ __('Change') }}</button> @endif</td>
                     </tr>
                 @empty
                     <tr><td colspan="7" class="text-slate-600">{{ __('No campaign yet.') }}</td></tr>

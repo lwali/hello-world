@@ -753,4 +753,8 @@ return [
     'add or change an asset category' => 'kuongeza au kubadilisha kundi la mali',
     'record a check of the assets' => 'kurekodi ukaguzi wa mali',
     'see the fixed asset register' => 'kuona daftari la mali za kudumu',
+
+    // ---- Campaign reports (part 45) ------------------------------------------------------------------------------------
+    'see the campaign reports' => 'kuona ripoti za kampeni',
+    'That campaign is not in this church' => 'Kampeni hiyo haipo katika kanisa hili',
 ];

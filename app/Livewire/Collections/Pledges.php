@@ -171,6 +171,7 @@ class Pledges extends Component
             'openCampaigns' => $db->table('pledge_campaigns')->where('is_active', true)->orderBy('name')->pluck('name', 'id')->all(),
             'canManage' => $this->allowed('pledges.manage'),
             'canConfirm' => $this->allowed('receipts.create'),
+            'canReport' => $this->allowed('ledger.view|pledges.manage'),
             'currency' => $this->currency(),
         ]);
     }
