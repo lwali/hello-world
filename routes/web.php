@@ -24,6 +24,7 @@ use App\Livewire\Ledger;
 use App\Livewire\MemberApp;
 use App\Livewire\Messages;
 use App\Livewire\Payments;
+use App\Livewire\Payroll;
 use App\Livewire\People;
 use App\Livewire\Platform;
 use App\Livewire\Reports;
@@ -40,6 +41,7 @@ use App\Reports\Conference\ConferenceReport;
 use App\Reports\ConferenceGoals;
 use App\Reports\Download;
 use App\Reports\MemberStatement;
+use App\Reports\Payroll as PayrollPapers;
 use App\Reports\Report;
 use App\Support\Language;
 use Illuminate\Http\Request;
@@ -313,6 +315,54 @@ Route::middleware('auth')->group(function () {
                 (string) $db->table('churches')->where('id', session('church_id'))->value('timezone'),
             );
         })->name('campaigns.report');
+
+        // Phase 8: payroll (part 46). The workers the church pays itself, the month's
+        // pay run prepared by one person and approved by another, and its papers.
+        // Every step is a database function, and the database keeps pay from those
+        // who hold none of the payroll permissions.
+        Route::get('/payroll', Payroll\Index::class)->name('payroll.index');
+        Route::get('/payroll/workers', Payroll\Workers::class)->name('payroll.workers');
+        Route::get('/payroll/summary', Payroll\Summary::class)->name('payroll.summary');
+        Route::get('/payroll/summary/download/{format}', function (Request $request, string $format) {
+            abort_unless(collect(['payroll.view', 'payroll.manage', 'payroll.approve'])->contains(fn ($code) => $request->user()->can($code)), 403);
+            $asked = $request->validate(['from' => 'required|date_format:Y-m-d', 'to' => 'required|date_format:Y-m-d|after_or_equal:from']);
+            $db = DB::connection('staff');
+
+            return Download::respond(
+                PayrollPapers::summary($db, $asked['from'], $asked['to']),
+                $format,
+                'payroll-'.substr($asked['from'], 0, 7).'-to-'.substr($asked['to'], 0, 7),
+                (string) $db->table('churches')->where('id', session('church_id'))->value('timezone'),
+            );
+        })->name('payroll.summary.download');
+        Route::get('/payroll/runs/{run}', Payroll\Run::class)->name('payroll.run');
+        Route::get('/payroll/runs/{run}/download/{format}', function (Request $request, string $run, string $format) {
+            abort_unless(collect(['payroll.view', 'payroll.manage', 'payroll.approve'])->contains(fn ($code) => $request->user()->can($code)), 403);
+            abort_unless(Str::isUuid($run), 404);
+            $db = DB::connection('staff');
+            $row = $db->table('payroll_runs')->where('id', $run)->first() ?? abort(404);
+
+            return Download::respond(
+                PayrollPapers::sheet($db, $run),
+                $format,
+                'pay-sheet-'.substr($row->period_month, 0, 7).'-'.$row->run_number,
+                (string) $db->table('churches')->where('id', session('church_id'))->value('timezone'),
+            );
+        })->name('payroll.sheet');
+        Route::get('/payroll/runs/{run}/payslip/{line}', function (Request $request, string $run, string $line) {
+            abort_unless(collect(['payroll.view', 'payroll.manage', 'payroll.approve'])->contains(fn ($code) => $request->user()->can($code)), 403);
+            abort_unless(Str::isUuid($run) && Str::isUuid($line), 404);
+            $db = DB::connection('staff');
+            $row = $db->table('payroll_runs')->where('id', $run)->first() ?? abort(404);
+            $worker = $db->table('payroll_run_lines')->where('id', $line)->where('run_id', $run)->value('worker_name') ?? abort(404);
+
+            return Download::respond(
+                PayrollPapers::payslip($db, $run, $line) ?? abort(404),
+                'pdf',
+                'payslip-'.substr($row->period_month, 0, 7).'-'.$worker,
+                (string) $db->table('churches')->where('id', session('church_id'))->value('timezone'),
+            );
+        })->name('payroll.payslip');
 
         // The audit log: who added, changed or deleted what, and when. Read through
         // audit_trail (part 39), which asks for 'audit.view'.

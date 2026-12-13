@@ -3724,4 +3724,81 @@ SET app.current_church_id = '00000000-0000-0000-0000-00000000bbbb';
 SELECT campaign_report(:'campaign45');                                                                        -- must ERROR
 \set ON_ERROR_STOP 1
 RESET ROLE;
+\echo '=== part 46: payroll: workers, the month''s pay run, approval by someone else, its expense requests'
+-- the Treasurer (a1) keeps the payroll and the Elder (a2) approves, whatever earlier sections left them with
+INSERT INTO church_user_roles (church_id, user_id, role_id)
+SELECT r.church_id, x.user_id, r.id
+FROM roles r JOIN (VALUES ('Treasurer', '00000000-0000-0000-0000-0000000000a1'::uuid),
+                          ('Pastor / Elder', '00000000-0000-0000-0000-0000000000a2'::uuid)) AS x(role, user_id) ON x.role = r.name
+WHERE r.church_id = '00000000-0000-0000-0000-00000000aaaa'
+ON CONFLICT DO NOTHING;
+UPDATE church_users SET is_active = true WHERE church_id = '00000000-0000-0000-0000-00000000aaaa'
+   AND user_id IN ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a2');
+SET ROLE tester;
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+\set ON_ERROR_STOP 1
+-- what setup_church gave: the pay account, three expense categories, seven pay items
+SELECT (SELECT count(*) FROM ledger_accounts WHERE system_tag = 'payroll') AS pay_accounts,
+       (SELECT count(*) FROM expense_categories WHERE payroll_use IS NOT NULL) AS pay_categories,
+       (SELECT count(*) FROM payroll_items) AS pay_items;                                                     -- 1, 3, 7
+-- a pension fund to pay, and a guard on 300,000 with transport and the pension fund's two shares
+INSERT INTO payees (church_id, name, kind) VALUES (current_church_id(), 'Pension fund 46', 'organization') RETURNING id AS pension46 \gset
+UPDATE payroll_items SET payee_id = :'pension46' WHERE name LIKE 'Pension fund%';
+INSERT INTO payroll_workers (church_id, name, job_title, basic_pay, fund_id, start_date)
+SELECT current_church_id(), 'Juma Mlinzi', 'Guard', 300000, id, '2026-01-01' FROM funds WHERE code = 'LOCAL' RETURNING id AS guard46 \gset
+INSERT INTO payroll_worker_items (church_id, worker_id, item_id, value)
+SELECT current_church_id(), :'guard46', id, CASE WHEN name = 'Transport allowance' THEN 50000 END
+FROM payroll_items WHERE name IN ('Transport allowance', 'Pension fund, worker''s share', 'Pension fund, church''s share');
+SELECT p ->> 'gross' AS gross, p ->> 'deductions' AS deductions, p ->> 'employer' AS employer, p ->> 'net' AS net
+FROM payroll_worker_pay(:'guard46') p;                                                    -- 350000.00, 35000.00, 35000.00, 315000.00
+\set ON_ERROR_STOP 0
+INSERT INTO payroll_workers (church_id, name, basic_pay, fund_id)
+SELECT current_church_id(), 'Paid from tithe', 1000, id FROM funds WHERE code = 'TITHE';                      -- conference money: must ERROR
+\set ON_ERROR_STOP 1
+-- the month's run: prepared, PAYE typed for this month, sent
+SELECT prepare_payroll_run(date_trunc('month', church_today())::date) AS run46 \gset
+SELECT id AS line46 FROM payroll_run_lines WHERE run_id = :'run46' \gset
+SELECT set_payroll_line(:'line46', 300000,
+       (SELECT jsonb_agg(jsonb_build_object('item_id', i.item_id, 'amount', i.amount)) FROM payroll_run_line_items i WHERE i.line_id = :'line46')
+       || jsonb_build_array(jsonb_build_object('item_id', (SELECT id FROM payroll_items WHERE name = 'Advance repaid'), 'amount', 15000)));
+SELECT gross, deductions, employer, net FROM payroll_run_lines WHERE id = :'line46';      -- 350000.00, 50000.00, 35000.00, 300000.00
+\set ON_ERROR_STOP 0
+UPDATE payroll_run_lines SET net = 1 WHERE id = :'line46';                                                    -- by hand: must ERROR
+SELECT prepare_payroll_run(date_trunc('month', church_today())::date);                                        -- a month has one: must ERROR
+SELECT approve_payroll_run(:'run46');                                                                         -- not sent yet: must ERROR
+\set ON_ERROR_STOP 1
+SELECT submit_payroll_run(:'run46');
+\set ON_ERROR_STOP 0
+SELECT approve_payroll_run(:'run46');                                                                         -- by who sent it: must ERROR
+SELECT set_payroll_line(:'line46', 1, '[]');                                                                  -- no longer a draft: must ERROR
+\set ON_ERROR_STOP 1
+-- the Elder approves: net pay 300,000 and 70,000 for the pension fund; the advance repaid stays with the church
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a2';
+SELECT approve_payroll_run(:'run46', 'Board minute 46') AS requests_made;                                     -- 2
+SELECT q ->> 'payee' AS payee, q ->> 'total' AS total, q ->> 'status' AS status
+FROM jsonb_array_elements(payroll_run_sheet(:'run46') -> 'requests') q ORDER BY 2;
+SELECT state, workers, gross, net, cost, requests, requested, paid FROM v_payroll_runs WHERE id = :'run46';   -- approved, 1, 350000, 300000, 385000, 2, 370000, 0
+SELECT count(*) AS requests_asked_by_the_treasurer FROM expense_requests
+ WHERE payroll_run_id = :'run46' AND requested_by = '00000000-0000-0000-0000-0000000000a1'
+   AND decided_by = '00000000-0000-0000-0000-0000000000a2' AND status = 'approved';                           -- 2
+\set ON_ERROR_STOP 0
+SELECT cancel_expense_request(id, 'by hand') FROM expense_requests WHERE payroll_run_id = :'run46' LIMIT 1;   -- follows its run: must ERROR
+DELETE FROM payroll_workers WHERE id = :'guard46';                                                            -- has been in a run: must ERROR
+\set ON_ERROR_STOP 1
+SELECT jsonb_array_length(s -> 'months') AS months, s -> 'workers' -> 0 ->> 'net' AS net
+FROM payroll_summary(church_today(), church_today()) s;                                                       -- 1, 300000.00
+-- cancelled with a reason while nothing is paid: its requests go with it
+SELECT cancel_payroll_run(:'run46', 'Smoke test over');
+SELECT status, (SELECT count(*) FROM expense_requests WHERE payroll_run_id = :'run46' AND status = 'cancelled') AS requests_cancelled
+FROM payroll_runs WHERE id = :'run46';                                                                        -- cancelled, 2
+-- pay is private: a teller reads no worker and no run, and prepares nothing
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT (SELECT count(*) FROM payroll_workers) AS workers_a_teller_reads, (SELECT count(*) FROM payroll_runs) AS runs_a_teller_reads,
+       (SELECT count(*) FROM payroll_run_lines) AS lines_a_teller_reads;                                      -- 0, 0, 0
+\set ON_ERROR_STOP 0
+SELECT payroll_run_sheet(:'run46');                                                                           -- must ERROR
+SELECT prepare_payroll_run(church_today());                                                                   -- must ERROR
+\set ON_ERROR_STOP 1
+RESET ROLE;
 \echo '=== smoke test finished'
