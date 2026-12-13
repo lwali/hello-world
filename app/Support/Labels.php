@@ -218,6 +218,7 @@ class Labels
         'journal_entries' => 'Ledger entry', 'ledger_accounts' => 'Ledger account', 'funds' => 'Fund',
         'fiscal_years' => 'Fiscal year', 'accounting_periods' => 'Month of the books',
         'opening_balances' => 'Opening balances', 'opening_balance_lines' => 'Opening balance line',
+        'fixed_assets' => 'Fixed asset', 'asset_categories' => 'Asset category', 'asset_checks' => 'Check of an asset',
         'budgets' => 'Budget', 'budget_lines' => 'Budget line', 'budget_line_periods' => 'Budget line month', 'conference_goals' => 'Conference goal',
         'giving_categories' => 'Giving', 'giving_category_allocations' => 'Split of a giving',
         'church_users' => 'User of the church', 'church_user_roles' => 'Role of a user', 'roles' => 'Role', 'role_permissions' => 'Permission of a role',
@@ -225,6 +226,15 @@ class Labels
         'bulk_sms' => 'SMS to many people', 'sms_credit_ledger' => 'SMS credit',
         'whatsapp_templates' => 'WhatsApp wording', 'whatsapp_credit_ledger' => 'WhatsApp units', 'notification_preferences' => 'How receipt messages come', 'notification_contacts' => 'Person told about giving',
     ];
+
+    /** The fixed asset register (part 44). */
+    public const ASSET_STATUS = ['in_use' => 'In use', 'in_repair' => 'In repair', 'lost' => 'Lost', 'disposed' => 'Disposed of'];
+
+    public const ASSET_CONDITION = ['good' => 'Good', 'fair' => 'Fair', 'poor' => 'Poor'];
+
+    public const ASSET_ACQUIRED = ['bought' => 'Bought', 'donated' => 'Donated', 'built' => 'Built by the church', 'other' => 'Other'];
+
+    public const ASSET_DISPOSAL = ['sold' => 'Sold', 'given_away' => 'Given away', 'scrapped' => 'Scrapped'];
 
     public const BUDGET_STATUS = ['draft' => 'Draft', 'approved' => 'Approved, in force', 'superseded' => 'Replaced by a later version'];
 

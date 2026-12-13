@@ -3621,5 +3621,71 @@ SELECT count(*) AS conferences FROM my_organizations();                         
 \set ON_ERROR_STOP 0
 SELECT conference_frame(:'district43');                                                                       -- must ERROR
 \set ON_ERROR_STOP 1
+\echo '=== part 44: the fixed asset register, its checks and its book values'
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SELECT count(*) AS categories FROM asset_categories;                                                          -- 10
+SELECT id AS furniture44 FROM asset_categories WHERE name = 'Furniture' \gset
+SELECT id AS land44 FROM asset_categories WHERE name = 'Land' \gset
+-- the Treasurer enters three assets; a tag is given when none is typed
+INSERT INTO fixed_assets (church_id, name, category_id, quantity, cost, acquired_date)
+VALUES (current_church_id(), 'Plastic chairs', :'furniture44', 200, 2400000, (current_date - interval '2 years')::date)
+RETURNING id AS chairs44, tag_number \gset
+SELECT :'tag_number' AS first_tag;                                                                            -- FA-0001
+INSERT INTO fixed_assets (church_id, name, category_id, cost, acquired_date, tag_number)
+VALUES (current_church_id(), 'Church plot', :'land44', 50000000, '2001-05-01', 'PLOT-1') RETURNING id AS plot44 \gset
+INSERT INTO fixed_assets (church_id, name, acquired_how, acquired_date, useful_life_months, cost)
+VALUES (current_church_id(), 'Keyboard', 'donated', (current_date - interval '14 months')::date, 28, 1400000) RETURNING id AS keys44 \gset
+SELECT name, quantity, life_months, months_used, cost, depreciation, book_value FROM asset_register() ORDER BY name;
+-- Church plot: no life, keeps 50,000,000. Keyboard: 14 of 28 months, 700,000. Plastic chairs: 24 of 120 months, 1,920,000
+SELECT t ->> 'lines' AS lines, t ->> 'items' AS items, t ->> 'cost' AS cost, t ->> 'book_value' AS book_value, t ->> 'not_checked' AS not_checked
+FROM asset_register_totals() t;                                                                               -- 3, 202, 53800000.00, 52620000.00, 3
+SELECT count(*) AS on_the_register_three_years_ago FROM asset_register((current_date - interval '3 years')::date);   -- 1 (the plot)
+\set ON_ERROR_STOP 0
+INSERT INTO fixed_assets (church_id, name, acquired_date) VALUES (current_church_id(), 'From tomorrow', current_date + 2);                  -- in the future: must ERROR
+UPDATE fixed_assets SET status = 'disposed' WHERE id = :'keys44';                                                                           -- no date: must ERROR
+UPDATE fixed_assets SET status = 'disposed', disposed_date = current_date WHERE id = :'keys44';                                             -- not said how: must ERROR
+UPDATE fixed_assets SET status = 'lost', disposed_date = '2000-01-01' WHERE id = :'plot44';                                                 -- before it was acquired: must ERROR
+\set ON_ERROR_STOP 1
+-- a check: found, in fair condition, in another room; the asset then shows it
+INSERT INTO asset_checks (asset_id, checked_on, found, condition, location) VALUES (:'chairs44', current_date, true, 'fair', 'Main hall');
+SELECT condition, location, last_checked_on = current_date AS checked_today FROM fixed_assets WHERE id = :'chairs44';   -- fair, Main hall, t
+\set ON_ERROR_STOP 0
+UPDATE asset_checks SET found = false WHERE asset_id = :'chairs44';                                           -- a check is never changed: must ERROR
+INSERT INTO asset_checks (asset_id, checked_on) VALUES (:'chairs44', current_date + 3);                       -- in the future: must ERROR
+\set ON_ERROR_STOP 1
+-- sold: it leaves the count and keeps its history; a sale posts nothing to the ledger
+SELECT count(*) AS journal_lines44 FROM journal_lines \gset
+UPDATE fixed_assets SET status = 'disposed', disposed_date = current_date, disposal_method = 'sold', disposal_value = 500000, status_note = 'Sold to a member'
+ WHERE id = :'keys44';
+SELECT status, book_value, disposal_value FROM asset_register() WHERE id = :'keys44';                          -- disposed, 0, 500000.00
+SELECT t ->> 'lines' AS lines, t ->> 'disposed' AS disposed, t ->> 'sold_for' AS sold_for FROM asset_register_totals() t;   -- 2, 1, 500000.00
+SELECT status FROM asset_register(current_date - 1) WHERE id = :'keys44';                                     -- in_use: it had not left yet
+SELECT count(*) = :journal_lines44 AS ledger_untouched FROM journal_lines;                                    -- t
+\set ON_ERROR_STOP 0
+INSERT INTO asset_checks (asset_id, checked_on) VALUES (:'keys44', current_date);                             -- it has left: must ERROR
+\set ON_ERROR_STOP 1
+-- deleted only on the day it was entered
+INSERT INTO fixed_assets (church_id, name) VALUES (current_church_id(), 'Typed twice') RETURNING id AS twice44 \gset
+DELETE FROM fixed_assets WHERE id = :'twice44';
+RESET ROLE;
+UPDATE fixed_assets SET created_at = created_at - interval '3 days' WHERE id = :'chairs44';
+SET ROLE tester;
+\set ON_ERROR_STOP 0
+DELETE FROM fixed_assets WHERE id = :'chairs44';                                                              -- entered days ago: must ERROR
+\set ON_ERROR_STOP 1
+-- a teller holds neither permission: reads no asset and writes none
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT count(*) AS assets_a_teller_reads FROM fixed_assets;                                                   -- 0
+SELECT count(*) AS checks_a_teller_reads FROM asset_checks;                                                   -- 0
+\set ON_ERROR_STOP 0
+SELECT * FROM asset_register();                                                                               -- must ERROR
+INSERT INTO fixed_assets (church_id, name) VALUES (current_church_id(), 'By a teller');                       -- must ERROR
+INSERT INTO asset_categories (church_id, name) VALUES (current_church_id(), 'By a teller');                   -- must ERROR
+\set ON_ERROR_STOP 1
+-- another church sees none of it
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SET app.current_church_id = '00000000-0000-0000-0000-00000000bbbb';
+SELECT count(*) AS assets_of_another_church FROM fixed_assets;                                                -- 0
 RESET ROLE;
 \echo '=== smoke test finished'
