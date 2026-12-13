@@ -59,6 +59,14 @@
         </p>
     @endif
 
+    {{-- Another church waits for this one's part in a membership transfer (shown to those who keep the roll). --}}
+    @if ($transfersWaiting > 0)
+        <p class="bg-sky-100 px-4 py-2 text-sm text-sky-900" role="status" data-test="banner-transfers">
+            {{ trans_choice('A membership transfer is waiting for this church.|:count membership transfers are waiting for this church.', $transfersWaiting, ['count' => $transfersWaiting]) }}
+            <a href="{{ route('member-transfers') }}" class="underline">{{ __('See the transfers') }}</a>
+        </p>
+    @endif
+
     <div class="mx-auto flex max-w-7xl flex-col gap-6 p-4 md:flex-row">
         <nav class="print:hidden md:w-60 md:shrink-0" aria-label="{{ __('Main menu') }}">
             <ul class="rounded-lg bg-white p-2 shadow">

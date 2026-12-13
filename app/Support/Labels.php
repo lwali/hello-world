@@ -39,6 +39,11 @@ class Labels
         'death' => 'Death',
     ];
 
+    public const MEMBER_TRANSFER_STATUS = [
+        'requested' => 'Asked for', 'letter_sent' => 'Letter granted', 'accepted' => 'Accepted',
+        'rejected' => 'Declined', 'cancelled' => 'Taken back',
+    ];
+
     public const GENDER = ['male' => 'Male', 'female' => 'Female'];
 
     public const MARITAL_STATUS = [

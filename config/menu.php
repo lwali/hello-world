@@ -14,6 +14,7 @@ return [
     ['label' => 'People', 'permission' => 'members.view', 'route' => 'people.index', 'active' => 'people.*'],
     ['label' => 'Households', 'permission' => 'members.view', 'route' => 'households.index', 'active' => 'households.*'],
     ['label' => 'Groups', 'permission' => 'members.view', 'route' => 'groups.index', 'active' => 'groups.*'],
+    ['label' => 'Membership transfers', 'permission' => 'members.view|members.manage', 'route' => 'member-transfers'],
     ['label' => 'Issue a receipt', 'permission' => 'receipts.create', 'route' => 'receipts.create'],
     ['label' => 'Receipts', 'permission' => 'receipts.view', 'route' => 'receipts.index', 'active' => ['receipts.index', 'receipts.show']],
     ['label' => 'Collection batches', 'permission' => 'receipts.create|batches.close', 'route' => 'batches.index'],

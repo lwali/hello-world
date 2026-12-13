@@ -24,6 +24,7 @@ class FrameComposer
             'access' => $churchId ? $this->status->access() : 'full',
             'smsCredit' => $churchId ? $this->status->smsCredit() : null,
             'whatsappCredit' => $churchId ? $this->status->whatsappCredit() : null,
+            'transfersWaiting' => $churchId ? $this->status->transfersWaiting() : 0,
             'billing' => $churchId ? $this->status->billing() : null,
         ]);
     }

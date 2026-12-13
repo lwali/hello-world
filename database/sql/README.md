@@ -47,6 +47,7 @@ Extensions used (all standard contrib, available on RDS, Azure, Cloud SQL and Su
 | `039_audit_log_screen.sql` | The audit log for the screen: reading `audit_log` now needs `audit.view` (the table's own policy asks for it), and `audit_trail(from, to [, table, user, action, row, search, before, limit])` lists who added, changed or deleted what, with only the fields a change changed and never a password or a secret; `audit_trail_tables`, `audit_trail_users` |
 | `040_platform_billing.sql` | Platform billing: invoices to a church (`issue_invoice`, `cancel_invoice`; lines for a service period, SMS units or anything in words), what the church paid (`record_invoice_payment`, `reverse_invoice_payment`), a paid invoice renewing the subscription and adding the SMS units in the same step, the daily renewal run (`billing_issue_renewals`, `issue_renewal_invoices`, `church_subscriptions.auto_renew`), billing settings (`set_billing_settings`, `billing_details`), the church's own view with the new permission `billing.view` (`v_platform_invoices`, `v_platform_invoice_lines`, `v_platform_payments`, `billing_status`) |
 | `041_whatsapp_messages.sql` | WhatsApp messages: the platform's wordings and where each stands with WhatsApp, a WhatsApp message written from the approved wording, how a person's receipt messages come (SMS, WhatsApp, email) set by the office or by the member, WhatsApp units as a balance of their own apart from SMS (topped up by hand or by an invoice line), and delivery reports the provider sends by itself |
+| `042_member_transfers.sql` | A member transfers to another church on the platform: one church asks, the sending church grants the letter, the receiving church accepts; on acceptance the person's details, baptism dates, family links, household and member app login go to the receiving church, while receipts, statements and pledges stay with the sending church |
 | `tests/smoke_test.sql` | End-to-end test: two churches, people search, receipts, voids, deposit, remittance, expense, budget, notifications held until the teller closes the day, subscriptions and the SMS rule, SMS credit, teller position, bulk printing, reconciliation by reference, member logins, member collections, the members' chat and self sign-up, Sabbath report dates and closing a Sabbath, fund transfers, payer floats, voiding one payment line, the fund statement, no negative fund balances, the member statement, member pledges and their lock, the process flow defects and decisions of parts 15 to 18 (permissions on every money step, closes in order, the cash count, the teller's hand-over, two-person voids and reversals, the grace after a lapse), the review's other recommendations of parts 20 to 23 (supervising tellers, the active person rule, fulfilled pledges, the fiscal year roll-over and year end, church setup, expense request steps, reconciliation of deposits, payments and charges), where a receipt's money may go and who may record pledges (part 27), deposits and withdrawals with a second person, refusals on record, a reversed deposit and account statements (part 28), each user's language and the Swahili names of a Swahili church (part 29), asking for an expense, preparing, sending back and paying a voucher, the remittance and who may keep payees and expense categories (part 30), opening balances typed, signed off and reopened, the month close and year end as the screen sees them, the Treasurer report and current balances (part 31), a statement loaded as one step, matched by a close reference, set aside and compared with the books (part 34), the columns of another bank's statement kept for the account (part 35), platform invoices paid in parts, reversed and paid again, and the daily renewal run (part 40), and the checks that must fail |
 
 Run the files in order on an empty database. They create three database roles without login: `app_user` (the staff web app), `notification_worker` (the message sender) and `member_app` (the future member app). Give each deployed login role membership in the one it needs. Then, for each new church:
@@ -440,7 +441,7 @@ The review of the key process flows (9 December 2026) listed seven defects and e
 
 ## The review's other recommendations (parts 20 to 23)
 
-Seven findings of the process flow review needed no decision and were approved together on 9 December 2026. Finding 14 (details move with a membership transfer) follows decision 8 and stays for a later phase.
+Seven findings of the process flow review needed no decision and were approved together on 9 December 2026. Finding 14 (details move with a membership transfer) follows decision 8 and is built in part 42.
 
 ### Supervising tellers (finding 5, part 20)
 
@@ -906,6 +907,33 @@ Parts 6 and 7 made WhatsApp a channel and a service. Part 41 adds what a real Wh
 - **Delivery.** WhatsApp is not asked for a report as an SMS provider is; it sends one. The web site hands it to `mark_provider_delivery(provider, provider_message_id, delivered [, at, detail])`, run as the message sender: `delivered` closes the message, a failure leaves it `sent` with `delivery_status = 'not_delivered'` and the reason, as part 33 does for SMS.
 
 Not built, and noted for a future version: a WhatsApp message to many people (it would need its own approved wordings), reading replies, a number per church, and falling back to SMS when WhatsApp cannot deliver.
+
+## A member transfers to another church (part 42)
+
+Decision 8: a member's details move when the church they transfer to is on the platform. A transfer is a row of `membership_transfers` (part 1), which both churches read and neither writes by hand; each church takes its own steps, and every step needs `members.manage` in the church that takes it.
+
+| Step | Taken by | What it does |
+|---|---|---|
+| `request_transfer_in(from_church, name [, phone, date_of_birth, notes])` | the receiving church | Asks the other church for the letter. It cannot see that church's people, so it names the person in words. |
+| `request_transfer_out(person, to_church [, notes])` | the sending church | Starts the transfer for one of its own active people. |
+| `grant_transfer_letter(transfer [, person, board_vote_date, church_vote_date, notes])` | the sending church | Grants the letter (`letter_sent`). For a request that came in words it says which of its people this is. One transfer under way per person. |
+| `accept_transfer(transfer [, church_vote_date, existing_person, member_number])` | the receiving church | Accepts: the member moves (below). Returns the person's id in the receiving church. |
+| `decline_transfer(transfer, reason)` | the church whose turn it is | The sending church says no to a request, or the receiving church to a letter (`rejected`). |
+| `cancel_transfer(transfer, reason)` | the church that asked, or granted | A request is taken back by the church that made it, a letter by the church that granted it (`cancelled`). |
+
+Until the transfer is accepted the person is a full member of the sending church and nothing has changed anywhere. On acceptance, in one step:
+
+- **The record.** The receiving church gets its own `people` row with the person's names, date of birth, gender, marital status, phones, email, address, occupation and paper-receipt choice, their `contact_points` and their `notification_preferences`. With `existing_person` the Clerk points at a row the church already has (a visitor who gave, or a member coming back, whose old row is `transferred_out`); only its empty fields are filled. The member number is the receiving church's own.
+- **Membership.** For a baptised member the baptism and profession-of-faith events are copied, then a `transfer_in` event is recorded there and a `transfer_out` event in the sending church, each naming the other church and the transfer, with the vote dates given. A person who was not a baptised member (a child moving with the family) is a non-member in the new church.
+- **Family.** Parents, children and spouses who already moved between the same two churches are linked again (`parent_child`, `marriages`), and the person joins the household those relatives are in, or a new household with the old one's name and address. So a family is moved one person after another, in any order.
+- **The member app.** The person's login gets a `member_logins` row in the receiving church. The old one stops by itself, as for anyone transferred out (part 15).
+- **The sending church.** The person's open group memberships end that day. The old row stays, as `transferred_out`.
+
+What does not move: receipts, statements and pledges. They are the sending church's books and stay under the person's old record; the sending church still prints the giving statement. An open pledge is not cancelled, and `v_membership_transfers` shows it to the sending church before the letter is granted.
+
+`v_membership_transfers` is each church's list (`direction` in or out, `our_turn`, the other church, the dates, the reason of a refusal, `moved` = what the acceptance carried over, and for the sending church `open_pledges` and `open_pledge_amount`). `transfer_churches()` lists the other active churches on the platform (name, place, conference) and `transfers_waiting()` counts the transfers that wait for this church. A transfer to or from a church that is not on the platform is still a `transfer_in` or `transfer_out` membership event with the church's name.
+
+Not built: telling the member by SMS when the transfer is accepted, and a member asking for a transfer in the member app.
 
 ## The reports of the old system, and where each is now
 
