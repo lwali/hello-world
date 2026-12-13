@@ -79,6 +79,17 @@ class Labels
         'cancelled' => 'Cancelled', 'expired' => 'Expired', 'lapsed' => 'Ended', 'scheduled' => 'Not started yet',
     ];
 
+    public const INVOICE_STATUS = [
+        'issued' => 'Not paid', 'part_paid' => 'Paid in part', 'paid' => 'Paid', 'cancelled' => 'Cancelled',
+    ];
+
+    public const PLATFORM_PAYMENT_METHOD = [
+        'bank' => 'Bank', 'mobile_money' => 'Mobile money', 'cash' => 'Cash', 'cheque' => 'Cheque',
+        'gateway' => 'Paid online', 'other' => 'Another way',
+    ];
+
+    public const BILLING_PERIOD = ['month' => 'Monthly', 'quarter' => 'Quarterly', 'year' => 'Yearly', 'one_off' => 'One-off'];
+
     public const SETUP_ITEM = [
         'roles' => 'Roles',
         'chart_of_accounts' => 'Chart of accounts',

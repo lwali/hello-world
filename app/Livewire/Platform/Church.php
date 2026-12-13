@@ -269,6 +269,12 @@ class Church extends Component
         $this->step('set_church_subscription_status', [$id, 'active', 'resumed'], __('The subscription was resumed.'));
     }
 
+    public function autoRenew(string $id, bool $on): void
+    {
+        $this->step('set_subscription_auto_renew', [$id, $on ? 'true' : 'false'],
+            $on ? __('A renewal invoice will be issued before this subscription ends.') : __('No renewal invoice will be issued for this subscription.'));
+    }
+
     // ---- SMS -----------------------------------------------------------------
 
     public function addCredit(): void
@@ -309,6 +315,8 @@ class Church extends Component
             'credit' => $db->selectOne('select * from sms_credit_status(?)', [$id]),
             'creditEntries' => $db->table('sms_credit_ledger')->where('church_id', $id)->where('entry_type', '<>', 'usage')->orderByDesc('created_at')->limit(8)->get(),
             'sender' => $db->table('church_sms_sender_ids')->where('church_id', $id)->first(),
+            'invoiceCount' => $db->table('platform_invoices')->where('church_id', $id)->count(),
+            'owed' => (float) $db->table('v_platform_invoices')->where('church_id', $id)->where('status', 'issued')->sum('balance'),
         ])->title($this->f['name']);
     }
 }

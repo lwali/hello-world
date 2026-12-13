@@ -1,5 +1,6 @@
 <?php
 
+use App\Billing\Invoices;
 use App\Http\Middleware\EnsureChurchChosen;
 use App\Livewire\Audit;
 use App\Livewire\Auth\ChangePassword;
@@ -272,5 +273,21 @@ Route::middleware('auth')->group(function () {
         Route::get('/platform/churches', Platform\Churches::class)->name('platform.churches');
         Route::get('/platform/churches/{church}', Platform\Church::class)->name('platform.churches.show');
         Route::get('/platform/packages', Platform\Packages::class)->name('platform.packages');
+
+        // Phase 8: platform billing (part 40). A church reads its own invoices with
+        // 'billing.view'; the database gives the PDF's invoice to nobody else.
+        Route::get('/platform/invoices', Platform\Invoices::class)->name('platform.invoices');
+        Route::get('/platform/invoices/{invoice}', Platform\Invoice::class)->name('platform.invoices.show');
+        Route::get('/platform/server', Platform\Server::class)->name('platform.server');
+        Route::get('/billing', Settings\Billing::class)->name('billing');
+        Route::get('/invoices/{invoice}/pdf', function (string $invoice) {
+            abort_unless(Str::isUuid($invoice), 404);
+            $db = DB::connection('staff');
+            $row = Invoices::find($db, $invoice);
+            abort_if($row === null, 404);
+
+            return Download::respond(Invoices::document($db, $row), 'pdf', $row->invoice_number,
+                (string) $db->table('churches')->where('id', $row->church_id)->value('timezone'));
+        })->name('invoices.pdf');
     });
 });

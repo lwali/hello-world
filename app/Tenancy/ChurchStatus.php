@@ -23,6 +23,17 @@ class ChurchStatus
         return DB::connection('staff')->selectOne('select * from sms_credit_status()');
     }
 
+    /**
+     * What the church owes the platform (billing_status, part 40). Null when it
+     * owes nothing or the user may not see the church's billing.
+     *
+     * @return object{open_invoices: int, amount_due: string, currency_code: string, next_due_on: string, overdue: bool}|null
+     */
+    public function billing(): ?object
+    {
+        return DB::connection('staff')->selectOne('select * from billing_status()');
+    }
+
     public function churchName(string $churchId): ?string
     {
         return DB::connection('staff')->table('churches')->where('id', $churchId)->value('name');

@@ -22,5 +22,22 @@ The go-live plan itself (dates, who does what at Mikocheni) is kept outside the 
 
 ## Server
 
-- [ ] The scheduler: `php artisan schedule:run` every minute (the daily fiscal year job).
-- [ ] Hosting, the test and live copies, and backups: waiting for the choice of hosting.
+How to set a server up, step by step, is in [deploy/README.md](../deploy/README.md), with the files it needs beside it. The application checks the list below itself: a platform admin opens **Server check**, or `php artisan go-live:check` is run on the server. Every line should say "Ready" on the live copy.
+
+- [ ] Hosting chosen, and two copies set up: a test copy and the live copy, each with its own database and `.env`.
+- [ ] `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL` with `https://`, `SESSION_SECURE_COOKIE=true`.
+- [ ] HTTPS: `deploy/nginx-ghala.conf` and a certificate from Certbot.
+- [ ] The upload limit: `deploy/php-ghala.ini` (12M a file, 64M a request) and `client_max_body_size 64m` in Nginx.
+- [ ] The scheduler: `php artisan schedule:run` every minute (`deploy/cron-ghala`). It runs the daily fiscal year job and the renewal invoices.
+- [ ] The message sender under Supervisor (`deploy/supervisor-ghala.conf`).
+- [ ] A real mail service in the `MAIL_` lines: invitations and password links go by email.
+- [ ] The nightly backup (`deploy/backup.sh`), copied off the server (`OFFSITE_CMD`), and one backup brought back on a spare database to prove it works.
+- [ ] A strong, different password for each of the four database logins.
+- [ ] The first platform admin: `php artisan platform:admin <username> --name="..."`, then `php artisan users:invite <username>`. No demo data on the live copy (`db:seed` and `schema:rebuild` are never run there).
+
+## Billing (platform admin, before the first invoice)
+
+- [ ] **Service packages**: the real packages and prices (platform by the month or year; SMS). The figures used during the build were made up.
+- [ ] **Invoices to churches > Billing settings**: who invoices are from (name, address, TIN), how a church pays (bank account, mobile money number), and the package a church is invoiced for when its free first 30 days end.
+- [ ] Each live church: its subscription under **Churches and subscriptions**, or its first invoice.
+- [ ] A payment gateway is not connected: a church pays by bank or mobile money and a platform admin records the payment on the invoice. A gateway can be added once a merchant account exists.

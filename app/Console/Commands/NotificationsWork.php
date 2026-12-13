@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Messaging\Sender;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
 
 class NotificationsWork extends Command
 {
@@ -28,6 +29,9 @@ class NotificationsWork extends Command
             $count = $sender->sendBatch((int) $this->option('limit'));
 
             $reports = $sender->checkDeliveries((int) $this->option('limit'));
+
+            // a mark that the sender is alive, for the server check
+            Cache::forever('heartbeat.worker', now()->toIso8601String());
 
             if ($count['sent'] + $count['failed'] > 0) {
                 $this->info(now()->toDateTimeString()."  sent {$count['sent']}, failed {$count['failed']}");

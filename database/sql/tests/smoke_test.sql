@@ -3383,4 +3383,65 @@ SELECT (SELECT count(*) FROM audit_trail(church_today() - 1, church_today() + 1,
 SELECT audit_changed('{"password_hash": "a", "full_name": "A", "updated_at": "1"}', '{"password_hash": "b", "full_name": "A", "updated_at": "2"}') AS masked,
        audit_shown('{"mfa_secret": "abc", "name": "N"}') AS shown;                                           -- the hash as ***, no time stamp; the secret as ***
 RESET ROLE;
+\echo '--- part 40: the platform invoices a church; paid in full the subscription is renewed and the SMS units added; the daily run'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';                                             -- the platform admin
+SELECT trim(currency_code) AS cur40 FROM churches WHERE id = '00000000-0000-0000-0000-00000000aaaa' \gset
+SELECT save_service_plan('platform', 'yearly-40', 'Yearly (part 40)', 'year', 120000, :'cur40') IS NOT NULL AS plan_saved;
+SELECT coalesce(sum(units), 0) AS units_before FROM sms_credit_ledger WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' \gset
+SELECT issue_invoice('00000000-0000-0000-0000-00000000aaaa',
+    '[{"kind": "subscription", "service_code": "platform", "plan_code": "yearly-40", "period_from": "2031-01-01"},
+      {"kind": "sms_units", "units": 500, "amount": 15000}]') AS inv40 \gset
+SELECT invoice_number ~ '^INV-\d{4}-\d{5}$' AS numbered, total, effective_status, is_overdue FROM v_platform_invoices WHERE id = :'inv40';   -- t, 135000.00, issued, f
+SELECT kind, period_from, period_to, units, amount FROM v_platform_invoice_lines WHERE invoice_id = :'inv40' ORDER BY line_no;   -- 2031-01-01 to 2031-12-31
+SELECT record_invoice_payment(:'inv40', 100000, NULL, 'bank', 'NBC 7781') AS pay40 \gset
+SELECT effective_status, paid, balance FROM v_platform_invoices WHERE id = :'inv40';                          -- part_paid, 100000.00, 35000.00
+SELECT count(*) AS given_yet FROM platform_invoice_lines WHERE invoice_id = :'inv40' AND applied_at IS NOT NULL;   -- 0
+\set ON_ERROR_STOP 0
+SELECT record_invoice_payment(:'inv40', 35001);                                                               -- more than is left: must ERROR
+SELECT cancel_invoice(:'inv40', 'mistake');                                                                   -- it has a payment: must ERROR
+SELECT issue_invoice('00000000-0000-0000-0000-00000000aaaa',
+    '[{"kind": "subscription", "service_code": "platform", "plan_code": "yearly-40", "period_from": "2031-06-01"}]');   -- same service and period unpaid: must ERROR
+SELECT issue_invoice('00000000-0000-0000-0000-00000000aaaa', '[{"kind": "other", "amount": 10}]');            -- no words: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT issue_invoice('00000000-0000-0000-0000-00000000aaaa', '[{"kind": "other", "description": "x", "amount": 10}]');   -- the Treasurer is not a platform admin: must ERROR
+SELECT record_invoice_payment(:'inv40', 35000);                                                               -- must ERROR
+\set ON_ERROR_STOP 1
+SELECT open_invoices, amount_due, overdue FROM billing_status();                                              -- the Treasurer sees it: 1, 35000.00, f
+SELECT count(*) AS treasurer_sees FROM platform_invoices;                                                     -- 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT count(*) AS teller_sees FROM platform_invoices;                                                        -- 0
+SELECT count(*) AS teller_banner FROM billing_status();                                                       -- 0
+SET app.current_church_id = '00000000-0000-0000-0000-00000000bbbb';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
+SELECT record_invoice_payment(:'inv40', 35000, NULL, 'mobile_money', 'MP-55') IS NOT NULL AS paid_the_rest;
+SELECT status, paid_at IS NOT NULL AS has_paid_at FROM platform_invoices WHERE id = :'inv40';                 -- paid, t
+SELECT status, ends_on, price, billing_period, status_reason LIKE 'paid: INV-%' AS says_why
+FROM church_subscriptions WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND service_code = 'platform'
+  AND status IN ('trial', 'active', 'past_due', 'suspended');                                                 -- active, 2031-12-31 (or no end if it had none), 120000.00, year, t
+SELECT coalesce(sum(units), 0) - :units_before AS units_added FROM sms_credit_ledger WHERE church_id = '00000000-0000-0000-0000-00000000aaaa';   -- 500
+SELECT reverse_invoice_payment(:'pay40', 'Wrong church');
+SELECT status, (SELECT balance FROM v_platform_invoices WHERE id = :'inv40') AS owed_again FROM platform_invoices WHERE id = :'inv40';   -- issued, 100000.00
+SELECT record_invoice_payment(:'inv40', 100000) IS NOT NULL AS paid_again;
+SELECT coalesce(sum(units), 0) - :units_before AS units_not_twice FROM sms_credit_ledger WHERE church_id = '00000000-0000-0000-0000-00000000aaaa';   -- 500
+\set ON_ERROR_STOP 0
+DELETE FROM platform_payments;                                                                                -- no right on the table: must ERROR
+SELECT billing_issue_renewals();                                                                              -- the operator's job, not the app's: must ERROR
+SELECT set_billing_settings('{"plan_after_trial": "free"}');                                                  -- not a paid package: must ERROR
+\set ON_ERROR_STOP 1
+RESET ROLE;
+-- the daily run, as the operator: a paid subscription with ten days left is invoiced once, due on its last day
+RESET app.current_user_id;
+UPDATE church_subscriptions SET auto_renew = false;
+UPDATE church_subscriptions SET auto_renew = true, ends_on = church_today(church_id) + 10
+ WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND service_code = 'platform' AND status = 'active';
+SELECT billing_issue_renewals() AS issued, (SELECT billing_issue_renewals()) AS issued_again;                 -- 1, 0
+SELECT source, total, due_on - issued_on AS due_in_days,
+       (SELECT period_from - church_today(church_id) FROM platform_invoice_lines l WHERE l.invoice_id = i.id) AS starts_in_days
+FROM platform_invoices i WHERE source = 'renewal';                                                            -- renewal, 120000.00, 10, 11
+UPDATE church_subscriptions SET auto_renew = true;
+\set ON_ERROR_STOP 0
+DELETE FROM platform_invoices;                                                                                -- a permanent record, for the operator too: must ERROR
+\set ON_ERROR_STOP 1
 \echo '=== smoke test finished'

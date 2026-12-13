@@ -43,6 +43,16 @@
         </p>
     @endif
 
+    {{-- An invoice from the platform is waiting (shown to those who may see the church's billing). --}}
+    @if ($billing)
+        <p class="{{ $billing->overdue ? 'bg-red-100 text-red-900' : 'bg-sky-100 text-sky-900' }} px-4 py-2 text-sm" role="status" data-test="banner-invoice">
+            {{ $billing->overdue
+                ? __('An invoice from the platform is overdue: :currency :amount.', ['currency' => trim($billing->currency_code), 'amount' => number_format((float) $billing->amount_due)])
+                : __('An invoice from the platform is waiting: :currency :amount, due :date.', ['currency' => trim($billing->currency_code), 'amount' => number_format((float) $billing->amount_due), 'date' => \App\Support\Labels::day($billing->next_due_on)]) }}
+            <a href="{{ route('billing') }}" class="underline">{{ __('See the invoice') }}</a>
+        </p>
+    @endif
+
     <div class="mx-auto flex max-w-7xl flex-col gap-6 p-4 md:flex-row">
         <nav class="print:hidden md:w-60 md:shrink-0" aria-label="{{ __('Main menu') }}">
             <ul class="rounded-lg bg-white p-2 shadow">
