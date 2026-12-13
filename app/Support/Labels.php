@@ -77,6 +77,11 @@ class Labels
 
     public const LANGUAGE = ['sw' => 'Swahili', 'en' => 'English'];
 
+    /** The levels above the churches that the platform admin adds (part 43). */
+    public const ORGANIZATION_LEVEL = [
+        'conference' => 'Conference', 'field' => 'Field or mission', 'union' => 'Union', 'district' => 'District',
+    ];
+
     public const WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Sabbath'];
 
     public const SUBSCRIPTION_STATUS = [

@@ -10,8 +10,13 @@
             @endif
         </p>
         <p class="mt-3 text-slate-700">{{ __('The menu shows what your role allows. Screens marked with a phase are not built yet.') }}</p>
-    @else
+    @elseif (auth()->user()->is_platform_admin)
         <p class="mt-3 text-slate-700">{{ __('You are signed in as a platform admin and are not working in a church.') }}</p>
         <p class="mt-3"><a class="link" href="{{ route('platform.churches') }}">{{ __('Churches and subscriptions') }}</a></p>
+    @else
+        <p class="mt-3 text-slate-700">{{ __('You are signed in as a conference user. You read the conference\'s reports across its churches and are not working in a church.') }}</p>
+    @endif
+    @if ($conferences)
+        <p class="mt-3" data-test="home-conference"><a class="link" href="{{ route('conference.index') }}">{{ __('Conference reports') }}</a>: {{ implode(', ', $conferences) }}</p>
     @endif
 </div>

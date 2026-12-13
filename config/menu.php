@@ -6,7 +6,8 @@
 | of two). "route" is missing
 | until the screen is built; the entry then shows the phase it arrives in.
 | "active" names the routes on which the entry is shown as the current one.
-| "platform" entries are for platform admins only.
+| "platform" entries are for platform admins only, "conference" entries for
+| the users of a conference (part 43), with or without a church.
 */
 return [
     ['label' => 'Home', 'route' => 'home'],
@@ -50,7 +51,10 @@ return [
     ['label' => 'Subscription and invoices', 'permission' => 'billing.view', 'route' => 'billing'],
     ['label' => 'Audit log', 'permission' => 'audit.view', 'route' => 'audit'],
 
+    ['label' => 'Conference reports', 'conference' => true, 'route' => 'conference.index', 'active' => 'conference.*'],
+
     ['label' => 'Churches and subscriptions', 'platform' => true, 'route' => 'platform.churches', 'active' => 'platform.churches*'],
+    ['label' => 'Conferences and their users', 'platform' => true, 'route' => 'platform.conferences'],
     ['label' => 'Service packages', 'platform' => true, 'route' => 'platform.packages'],
     ['label' => 'Invoices to churches', 'platform' => true, 'route' => 'platform.invoices', 'active' => 'platform.invoices*'],
     ['label' => 'WhatsApp wordings', 'platform' => true, 'route' => 'platform.whatsapp'],

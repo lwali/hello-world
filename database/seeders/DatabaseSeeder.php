@@ -37,6 +37,8 @@ class DatabaseSeeder extends Seeder
         'admin-b' => ['00000000-0000-4000-8000-0000000000a8', 'Bahati Administrator', null, 'Administrator'],
         'platform' => ['00000000-0000-4000-8000-0000000000a9', 'Platform Operator', null, null],
         'nochurch' => ['00000000-0000-4000-8000-0000000000aa', 'Nuru Nochurch', null, null],
+        // reads the Demo Conference's reports across both churches (part 43); a user of no church
+        'conference' => ['00000000-0000-4000-8000-0000000000ab', 'Consolata Conference', null, null],
     ];
 
     public function run(): void
@@ -88,6 +90,9 @@ class DatabaseSeeder extends Seeder
                     );
                 }
             }
+
+            // as the platform admin would under Conferences and their users
+            $db->insert('insert into organization_users (organization_id, user_id) values (?, ?) on conflict do nothing', [self::CONFERENCE, self::USERS['conference'][0]]);
 
             // as the Administrator would under Money accounts: a teller for the first drawer
             $db->update("update money_accounts set custodian_user_id = ? where church_id = ? and name = 'Cash drawer 1'", [self::USERS['teller1'][0], self::CHURCH_A]);

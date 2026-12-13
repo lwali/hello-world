@@ -140,6 +140,8 @@ class Church extends Component
             'status' => json_decode((string) $db->scalar('select church_setup_status()'), true),
             'church' => $db->table('churches as c')->leftJoin('organizations as o', 'o.id', '=', 'c.conference_id')
                 ->where('c.id', $this->churchId())->select('c.code', 'c.currency_code', 'c.timezone', 'c.country_code', 'o.name as conference')->first(),
+            // who at the conference reads this church's totals (part 43)
+            'conferenceUsers' => $db->select('select * from church_conference_users()'),
             'subscriptions' => $db->table('v_church_subscriptions')->where('church_id', $this->churchId())
                 ->whereNotIn('status', ['cancelled', 'expired'])->orderBy('service_code')->get(),
             'credit' => $db->selectOne('select * from sms_credit_status()'),

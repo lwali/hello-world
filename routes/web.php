@@ -1,6 +1,7 @@
 <?php
 
 use App\Billing\Invoices;
+use App\Conference\Conferences;
 use App\Http\Controllers\WhatsAppWebhook;
 use App\Http\Middleware\EnsureChurchChosen;
 use App\Livewire\Audit;
@@ -12,6 +13,7 @@ use App\Livewire\Auth\SetPassword;
 use App\Livewire\Banking;
 use App\Livewire\Budgets;
 use App\Livewire\Collections;
+use App\Livewire\Conference;
 use App\Livewire\GoLive;
 use App\Livewire\Groups;
 use App\Livewire\Home;
@@ -30,6 +32,7 @@ use App\Messaging\PhoneList;
 use App\People\MemberSheet;
 use App\Reports\AuditTrail;
 use App\Reports\BudgetAgainstActual;
+use App\Reports\Conference\ConferenceReport;
 use App\Reports\ConferenceGoals;
 use App\Reports\Download;
 use App\Reports\MemberStatement;
@@ -271,6 +274,27 @@ Route::middleware('auth')->group(function () {
             );
         })->name('audit.download');
 
+        // Phase 8: the conference's reports across its churches (part 43). For the
+        // users a platform admin named for a conference; they need no church. Each
+        // report is a database function that checks who asks and gives totals per
+        // church only.
+        Route::get('/conference', Conference\Index::class)->name('conference.index');
+        Route::get('/conference/{report}', Conference\Show::class)->name('conference.show');
+        Route::get('/conference/{report}/download/{format}', function (Request $request, Conferences $conferences, string $report, string $format) {
+            $class = ConferenceReport::ALL[$report] ?? abort(404);
+            $asked = $request->validate(['org' => 'required|uuid', 'from' => 'nullable|date_format:Y-m-d', 'to' => 'required|date_format:Y-m-d']);
+            abort_unless(isset($conferences->mine()[$asked['org']]), 403);
+            $from = $asked['from'] ?? $asked['to'];
+            $frame = $conferences->frame($asked['org']);
+
+            return Download::respond(
+                (new $class)->document(DB::connection('staff'), $asked['org'], $from, $asked['to']),
+                $format,
+                'conference-'.$report.'-'.($frame['short_name'] ?: $frame['name']).'-'.($class::RANGE ? $from.'-to-' : '').$asked['to'],
+                (string) $frame['timezone'],
+            );
+        })->name('conference.download');
+
         // Phase 1: the church's own setup
         Route::get('/users', Users\Index::class)->name('users.index');
         Route::get('/users/roles', Users\Roles::class)->name('roles.index');
@@ -281,6 +305,8 @@ Route::middleware('auth')->group(function () {
         Route::get('/platform/churches', Platform\Churches::class)->name('platform.churches');
         Route::get('/platform/churches/{church}', Platform\Church::class)->name('platform.churches.show');
         Route::get('/platform/packages', Platform\Packages::class)->name('platform.packages');
+        // The conferences, and the people named to read each one's reports (part 43).
+        Route::get('/platform/conferences', Platform\Conferences::class)->name('platform.conferences');
 
         // Phase 8: platform billing (part 40). A church reads its own invoices with
         // 'billing.view'; the database gives the PDF's invoice to nobody else.
