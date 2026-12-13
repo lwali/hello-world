@@ -94,6 +94,15 @@ class Church extends Component
 
     public string $creditNote = '';
 
+    // WhatsApp units: a balance of its own, apart from SMS (part 41)
+    public string $waUnits = '';
+
+    public string $waCreditType = 'top_up';
+
+    public string $waReference = '';
+
+    public string $waCreditNote = '';
+
     // sender ID
     public string $provider = '';
 
@@ -293,6 +302,22 @@ class Church extends Component
         }
     }
 
+    public function addWhatsAppCredit(): void
+    {
+        $this->validate([
+            'waUnits' => 'required|integer|not_in:0',
+            'waCreditType' => [Rule::in(['top_up', 'refund', 'adjustment'])],
+        ], attributes: ['waUnits' => 'WhatsApp units']);
+
+        $balance = $this->step('add_whatsapp_credit', [$this->churchId, (int) $this->waUnits, $this->waCreditType,
+            trim($this->waReference) ?: null, trim($this->waCreditNote) ?: null]);
+
+        if ($balance !== null) {
+            $this->notice = __('WhatsApp units recorded. The balance is now :count.', ['count' => number_format((int) $balance)]);
+            $this->reset('waUnits', 'waReference', 'waCreditNote');
+        }
+    }
+
     public function reviewSenderId(bool $approved): void
     {
         $this->step('review_sms_sender_id', [$this->churchId, $approved ? 'true' : 'false', trim($this->provider) ?: null, trim($this->reviewNote) ?: null],
@@ -314,6 +339,8 @@ class Church extends Component
                 ->get()->mapWithKeys(fn ($plan) => [$plan->code => $plan->name.($plan->price > 0 ? ' · '.trim($plan->currency_code).' '.number_format((float) $plan->price) : '')])->all(),
             'credit' => $db->selectOne('select * from sms_credit_status(?)', [$id]),
             'creditEntries' => $db->table('sms_credit_ledger')->where('church_id', $id)->where('entry_type', '<>', 'usage')->orderByDesc('created_at')->limit(8)->get(),
+            'waCredit' => $db->selectOne('select * from whatsapp_credit_status(?)', [$id]),
+            'waEntries' => $db->table('whatsapp_credit_ledger')->where('church_id', $id)->where('entry_type', '<>', 'usage')->orderByDesc('created_at')->limit(8)->get(),
             'sender' => $db->table('church_sms_sender_ids')->where('church_id', $id)->first(),
             'invoiceCount' => $db->table('platform_invoices')->where('church_id', $id)->count(),
             'owed' => (float) $db->table('v_platform_invoices')->where('church_id', $id)->where('status', 'issued')->sum('balance'),

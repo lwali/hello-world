@@ -201,6 +201,32 @@
                 @endif
             </section>
 
+            <section class="card" data-test="whatsapp-units">
+                <h2 class="h2 mb-2">{{ __('WhatsApp units') }}</h2>
+                <p class="text-sm"><strong class="text-lg">{{ number_format($waCredit?->balance ?? 0) }}</strong> {{ __('left') }} ·
+                    {{ __(':count used this month', ['count' => number_format($waCredit?->used_this_month ?? 0)]) }}
+                    @if ($waCredit?->is_low) <span class="badge-amber">{{ __('Low') }}</span> @endif</p>
+                <p class="hint mt-1">{{ __('Kept apart from SMS credit: one unit for each WhatsApp message.') }}
+                    @if (! $waCredit?->has_service) {{ __('This church does not have the WhatsApp service today.') }} @endif</p>
+                <form wire:submit="addWhatsAppCredit" class="mt-3 space-y-3">
+                    <div class="grid grid-cols-2 gap-3">
+                        <x-input label="WhatsApp units" name="waUnits" type="number" />
+                        <x-input label="As" name="waCreditType" :options="['top_up' => 'Top-up', 'refund' => 'Refund', 'adjustment' => 'Correction (+ or -)']" />
+                    </div>
+                    <x-input label="Invoice or payment reference" name="waReference" />
+                    <x-input label="Note" name="waCreditNote" hint="Needed for a correction" />
+                    <button type="submit" class="btn">{{ __('Add WhatsApp units') }}</button>
+                </form>
+                @if ($waEntries->isNotEmpty())
+                    <ul class="mt-4 space-y-1 border-t border-slate-200 pt-3 text-sm text-slate-600">
+                        @foreach ($waEntries as $entry)
+                            <li>{{ Labels::day($entry->created_at) }}: {{ $entry->units > 0 ? '+' : '' }}{{ number_format($entry->units) }}
+                                {{ str_replace('_', ' ', $entry->entry_type) }} {{ $entry->reference }} {{ $entry->note }}</li>
+                        @endforeach
+                    </ul>
+                @endif
+            </section>
+
             <section class="card">
                 <h2 class="h2 mb-2">{{ __('SMS sender ID') }}</h2>
                 @if ($sender)

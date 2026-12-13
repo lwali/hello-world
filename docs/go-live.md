@@ -20,7 +20,7 @@ WhatsApp works on the stand-in until these are done: people can choose it and me
 - [ ] `MESSAGING_WHATSAPP_PROVIDER=meta`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN` in the live server's `.env`; `MESSAGING_WHATSAPP_ONLY_TO` empty on the live server and filled on the test copy.
 - [ ] The webhook in the Meta app: `https://<site>/webhooks/whatsapp`, field "messages".
 - [ ] Each wording of the **WhatsApp wordings** screen registered in WhatsApp Manager (category Utility) and marked Approved on the screen once WhatsApp says yes.
-- [ ] The price of the WhatsApp service and the units one WhatsApp message uses, set against Meta's current rate card.
+- [ ] The price of the WhatsApp service and of a WhatsApp unit, set against Meta's current rate card; each live church that wants WhatsApp given the service and its first WhatsApp units.
 - [ ] Send one test message from the live server: `php artisan whatsapp:test <your phone>`.
 
 ## The member app (docs/member-app.md)

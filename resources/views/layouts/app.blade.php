@@ -43,6 +43,12 @@
         </p>
     @endif
 
+    @if ($whatsappCredit && $whatsappCredit->is_low)
+        <p class="bg-amber-100 px-4 py-2 text-sm text-amber-900" role="status" data-test="banner-whatsapp-low">
+            {{ __('WhatsApp units are low: :count left. Ask the platform for more.', ['count' => number_format($whatsappCredit->balance)]) }}
+        </p>
+    @endif
+
     {{-- An invoice from the platform is waiting (shown to those who may see the church's billing). --}}
     @if ($billing)
         <p class="{{ $billing->overdue ? 'bg-red-100 text-red-900' : 'bg-sky-100 text-sky-900' }} px-4 py-2 text-sm" role="status" data-test="banner-invoice">

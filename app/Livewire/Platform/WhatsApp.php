@@ -19,8 +19,8 @@ use Livewire\Component;
  * Each wording is written here, registered by hand in Meta's WhatsApp Manager
  * exactly as "As registered with WhatsApp" shows it, and marked approved here
  * once WhatsApp has said yes. Only an approved wording is used. The screen
- * also sets how many message units a WhatsApp message uses and shows whether
- * this server is connected to WhatsApp.
+ * also shows whether this server is connected to WhatsApp. A church's
+ * WhatsApp units are kept on the church's own page (Churches and subscriptions).
  */
 #[Layout('layouts.app')]
 #[Title('WhatsApp wordings')]
@@ -41,19 +41,12 @@ class WhatsApp extends Component
 
     public string $body = '';
 
-    public string $units = '';
-
     /** A wording whose state is being set, and the note that goes with it. */
     public ?string $marking = null;
 
     public string $status = 'approved';
 
     public string $note = '';
-
-    public function mount(): void
-    {
-        $this->units = (string) $this->db()->scalar('select whatsapp_units()');
-    }
 
     public function edit(string $id): void
     {
@@ -109,13 +102,6 @@ class WhatsApp extends Component
         if ($this->step('set_whatsapp_template_status', [(string) $this->marking, $this->status, $this->note], __('The state of the wording was recorded.')) !== null) {
             $this->marking = null;
         }
-    }
-
-    public function saveUnits(): void
-    {
-        $this->validate(['units' => 'required|integer|min:1|max:20'], attributes: ['units' => 'units']);
-
-        $this->step('set_whatsapp_units', [(int) $this->units], __('Saved. It holds for WhatsApp messages sent from now on.'));
     }
 
     public function render()

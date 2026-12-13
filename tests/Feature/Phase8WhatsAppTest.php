@@ -75,7 +75,6 @@ class Phase8WhatsAppTest extends TestCase
         $this->owner()->update("update notification_outbox set status = 'cancelled' where status in ('queued', 'held', 'failed', 'sending')");
         $this->owner()->delete('delete from notification_preferences where person_id = ?', [self::GRACE]);
         $this->owner()->update("update whatsapp_templates set status = 'draft', status_note = null");
-        $this->owner()->update("update platform_settings set value = '1' where key = 'whatsapp.units_per_message'");
     }
 
     private function approveWordings(): void
@@ -100,7 +99,13 @@ class Phase8WhatsAppTest extends TestCase
         });
     }
 
+    /** The church's WhatsApp units, a balance of their own. */
     private function balance(): int
+    {
+        return (int) $this->owner()->table('whatsapp_credit_ledger')->where('church_id', Demo::CHURCH_A)->sum('units');
+    }
+
+    private function smsBalance(): int
     {
         return (int) $this->owner()->table('sms_credit_ledger')->where('church_id', Demo::CHURCH_A)->sum('units');
     }
@@ -259,14 +264,12 @@ class Phase8WhatsAppTest extends TestCase
                 // a wording WhatsApp would refuse, and a name the database does not fill in
                 ->call('edit', $id)->set('body', '{{giver_name}}, asante.')->call('save')->assertHasErrors('database')
                 ->set('body', 'Asante {{giver_name}}, {{recipient_name}} ameona.')->call('save')->assertHasErrors('database')
-                ->set('templateName', 'Ghala Receipt')->set('body', 'Asante {{giver_name}} kwa matoleo.')->call('save')->assertHasErrors('database')
-                ->set('units', '3')->call('saveUnits')->assertHasNoErrors();
+                ->set('templateName', 'Ghala Receipt')->set('body', 'Asante {{giver_name}} kwa matoleo.')->call('save')->assertHasErrors('database');
         }, null);
 
         $row = $this->owner()->table('whatsapp_templates')->where('id', $id)->first();
         $this->assertSame('approved', $row->status);
         $this->assertSame('Approved 13 Dec', $row->status_note);
-        $this->assertSame(3, (int) $this->owner()->scalar('select whatsapp_units()'));
 
         // changing the text of an approved wording makes it a draft again: WhatsApp must approve the new text
         $this->onScreen('platform', function () use ($id) {
@@ -341,7 +344,6 @@ class Phase8WhatsAppTest extends TestCase
     {
         $this->whatsappService();
         $this->approveWordings();
-        $this->owner()->update("update platform_settings set value = '2' where key = 'whatsapp.units_per_message'");
         $this->graceChooses('whatsapp');
 
         Http::fake(['graph.facebook.com/*' => Http::response(['messaging_product' => 'whatsapp', 'messages' => [['id' => 'wamid.RECEIPT1']]])]);
@@ -360,14 +362,16 @@ class Phase8WhatsAppTest extends TestCase
         $this->assertStringNotContainsString('{{', $row->rendered_body);
 
         $before = $this->balance();
+        $sms = $this->smsBalance();
         $this->artisan('notifications:work', ['--once' => true])->assertSuccessful();
 
         $row = $this->message($receipt);
         $this->assertSame('sent', $row->status);
         $this->assertSame('meta', $row->provider);
         $this->assertSame('wamid.RECEIPT1', $row->provider_message_id);
-        // the same units an SMS uses, as many as the platform set for a WhatsApp message
-        $this->assertSame($before - 2, $this->balance());
+        // one WhatsApp unit, from the WhatsApp units; the SMS credit is not touched
+        $this->assertSame($before - 1, $this->balance());
+        $this->assertSame($sms, $this->smsBalance());
 
         Http::assertSent(fn (Request $request) => $request->url() === self::SEND && $request['to'] === '255712000001'
             && $request['template']['name'] === 'ghala_receipt_issued_giver'
@@ -385,7 +389,7 @@ class Phase8WhatsAppTest extends TestCase
 
         $this->report(['id' => 'wamid.RECEIPT1', 'status' => 'read', 'timestamp' => (string) now()->timestamp])->assertOk();
         $this->assertSame('delivered', $this->message($receipt)->status);
-        $this->assertSame($before - 2, $this->balance());
+        $this->assertSame($before - 1, $this->balance());
 
         // the receipt's page shows it
         $this->signedIn('treasurer')->get("/receipts/{$receipt}")->assertOk()->assertSee('WhatsApp')->assertSee('Asante Grace Mushi.');
@@ -443,6 +447,54 @@ class Phase8WhatsAppTest extends TestCase
 
         $this->artisan('notifications:work', ['--once' => true])->assertSuccessful();
         Http::assertNothingSent();
+    }
+
+    // ---- WhatsApp units, apart from SMS units ---------------------------------------------
+
+    public function test_whatsapp_units_are_a_balance_of_their_own_topped_up_by_hand_or_by_a_paid_invoice(): void
+    {
+        $this->whatsappService();
+        $before = $this->balance();
+        $sms = $this->smsBalance();
+
+        // by hand, on the church's page
+        $this->onScreen('platform', function () {
+            Livewire::test(Platform\Church::class, ['church' => Demo::CHURCH_A])
+                ->assertSee('WhatsApp units')
+                ->set('waUnits', '300')->set('waReference', 'MP-300')->call('addWhatsAppCredit')->assertHasNoErrors()
+                ->assertSee('WhatsApp units recorded.')
+                // a correction needs a note
+                ->set('waUnits', '-50')->set('waCreditType', 'adjustment')->call('addWhatsAppCredit')->assertHasErrors('database')
+                ->set('waCreditNote', 'Counted twice')->call('addWhatsAppCredit')->assertHasNoErrors();
+        }, null);
+        $this->assertSame($before + 250, $this->balance());
+
+        // on an invoice: the units are added when it is paid in full, and not before
+        $invoice = $this->asUser('platform', fn () => DatabaseFunction::value('issue_invoice', [Demo::CHURCH_A, json_encode([
+            ['kind' => 'whatsapp_units', 'units' => 1000, 'amount' => 12000],
+        ])]));
+        $this->assertSame($before + 250, $this->balance());
+        $this->asUser('platform', fn () => DatabaseFunction::call('record_invoice_payment', [$invoice, 12000, null, 'mobile_money', 'MP-1000']));
+        $this->assertSame($before + 1250, $this->balance());
+        $this->assertSame($sms, $this->smsBalance());
+
+        $number = $this->owner()->table('platform_invoices')->where('id', $invoice)->value('invoice_number');
+        $this->assertSame(1000, (int) $this->owner()->table('whatsapp_credit_ledger')->where('reference', $number)->sum('units'));
+
+        // the church sees its WhatsApp units beside its SMS credit; a church user cannot add any
+        $this->signedIn('treasurer')->get('/billing')->assertOk()->assertSee('WhatsApp units');
+        try {
+            $this->asUser('treasurer', fn () => DatabaseFunction::call('add_whatsapp_credit', [Demo::CHURCH_A, 5000]));
+            $this->fail('A church user added WhatsApp units.');
+        } catch (DatabaseRefusal) {
+        }
+        $this->assertSame($before + 1250, $this->balance());
+
+        // low units show in the frame of a church that has the service
+        $this->asUser('platform', fn () => DatabaseFunction::call('add_whatsapp_credit', [Demo::CHURCH_A, 40 - $this->balance(), 'adjustment', null, 'Set for a test']));
+        $this->signedIn('treasurer')->get('/billing')->assertOk()->assertSee('WhatsApp units are low: 40 left.');
+        $this->asUser('platform', fn () => DatabaseFunction::call('add_whatsapp_credit', [Demo::CHURCH_A, 1000, 'adjustment', null, 'Set for a test']));
+        $this->signedIn('treasurer')->get('/billing')->assertOk()->assertDontSee('WhatsApp units are low');
     }
 
     // ---- Meta's reports ----------------------------------------------------------------

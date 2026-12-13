@@ -3455,13 +3455,11 @@ SELECT count(*) AS wordings, count(*) FILTER (WHERE status = 'approved') AS appr
 SELECT save_whatsapp_template('receipt_issued', 'giver', 'sw', 'ghala_receipt_issued_giver', 'sw', '{{giver_name}}, asante.');   -- starts with a value: must ERROR
 SELECT save_whatsapp_template('receipt_issued', 'giver', 'sw', 'ghala_receipt_issued_giver', 'sw', 'Asante {{giver_name}}, {{recipient_name}} ameona.');   -- a name the giver's wording does not have: must ERROR
 SELECT save_whatsapp_template('receipt_issued', 'giver', 'sw', 'Ghala Receipt', 'sw', 'Asante {{giver_name}} kwa matoleo.');   -- not a registered name: must ERROR
-SELECT set_whatsapp_units(0);                                                                                 -- must ERROR
 \set ON_ERROR_STOP 1
 SELECT count(set_whatsapp_template_status(id, 'approved', 'Approved by WhatsApp')) AS marked FROM whatsapp_templates WHERE language = 'sw';   -- 4
 SELECT save_whatsapp_template('receipt_voided', 'giver', 'sw', 'ghala_receipt_voided_giver', 'sw',
     'Ndugu {{giver_name}}, risiti {{receipt_number}} imefutwa kabisa.') IS NOT NULL AS saved;
 SELECT status FROM whatsapp_templates WHERE event_type = 'receipt_voided' AND audience = 'giver' AND language = 'sw';   -- draft: the text changed
-SELECT set_whatsapp_units(2);
 SELECT CASE WHEN church_has_service('00000000-0000-0000-0000-00000000aaaa', 'whatsapp') THEN true
             ELSE subscribe_church('00000000-0000-0000-0000-00000000aaaa', 'whatsapp', 'free', current_date - 1, current_date + 30, 'trial') IS NOT NULL END AS has_whatsapp;
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';                                             -- the Treasurer
@@ -3490,12 +3488,31 @@ FROM notification_outbox WHERE id = :'wa41';                                    
 INSERT INTO notification_outbox (church_id, event_type, channel, audience, reason, recipient_name, recipient_address, language, payload)
 VALUES ('00000000-0000-0000-0000-00000000aaaa', 'receipt_voided', 'whatsapp', 'giver', 'manual', 'Grace Otieno', '+255712000001', 'sw', '{"giver_name": "Grace Otieno"}')
 RETURNING status, cancelled_reason;                                                                           -- cancelled, no approved WhatsApp wording for receipt_voided / giver
-SELECT coalesce(sum(units), 0) AS units41 FROM sms_credit_ledger WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' \gset
+-- WhatsApp units are a balance of their own: a hand top-up and an invoice line add to them, a message uses one, and SMS credit is not touched
+SET ROLE tester;
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
+SELECT coalesce(sum(units), 0) AS wau41 FROM whatsapp_credit_ledger WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' \gset
+SELECT coalesce(sum(units), 0) AS sms41 FROM sms_credit_ledger WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' \gset
+SELECT add_whatsapp_credit('00000000-0000-0000-0000-00000000aaaa', 200, 'top_up', 'MP-41') - :wau41 AS topped_up;   -- 200
+SELECT issue_invoice('00000000-0000-0000-0000-00000000aaaa', '[{"kind": "whatsapp_units", "units": 1000, "amount": 12000}]') AS inv41 \gset
+SELECT record_invoice_payment(:'inv41', 12000, NULL, 'mobile_money', 'MP-41b') IS NOT NULL AS paid;
+SELECT balance - :wau41 AS added, has_service FROM whatsapp_credit_status('00000000-0000-0000-0000-00000000aaaa');   -- 1200, t
+\set ON_ERROR_STOP 0
+SELECT add_whatsapp_credit('00000000-0000-0000-0000-00000000aaaa', -5, 'adjustment');                         -- a correction needs a note: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT add_whatsapp_credit('00000000-0000-0000-0000-00000000aaaa', 500);                                      -- the Treasurer is not a platform admin: must ERROR
+DELETE FROM whatsapp_credit_ledger;                                                                           -- no right on the table: must ERROR
+\set ON_ERROR_STOP 1
+RESET ROLE;
 SET ROLE worker;
 SELECT count(*) > 0 AS claimed FROM claim_notifications(500);
 SELECT mark_notification(:'wa41', true, 'meta', 'wamid.41');
 SELECT mark_provider_delivery('meta', 'wamid.41', true, now()) AS found, mark_provider_delivery('meta', 'wamid.none', true) AS unknown;   -- t, f
 RESET ROLE;
 SELECT status, delivery_status, delivered_at IS NOT NULL AS has_time FROM notification_outbox WHERE id = :'wa41';   -- delivered, delivered, t
-SELECT coalesce(sum(units), 0) - :units41 AS units_used FROM sms_credit_ledger WHERE church_id = '00000000-0000-0000-0000-00000000aaaa';   -- -2: the units the platform set for a WhatsApp message
+SELECT (SELECT coalesce(sum(units), 0) FROM whatsapp_credit_ledger WHERE church_id = '00000000-0000-0000-0000-00000000aaaa') - :wau41 AS whatsapp_units,
+       (SELECT coalesce(sum(units), 0) FROM sms_credit_ledger WHERE church_id = '00000000-0000-0000-0000-00000000aaaa') - :sms41 AS sms_units;   -- 1199 (1200 added, one used), 0
+\set ON_ERROR_STOP 0
+DELETE FROM whatsapp_credit_ledger;                                                                           -- a permanent record, for the operator too: must ERROR
+\set ON_ERROR_STOP 1
 \echo '=== smoke test finished'

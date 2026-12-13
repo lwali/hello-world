@@ -23,6 +23,12 @@ class ChurchStatus
         return DB::connection('staff')->selectOne('select * from sms_credit_status()');
     }
 
+    /** @return object{balance: int, threshold: int, is_low: bool, used_this_month: ?int, has_service: bool}|null */
+    public function whatsappCredit(): ?object
+    {
+        return DB::connection('staff')->selectOne('select * from whatsapp_credit_status()');
+    }
+
     /**
      * What the church owes the platform (billing_status, part 40). Null when it
      * owes nothing or the user may not see the church's billing.

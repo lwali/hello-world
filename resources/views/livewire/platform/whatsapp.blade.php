@@ -91,13 +91,9 @@
             </section>
 
             <section class="card">
-                <h2 class="h2 mb-2">{{ __('Units a WhatsApp message uses') }}</h2>
-                <p class="hint mb-3">{{ __('A WhatsApp message uses the same message units as an SMS. This sets how many units one WhatsApp message takes, for all churches.') }}</p>
-                <form wire:submit="saveUnits" class="flex items-end gap-2">
-                    <x-input label="Units for one message" name="units" type="number" min="1" max="20" />
-                    <button type="submit" class="btn" wire:loading.attr="disabled">{{ __('Save') }}</button>
-                </form>
-                <p class="hint mt-3">{{ trans_choice(':count church has the WhatsApp service today.|:count churches have the WhatsApp service today.', $subscribed) }}</p>
+                <h2 class="h2 mb-2">{{ __('Churches and units') }}</h2>
+                <p class="text-sm">{{ trans_choice(':count church has the WhatsApp service today.|:count churches have the WhatsApp service today.', $subscribed) }}</p>
+                <p class="hint mt-2">{{ __('Each WhatsApp message uses one WhatsApp unit, kept apart from SMS units. Add a church\'s units on its page under Churches and subscriptions, or sell them on an invoice.') }}</p>
             </section>
         </div>
     </div>

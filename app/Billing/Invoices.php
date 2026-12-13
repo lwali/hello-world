@@ -47,6 +47,7 @@ final class Invoices
                 'from' => Labels::day($line->period_from), 'to' => Labels::day($line->period_to),
             ]),
             'sms_units' => trans_choice(':count SMS unit|:count SMS units', (int) $line->units, ['count' => number_format((int) $line->units)]),
+            'whatsapp_units' => trans_choice(':count WhatsApp unit|:count WhatsApp units', (int) $line->units, ['count' => number_format((int) $line->units)]),
             default => '',
         };
 
