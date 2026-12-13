@@ -76,7 +76,11 @@
 
             {{-- subscriptions --}}
             <section class="card">
-                <h2 class="h2 mb-2">{{ __('Subscriptions') }}</h2>
+                <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <h2 class="h2">{{ __('Subscriptions') }}</h2>
+                    <a class="link text-sm" href="{{ route('platform.invoices', ['church' => $churchId, 'show' => '']) }}" data-test="church-invoices">
+                        {{ __('Invoices') }} ({{ $invoiceCount }})@if ($owed > 0) · {{ __(':amount left to pay', ['amount' => number_format((float) $owed)]) }} @endif</a>
+                </div>
                 <div class="overflow-x-auto">
                     <table class="tbl min-w-[40rem]">
                         <thead><tr><th>{{ __('Service') }}</th><th>{{ __('Package') }}</th><th>{{ __('State') }}</th><th>{{ __('From') }}</th><th>{{ __('Until') }}</th><th></th></tr></thead>
@@ -104,6 +108,10 @@
                                                 <button type="button" class="link ml-2" wire:click="openSub('{{ $subscription->id }}', 'suspended')">{{ __('Suspend') }}</button>
                                             @endif
                                             <button type="button" class="ml-2 text-red-700 underline" wire:click="openSub('{{ $subscription->id }}', 'cancelled')">{{ __('Cancel') }}</button>
+                                            @if ($subscription->ends_on)
+                                                <button type="button" class="link ml-2" wire:click="autoRenew('{{ $subscription->id }}', {{ $subscription->auto_renew ? 'false' : 'true' }})"
+                                                        title="{{ __('Whether a renewal invoice is issued by itself before the subscription ends') }}">{{ $subscription->auto_renew ? __('Renews by invoice: on') : __('Renews by invoice: off') }}</button>
+                                            @endif
                                         @endif
                                     </td>
                                 </tr>

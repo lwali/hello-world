@@ -1,0 +1,9 @@
+# Cron lines for Ghala. Copy to /etc/cron.d/ghala (owned by root, mode 644).
+# Times are the server's own clock.
+
+# Every minute: Laravel's scheduler. It runs the daily jobs (the next fiscal
+# year, the renewal invoices) and leaves the mark the Server check looks for.
+* * * * * www-data cd /var/www/ghala && php artisan schedule:run >> /dev/null 2>&1
+
+# Every night at 01:30: the database and the chat's files to /var/backups/ghala.
+30 1 * * * root /var/www/ghala/deploy/backup.sh >> /var/log/ghala-backup.log 2>&1
