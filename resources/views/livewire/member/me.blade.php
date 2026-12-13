@@ -49,6 +49,26 @@
         @endif
     </section>
 
+    <section class="card" data-test="receipt-messages">
+        <h2 class="h2">{{ __('My receipt messages') }}</h2>
+        <p class="mt-1 text-sm text-slate-600">{{ __('When the church issues a receipt for my giving, tell me by:') }}</p>
+        <form wire:submit="saveMessages" class="mt-3 space-y-3">
+            @foreach ($receiptMessages as $choice)
+                @if ($choice->available || $choice->enabled)
+                    <label class="flex items-start gap-2 text-sm" wire:key="rm-{{ $choice->channel }}">
+                        <input type="checkbox" class="mt-1" wire:model="receiptBy.{{ $choice->channel }}" @disabled(! $choice->address && ! $choice->enabled)>
+                        <span>{{ Labels::of('CHANNEL', $choice->channel) }}
+                            <span class="block text-xs text-slate-500">{{ $choice->address ?: ($choice->channel === 'email' ? __('The church has no email address for me yet.') : __('The church has no mobile number for me yet.')) }}</span>
+                        </span>
+                    </label>
+                @endif
+            @endforeach
+            @if ($canSend)
+                <button type="submit" class="btn w-full" wire:loading.attr="disabled">{{ __('Save my choice') }}</button>
+            @endif
+        </form>
+    </section>
+
     <section class="card text-sm">
         <h2 class="h2">{{ __('Language') }}</h2>
         <div class="mt-2">@include('layouts.language')</div>

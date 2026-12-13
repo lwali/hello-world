@@ -23,6 +23,7 @@ class FrameComposer
             'menu' => $this->menu->for($user, $churchId !== null),
             'access' => $churchId ? $this->status->access() : 'full',
             'smsCredit' => $churchId ? $this->status->smsCredit() : null,
+            'whatsappCredit' => $churchId ? $this->status->whatsappCredit() : null,
             'billing' => $churchId ? $this->status->billing() : null,
         ]);
     }

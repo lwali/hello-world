@@ -53,6 +53,10 @@ class Invoices extends Component
 
     public string $smsAmount = '';
 
+    public string $waUnits = '';
+
+    public string $waAmount = '';
+
     public string $otherText = '';
 
     public string $otherAmount = '';
@@ -94,8 +98,10 @@ class Invoices extends Component
             'periodFrom' => 'nullable|date', 'periodTo' => 'nullable|date', 'dueOn' => 'nullable|date',
             'subAmount' => 'nullable|numeric|min:0', 'smsUnits' => 'nullable|integer|min:1',
             'smsAmount' => 'nullable|numeric|min:0', 'otherAmount' => 'nullable|numeric|min:0',
+            'waUnits' => 'nullable|integer|min:1', 'waAmount' => 'nullable|numeric|min:0',
         ], attributes: ['toChurch' => 'church', 'periodFrom' => 'first day', 'periodTo' => 'last day', 'dueOn' => 'due date',
-            'subAmount' => 'amount', 'smsUnits' => 'SMS units', 'smsAmount' => 'amount', 'otherAmount' => 'amount']);
+            'subAmount' => 'amount', 'smsUnits' => 'SMS units', 'smsAmount' => 'amount', 'otherAmount' => 'amount',
+            'waUnits' => 'WhatsApp units', 'waAmount' => 'amount']);
 
         $lines = [];
         if ($this->service !== '') {
@@ -104,6 +110,9 @@ class Invoices extends Component
         }
         if ($this->smsUnits !== '') {
             $lines[] = $this->clean(['kind' => 'sms_units', 'units' => $this->smsUnits, 'amount' => $this->smsAmount]);
+        }
+        if ($this->waUnits !== '') {
+            $lines[] = $this->clean(['kind' => 'whatsapp_units', 'units' => $this->waUnits, 'amount' => $this->waAmount]);
         }
         if (trim($this->otherText) !== '' || $this->otherAmount !== '') {
             $lines[] = $this->clean(['kind' => 'other', 'description' => $this->otherText, 'amount' => $this->otherAmount]);

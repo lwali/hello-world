@@ -52,5 +52,6 @@ return [
     ['label' => 'Churches and subscriptions', 'platform' => true, 'route' => 'platform.churches', 'active' => 'platform.churches*'],
     ['label' => 'Service packages', 'platform' => true, 'route' => 'platform.packages'],
     ['label' => 'Invoices to churches', 'platform' => true, 'route' => 'platform.invoices', 'active' => 'platform.invoices*'],
+    ['label' => 'WhatsApp wordings', 'platform' => true, 'route' => 'platform.whatsapp'],
     ['label' => 'Server check', 'platform' => true, 'route' => 'platform.server'],
 ];

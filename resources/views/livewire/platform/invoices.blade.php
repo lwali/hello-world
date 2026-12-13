@@ -37,13 +37,20 @@
                 </div>
             </fieldset>
             <fieldset class="space-y-3 border-t border-slate-200 pt-3">
+                <legend class="text-sm font-semibold">{{ __('WhatsApp units') }}</legend>
+                <div class="grid gap-4 md:grid-cols-5">
+                    <x-input label="WhatsApp units" name="waUnits" type="number" min="1" />
+                    <x-input label="Amount" name="waAmount" type="number" step="0.01" min="0" />
+                </div>
+            </fieldset>
+            <fieldset class="space-y-3 border-t border-slate-200 pt-3">
                 <legend class="text-sm font-semibold">{{ __('Something else') }}</legend>
                 <div class="grid gap-4 md:grid-cols-5">
                     <x-input label="What for" name="otherText" class="md:col-span-2" />
                     <x-input label="Amount" name="otherAmount" type="number" step="0.01" min="0" />
                 </div>
             </fieldset>
-            <p class="hint">{{ __('When the invoice is paid in full, the subscription is renewed to the last day and the SMS units are added, in the same step.') }}</p>
+            <p class="hint">{{ __('When the invoice is paid in full, the subscription is renewed to the last day and the SMS units and WhatsApp units are added, in the same step.') }}</p>
             <div class="flex gap-2">
                 <button type="submit" class="btn" wire:loading.attr="disabled">{{ __('Issue the invoice') }}</button>
                 <button type="button" class="btn-light" wire:click="$set('issuing', false)">{{ __('Cancel') }}</button>

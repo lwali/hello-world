@@ -71,6 +71,9 @@
                         <li class="text-red-700">{{ __('No subscription.') }}</li>
                     @endforelse
                     <li><strong>{{ __('SMS credit') }}</strong> {{ __(':left left, :used used this month', ['left' => number_format($credit?->balance ?? 0), 'used' => number_format($credit?->used_this_month ?? 0)]) }}</li>
+                    @if ($whatsappCredit?->has_service || ($whatsappCredit?->balance ?? 0) !== 0)
+                        <li data-test="whatsapp-units"><strong>{{ __('WhatsApp units') }}</strong> {{ __(':left left, :used used this month', ['left' => number_format($whatsappCredit->balance), 'used' => number_format($whatsappCredit->used_this_month ?? 0)]) }}</li>
+                    @endif
                 </ul>
             </section>
 

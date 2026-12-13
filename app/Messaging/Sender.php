@@ -38,6 +38,7 @@ class Sender
                 body: (string) $row->rendered_body,
                 subject: $row->rendered_subject,
                 senderId: $row->sms_sender_id,
+                template: OutboundMessage::template($row->whatsapp_template ?? null),
             ));
 
             $db->select(

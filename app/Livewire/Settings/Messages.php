@@ -126,6 +126,10 @@ class Messages extends Component
             'preview' => $preview,
             'smsParts' => $this->editing && str_contains($this->editing, '|sms|') && $preview !== ''
                 ? (int) $this->db()->scalar('select sms_parts(?)', [$preview]) : null,
+            // the platform's approved WhatsApp wordings, shown when the church has that service
+            'whatsapp' => $this->db()->scalar("select church_has_service(current_church_id(), 'whatsapp')")
+                ? $this->db()->table('whatsapp_templates')->where('status', 'approved')->orderBy('event_type')->orderBy('audience')->orderBy('language')->get()
+                : collect(),
             'sendMode' => json_decode((string) $this->db()->table('church_settings')->where('key', 'notifications.send_mode')->value('value'), true),
         ]);
     }

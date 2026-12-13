@@ -1,6 +1,7 @@
 <?php
 
 use App\Billing\Invoices;
+use App\Http\Controllers\WhatsAppWebhook;
 use App\Http\Middleware\EnsureChurchChosen;
 use App\Livewire\Audit;
 use App\Livewire\Auth\ChangePassword;
@@ -48,6 +49,11 @@ Route::post('/language/{code}', function (Request $request, string $code) {
 
     return back();
 })->name('language');
+
+// Meta's delivery reports for WhatsApp messages (part 41). No sign-in: Meta
+// proves itself with the verify token and with its signature on each report.
+Route::get('/webhooks/whatsapp', [WhatsAppWebhook::class, 'verify'])->name('webhooks.whatsapp.verify');
+Route::post('/webhooks/whatsapp', [WhatsAppWebhook::class, 'receive'])->name('webhooks.whatsapp');
 
 // The member app (a PWA under /m) has its own file.
 require __DIR__.'/member.php';
@@ -279,6 +285,8 @@ Route::middleware('auth')->group(function () {
         Route::get('/platform/invoices', Platform\Invoices::class)->name('platform.invoices');
         Route::get('/platform/invoices/{invoice}', Platform\Invoice::class)->name('platform.invoices.show');
         Route::get('/platform/server', Platform\Server::class)->name('platform.server');
+        // The platform's WhatsApp wordings, where each stands with WhatsApp, and the units a message uses (part 41).
+        Route::get('/platform/whatsapp', Platform\WhatsApp::class)->name('platform.whatsapp');
         Route::get('/billing', Settings\Billing::class)->name('billing');
         Route::get('/invoices/{invoice}/pdf', function (string $invoice) {
             abort_unless(Str::isUuid($invoice), 404);

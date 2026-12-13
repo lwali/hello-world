@@ -10,6 +10,18 @@
 
     <x-notice :notice="$notice" />
 
+    @if ($whatsapp->isNotEmpty())
+        <section class="card mb-4" data-test="whatsapp-wordings">
+            <h2 class="h2">{{ __('On WhatsApp') }}</h2>
+            <p class="hint mb-2">{{ __('WhatsApp approves a wording before it may be used, and every church sends from the platform\'s number, so the WhatsApp wording is the platform\'s and cannot be changed here. The church\'s name is filled in.') }}</p>
+            <ul class="space-y-2 text-sm">
+                @foreach ($whatsapp as $wording)
+                    <li wire:key="wa-{{ $wording->id }}"><span class="text-slate-600">{{ Labels::of('MESSAGE_EVENT', $wording->event_type) }}, {{ lcfirst(Labels::of('MESSAGE_AUDIENCE', $wording->audience)) }}, {{ Labels::of('LANGUAGE', $wording->language) }}:</span><br>{{ $wording->body }}</li>
+                @endforeach
+            </ul>
+        </section>
+    @endif
+
     @if ($editing)
         @php
             $open = $wordings[$editing];
