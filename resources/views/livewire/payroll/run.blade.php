@@ -105,7 +105,7 @@
             <tbody>
                 @forelse ($lines as $l)
                     <tr wire:key="l-{{ $l['line_id'] }}" data-test="line">
-                        <td><span class="font-medium">{{ $l['name'] }}</span>
+                        <td class="min-w-40"><span class="whitespace-nowrap font-medium">{{ $l['name'] }}</span>
                             <div class="text-xs text-slate-500">{{ implode(' · ', array_filter([$l['job_title'], $l['fund_code'], $l['group_name'], $l['note']])) }}</div></td>
                         <td class="text-right tabular-nums">{{ Labels::money($l['basic']) }}</td>
                         @foreach ($items as $it) <td class="text-right tabular-nums">{{ isset($l['items'][$it['item_id']]) ? Labels::money($l['items'][$it['item_id']]) : '' }}</td> @endforeach
