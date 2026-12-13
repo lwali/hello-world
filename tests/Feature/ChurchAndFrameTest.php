@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Livewire\Auth\ChooseChurch;
+use App\Tenancy\ChurchStatus;
 use Database\Seeders\DatabaseSeeder as Demo;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -104,5 +105,54 @@ class ChurchAndFrameTest extends TestCase
         } finally {
             $this->owner()->update("update church_subscriptions set starts_on = current_date, ends_on = current_date + 30 where church_id = ? and service_code = 'platform'", [Demo::CHURCH_A]);
         }
+    }
+
+    public function test_notices_sit_behind_the_bell_and_not_across_the_page(): void
+    {
+        // every staff screen has the bell; the old strips across the page are gone
+        $this->signedIn('teller1')->get('/')->assertOk()
+            ->assertSee('data-test="notice-bell"', false)
+            ->assertDontSee('data-test="banner-sms-low"', false)
+            ->assertDontSee('data-test="banner-invoice"', false);
+
+        // with nothing to tell, the list says so and the bell carries no count
+        $this->app->bind(ChurchStatus::class, fn () => new class extends ChurchStatus
+        {
+            public static bool $low = false;
+
+            public function smsCredit(): ?object
+            {
+                return (object) ['balance' => 12, 'threshold' => 50, 'is_low' => self::$low, 'used_this_month' => 0];
+            }
+
+            public function whatsappCredit(): ?object
+            {
+                return (object) ['balance' => 10, 'threshold' => 100, 'is_low' => self::$low, 'used_this_month' => 0, 'has_service' => true];
+            }
+
+            public function billing(): ?object
+            {
+                return null;
+            }
+
+            public function transfersWaiting(): int
+            {
+                return self::$low ? 2 : 0;
+            }
+        });
+        $status = $this->app->make(ChurchStatus::class);
+
+        $this->signedIn('treasurer')->get('/')->assertOk()
+            ->assertSee('data-test="notice-none"', false)
+            ->assertDontSee('data-test="notice-count"', false);
+
+        // each notice is one line in the list, and the bell counts them
+        $status::$low = true;
+        $this->signedIn('treasurer')->get('/')->assertOk()
+            ->assertSee('data-test="notice-count">3<', false)
+            ->assertSee('SMS credit is low: 12 left.')
+            ->assertSee('WhatsApp units are low: 10 left.')
+            ->assertSee('2 membership transfers are waiting for this church.')
+            ->assertDontSee('data-test="notice-none"', false);
     }
 }
