@@ -62,6 +62,7 @@ return [
     ['group' => 'Setup', 'label' => 'Church settings', 'permission' => 'settings.manage', 'route' => 'settings.church'],
     ['group' => 'Setup', 'label' => 'Users and roles', 'permission' => 'users.manage', 'route' => 'users.index', 'active' => ['users.*', 'roles.*']],
     ['group' => 'Setup', 'label' => 'Money accounts', 'permission' => 'settings.manage', 'route' => 'money-accounts.index'],
+    ['group' => 'Setup', 'label' => 'Giving setup', 'permission' => 'giving.setup', 'route' => 'giving-setup'],
     ['group' => 'Setup', 'label' => 'Subscription and invoices', 'permission' => 'billing.view', 'route' => 'billing'],
 
     ['group' => 'Platform', 'label' => 'Churches and subscriptions', 'platform' => true, 'route' => 'platform.churches', 'active' => 'platform.churches*'],

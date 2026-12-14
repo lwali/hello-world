@@ -173,6 +173,10 @@ class Labels
         'supplier' => 'Supplier', 'person' => 'Person', 'organization' => 'Organization', 'employee' => 'Church worker', 'other' => 'Other',
     ];
 
+    public const GIVING_KIND = [
+        'tithe' => 'Tithe', 'offering' => 'Offering', 'donation' => 'Donation', 'pledge_payment' => 'Pledge payment', 'other' => 'Other',
+    ];
+
     public const FUND_CLASS = [
         'conference' => 'Held for the conference', 'local_unrestricted' => 'Church budget', 'local_restricted' => 'Set aside for a purpose',
     ];
