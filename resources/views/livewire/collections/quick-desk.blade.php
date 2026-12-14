@@ -167,7 +167,7 @@
             <div class="grid gap-4 md:grid-cols-3">
                 <div>
                     <label for="q-tithe" class="label text-base">{{ __('Tithe') }}</label>
-                    <input id="q-tithe" x-ref="tithe" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00"
+                    <input id="q-tithe" x-ref="tithe" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" x-on:focus="$el.select()"
                            class="field text-right text-2xl font-semibold tabular-nums disabled:bg-slate-100"
                            wire:model="tithe" x-on:input="$wire.systematic = ''" @disabled($payerType === 'anonymous' || ! isset($pair['TITHE']))>
                     @if ($payerType === 'anonymous')
@@ -177,14 +177,14 @@
                 </div>
                 <div>
                     <label for="q-offering" class="label text-base">{{ __('Offerings') }}</label>
-                    <input id="q-offering" x-ref="offering" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00"
+                    <input id="q-offering" x-ref="offering" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" x-on:focus="$el.select()"
                            class="field text-right text-2xl font-semibold tabular-nums disabled:bg-slate-100"
                            wire:model="offering" x-on:input="$wire.systematic = ''" @disabled(! isset($pair['COMBINED']))>
                     @error('offering') <p class="error" role="alert">{{ $message }}</p> @enderror
                 </div>
                 <div class="rounded-md border border-teal-200 bg-teal-50 p-3 md:-my-3">
                     <label for="q-systematic" class="label text-base">{{ __('Systematic: one amount, half and half') }}</label>
-                    <input id="q-systematic" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00"
+                    <input id="q-systematic" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" x-on:focus="$el.select()"
                            class="field text-right text-2xl font-semibold tabular-nums disabled:bg-slate-100"
                            wire:model="systematic" x-on:input="halve()" @disabled($payerType === 'anonymous' || count($pair) < 2)>
                     <p class="mt-1 text-xs text-teal-900">{{ __('Fills Tithe and Offerings with half each.') }}</p>
