@@ -1301,6 +1301,7 @@ SET ROLE tester;
 SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
 SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
 \echo '--- two department funds, a second vault holding only their money, and a payer drawer'
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a3';   -- funds are the Administrator's to add (part 47)
 INSERT INTO funds (id, church_id, code, name, fund_class, default_account_id)
 SELECT x.id::uuid, current_church_id(), x.code, x.name, 'local_restricted', a.id
 FROM (VALUES ('00000000-0000-0000-0000-000000001201', 'MAJENGO',  'Majengo (building)'),
@@ -1403,10 +1404,11 @@ SELECT post_payment('00000000-0000-0000-0000-000000001232');                    
 UPDATE payments SET status = 'draft', approved_by = NULL WHERE id = '00000000-0000-0000-0000-000000001232';
 DELETE FROM payments WHERE id = '00000000-0000-0000-0000-000000001232';
 -- a float with money left still cannot pay for a department whose fund is empty
-SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';     -- funds are the Administrator's to add (part 47)
 INSERT INTO funds (id, church_id, code, name, fund_class, default_account_id)
 SELECT '00000000-0000-0000-0000-000000001203', current_church_id(), 'WAHITAJI', 'Wahitaji (the needy)', 'local_restricted', id
 FROM ledger_accounts WHERE system_tag = 'income_welfare';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
 INSERT INTO payments (id, church_id, payment_date, money_account_id, method, total_amount, description, float_transfer_id)
 VALUES ('00000000-0000-0000-0000-000000001234', current_church_id(), church_today(), '00000000-0000-0000-0000-000000001206', 'cash', 1000, 'Food parcel', '00000000-0000-0000-0000-000000001222');
 INSERT INTO payment_lines (church_id, payment_id, line_no, account_id, fund_id, amount)
@@ -3800,5 +3802,80 @@ SELECT (SELECT count(*) FROM payroll_workers) AS workers_a_teller_reads, (SELECT
 SELECT payroll_run_sheet(:'run46');                                                                           -- must ERROR
 SELECT prepare_payroll_run(church_today());                                                                   -- must ERROR
 \set ON_ERROR_STOP 1
+RESET ROLE;
+\echo '=== part 47: the giving setup: the Administrator changes it, shares are dated, the step is the only way'
+INSERT INTO church_user_roles (church_id, user_id, role_id)
+SELECT r.church_id, '00000000-0000-0000-0000-0000000000a3'::uuid, r.id FROM roles r
+WHERE r.church_id = '00000000-0000-0000-0000-00000000aaaa' AND r.name = 'Administrator'
+ON CONFLICT DO NOTHING;
+UPDATE church_users SET is_active = true WHERE church_id = '00000000-0000-0000-0000-00000000aaaa'
+   AND user_id = '00000000-0000-0000-0000-0000000000a3';
+SET ROLE tester;
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+\set ON_ERROR_STOP 1
+-- the Administrator holds it in every church; the Treasurer role does not
+SELECT has_permission('giving.setup') AS administrator_may,
+       (SELECT count(*) FROM role_permissions p JOIN roles r ON r.id = p.role_id
+         WHERE p.permission_code = 'giving.setup' AND r.name <> 'Administrator') AS other_roles;              -- t, 0
+-- a fund of the church's own (its code goes to capitals) and a giving that all goes to it
+INSERT INTO funds (church_id, code, name, fund_class, default_account_id)
+SELECT current_church_id(), 'youth47', 'Youth camp', 'local_restricted', id FROM ledger_accounts WHERE system_tag = 'income_departments';
+SELECT id AS fund47 FROM funds WHERE code = 'YOUTH47' \gset
+SELECT id AS local47 FROM funds WHERE code = 'LOCAL' \gset
+SELECT add_giving_category('{"code": "youth47", "name": "Youth camp offering", "kind": "offering"}', :'fund47') AS giving47 \gset
+-- never receipted: the shares are replaced from the start; then new shares from a day to come
+SELECT set_giving_split(:'giving47', jsonb_build_array(jsonb_build_object('fund_id', :'fund47', 'percentage', 60),
+                                                       jsonb_build_object('fund_id', :'local47', 'percentage', 40))) AS from_the_start;   -- 2000-01-01
+SELECT set_giving_split(:'giving47', jsonb_build_array(jsonb_build_object('fund_id', :'fund47', 'percentage', 50),
+                                                       jsonb_build_object('fund_id', :'local47', 'percentage', 50)),
+                        church_today() + 30) = church_today() + 30 AS starts_in_30_days;                      -- t
+SELECT count(*) AS share_rows, count(*) FILTER (WHERE effective_to = church_today() + 29) AS ended_the_day_before,
+       count(*) FILTER (WHERE effective_from = church_today() + 30 AND effective_to IS NULL) AS to_come
+FROM giving_category_allocations WHERE category_id = :'giving47';                                             -- 4, 2, 2
+\set ON_ERROR_STOP 0
+SELECT set_giving_split(:'giving47', jsonb_build_array(jsonb_build_object('fund_id', :'fund47', 'percentage', 90)));    -- must ERROR: 90 percent
+SELECT set_giving_split(:'giving47', jsonb_build_array(jsonb_build_object('fund_id', :'fund47', 'percentage', 50),
+                                                       jsonb_build_object('fund_id', :'fund47', 'percentage', 50)));    -- must ERROR: named twice
+UPDATE giving_category_allocations SET percentage = 10 WHERE category_id = :'giving47';                       -- must ERROR: by its step only
+UPDATE giving_categories SET code = 'OTHER47' WHERE id = :'giving47';                                         -- must ERROR: keeps its code
+UPDATE funds SET fund_class = 'conference' WHERE id = :'fund47';                                              -- must ERROR: keeps its kind
+UPDATE funds SET is_active = false WHERE id = :'fund47';                                                      -- must ERROR: a giving shares to it
+DELETE FROM funds WHERE id = :'fund47';                                                                       -- must ERROR: not deleted
+-- a teller changes none of it
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+UPDATE funds SET name = 'Mine' WHERE id = :'fund47';                                                          -- must ERROR
+UPDATE giving_categories SET name = 'Mine' WHERE id = :'giving47';                                            -- must ERROR
+SELECT set_giving_split(:'giving47', jsonb_build_array(jsonb_build_object('fund_id', :'fund47', 'percentage', 100)));   -- must ERROR
+\set ON_ERROR_STOP 1
+SELECT count(*) AS still_four FROM giving_category_allocations WHERE category_id = :'giving47';               -- 4
+RESET ROLE;
+\echo '=== part 48: the chart of accounts is the Administrator''s; the Treasurer may look at the giving setup'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+\set ON_ERROR_STOP 1
+SELECT has_permission('accounts.manage') AS administrator_keeps_accounts,
+       (SELECT string_agg(DISTINCT r.name, ', ' ORDER BY r.name) FROM role_permissions p JOIN roles r ON r.id = p.role_id
+         WHERE p.permission_code = 'giving.view') AS who_looks_at_the_giving_setup;                           -- t, Auditor, Treasurer
+INSERT INTO ledger_accounts (church_id, code, name, account_type, parent_id)
+SELECT current_church_id(), 'y4600', 'Youth camp income', 'income', id FROM ledger_accounts WHERE code = '4000';
+SELECT id AS account48 FROM ledger_accounts WHERE code = 'Y4600' \gset
+UPDATE funds SET default_account_id = :'account48' WHERE id = :'fund47';
+\set ON_ERROR_STOP 0
+UPDATE ledger_accounts SET is_active = false WHERE id = :'account48';                                         -- must ERROR: the usual account of a fund
+UPDATE ledger_accounts SET account_type = 'expense' WHERE id = :'account48';                                  -- must ERROR: keeps its type
+UPDATE ledger_accounts SET is_active = false WHERE system_tag = 'cash';                                       -- must ERROR: the system's own
+UPDATE ledger_accounts SET code = '1101' WHERE system_tag = 'cash';                                           -- must ERROR: entries recorded on it
+UPDATE ledger_accounts SET is_active = false WHERE code = '4000';                                             -- must ERROR: accounts in use under the heading
+INSERT INTO ledger_accounts (church_id, code, name, account_type) VALUES (current_church_id(), 'Y4600', 'Again', 'income');   -- must ERROR: the code is taken
+DELETE FROM ledger_accounts WHERE id = :'account48';                                                          -- must ERROR: not deleted
+-- the Treasurer reads the giving setup and the chart, and changes neither
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+UPDATE ledger_accounts SET name = 'Mine' WHERE id = :'account48';                                             -- must ERROR
+UPDATE funds SET name = 'Mine' WHERE id = :'fund47';                                                          -- must ERROR
+\set ON_ERROR_STOP 1
+SELECT has_permission('giving.view') AS treasurer_looks, has_permission('giving.setup') AS treasurer_changes,
+       (SELECT name FROM ledger_accounts WHERE id = :'account48') AS still_named;                             -- t, f, Youth camp income
 RESET ROLE;
 \echo '=== smoke test finished'
