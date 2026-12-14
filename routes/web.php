@@ -115,6 +115,8 @@ Route::middleware('auth')->group(function () {
         // Every money step on these screens is a database function.
         Route::get('/receipts', Collections\Receipts::class)->name('receipts.index');
         Route::get('/receipts/new', Collections\Desk::class)->name('receipts.create');
+        // the same desk laid out for the everyday cases: tithe, offerings, or one amount halved between them
+        Route::get('/receipts/quick', Collections\QuickDesk::class)->name('receipts.quick');
         Route::get('/receipts/print/{run}', Collections\PrintRun::class)->name('receipts.print');
         Route::get('/receipts/{receipt}', Collections\Receipt::class)->name('receipts.show');
         Route::get('/batches', Collections\Batches::class)->name('batches.index');
