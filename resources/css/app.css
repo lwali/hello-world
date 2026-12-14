@@ -64,6 +64,11 @@
     /* the frame: the links of the top bar and the main menu */
     .toplink { @apply rounded px-2 py-1 font-medium text-white underline decoration-white/40 underline-offset-4 transition-colors hover:bg-teal-700 hover:decoration-white; }
     .menu { @apply rounded-md border border-slate-300 bg-white p-1.5 text-[0.9375rem] shadow-sm; }
+    .menu-group { @apply mt-1 border-t border-slate-200 pt-1; }
+    .menu-heading { @apply flex list-none items-center justify-between rounded px-3 py-2 text-xs font-bold uppercase tracking-wider text-slate-500 transition-colors select-none hover:bg-slate-100 hover:text-slate-800; }
+    .menu-heading::-webkit-details-marker { display: none; }
+    .menu-heading::after { content: ''; @apply size-2 -translate-y-0.5 rotate-45 border-b-2 border-r-2 border-current transition-transform; }
+    .menu-group:not([open]) > .menu-heading::after { @apply translate-y-0 -rotate-45; }
     .menu-item { @apply block rounded border-l-[3px] border-transparent px-3 py-1.5 text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-950; }
     .menu-item-on { @apply border-teal-700 bg-teal-50 font-semibold text-teal-900 hover:bg-teal-50; }
 }
