@@ -44,8 +44,9 @@
             <div class="menu">
                 @foreach (collect($menu)->groupBy(fn ($item) => $item['group'] ?? '') as $group => $items)
                     @if ($group !== '')
-                        {{-- a click on the heading folds the group away or opens it again --}}
-                        <details class="menu-group" open data-group="{{ $group }}">
+                        {{-- a click on the heading opens the group or folds it away; the group of the current screen is open --}}
+                        <details class="menu-group" data-group="{{ $group }}"
+                                 @if ($items->contains(fn ($item) => ($item['route'] ?? null) && request()->routeIs($item['active'] ?? $item['route']))) open @endif>
                         <summary class="menu-heading" data-test="menu-group">{{ __($group) }}</summary>
                     @endif
                     <ul>
@@ -69,22 +70,25 @@
                     @endif
                 @endforeach
             </div>
-            {{-- The groups a user folded away stay folded on this browser; the group of the current screen is always open.
-                 Run here, before the page is drawn, so the menu does not jump. --}}
+            {{-- Groups start folded. The ones a user opened stay open on this browser, and the group of the
+                 current screen is always open. Run here, before the page is drawn, so the menu does not jump. --}}
             <script>
                 (function () {
-                    var key = 'ghala.menu.closed', closed = [];
-                    try { closed = JSON.parse(localStorage.getItem(key)) || []; } catch (e) {}
+                    var key = 'ghala.menu.open', opened = [];
+                    try { opened = JSON.parse(localStorage.getItem(key)) || []; } catch (e) {}
                     document.querySelectorAll('details.menu-group').forEach(function (group) {
                         var name = group.dataset.group;
-                        if (closed.indexOf(name) > -1 && ! group.querySelector('[aria-current]')) {
-                            group.open = false;
+                        if (opened.indexOf(name) > -1) {
+                            group.open = true;
                         }
-                        group.addEventListener('toggle', function () {
-                            var at = closed.indexOf(name);
-                            if (group.open && at > -1) { closed.splice(at, 1); }
-                            if (! group.open && at < 0) { closed.push(name); }
-                            try { localStorage.setItem(key, JSON.stringify(closed)); } catch (e) {}
+                        // only what the user does is remembered, not the group opened for the current screen
+                        group.querySelector('summary').addEventListener('click', function () {
+                            setTimeout(function () {
+                                var at = opened.indexOf(name);
+                                if (group.open && at < 0) { opened.push(name); }
+                                if (! group.open && at > -1) { opened.splice(at, 1); }
+                                try { localStorage.setItem(key, JSON.stringify(opened)); } catch (e) {}
+                            }, 0);
                         });
                     });
                 })();
