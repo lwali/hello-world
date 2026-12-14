@@ -53,7 +53,7 @@ class QuickReceiptTest extends TestCase
     public function test_the_screen_opens_beside_the_issue_a_receipt_screen(): void
     {
         $this->signedIn('teller1')->get('/receipts/quick')->assertOk()
-            ->assertSee('Quick receipt')->assertSee('Systematic: one amount, half and half')->assertSee('Cash drawer 1');
+            ->assertSee('Quick receipt')->assertSee('Systematic (half and half)')->assertSee('Cash drawer 1');
         $this->get('/receipts/new')->assertOk()->assertSee('Issue the receipt');      // the first screen is as it was
         $this->get('/')->assertSee('Quick receipt');                                  // its own link in the menu
         $this->signedIn('clerk')->get('/receipts/quick')->assertForbidden();
