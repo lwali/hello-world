@@ -3850,4 +3850,32 @@ SELECT set_giving_split(:'giving47', jsonb_build_array(jsonb_build_object('fund_
 \set ON_ERROR_STOP 1
 SELECT count(*) AS still_four FROM giving_category_allocations WHERE category_id = :'giving47';               -- 4
 RESET ROLE;
+\echo '=== part 48: the chart of accounts is the Administrator''s; the Treasurer may look at the giving setup'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+\set ON_ERROR_STOP 1
+SELECT has_permission('accounts.manage') AS administrator_keeps_accounts,
+       (SELECT string_agg(DISTINCT r.name, ', ' ORDER BY r.name) FROM role_permissions p JOIN roles r ON r.id = p.role_id
+         WHERE p.permission_code = 'giving.view') AS who_looks_at_the_giving_setup;                           -- t, Auditor, Treasurer
+INSERT INTO ledger_accounts (church_id, code, name, account_type, parent_id)
+SELECT current_church_id(), 'y4600', 'Youth camp income', 'income', id FROM ledger_accounts WHERE code = '4000';
+SELECT id AS account48 FROM ledger_accounts WHERE code = 'Y4600' \gset
+UPDATE funds SET default_account_id = :'account48' WHERE id = :'fund47';
+\set ON_ERROR_STOP 0
+UPDATE ledger_accounts SET is_active = false WHERE id = :'account48';                                         -- must ERROR: the usual account of a fund
+UPDATE ledger_accounts SET account_type = 'expense' WHERE id = :'account48';                                  -- must ERROR: keeps its type
+UPDATE ledger_accounts SET is_active = false WHERE system_tag = 'cash';                                       -- must ERROR: the system's own
+UPDATE ledger_accounts SET code = '1101' WHERE system_tag = 'cash';                                           -- must ERROR: entries recorded on it
+UPDATE ledger_accounts SET is_active = false WHERE code = '4000';                                             -- must ERROR: accounts in use under the heading
+INSERT INTO ledger_accounts (church_id, code, name, account_type) VALUES (current_church_id(), 'Y4600', 'Again', 'income');   -- must ERROR: the code is taken
+DELETE FROM ledger_accounts WHERE id = :'account48';                                                          -- must ERROR: not deleted
+-- the Treasurer reads the giving setup and the chart, and changes neither
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+UPDATE ledger_accounts SET name = 'Mine' WHERE id = :'account48';                                             -- must ERROR
+UPDATE funds SET name = 'Mine' WHERE id = :'fund47';                                                          -- must ERROR
+\set ON_ERROR_STOP 1
+SELECT has_permission('giving.view') AS treasurer_looks, has_permission('giving.setup') AS treasurer_changes,
+       (SELECT name FROM ledger_accounts WHERE id = :'account48') AS still_named;                             -- t, f, Youth camp income
+RESET ROLE;
 \echo '=== smoke test finished'
