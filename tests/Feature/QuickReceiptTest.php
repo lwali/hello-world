@@ -37,7 +37,7 @@ class QuickReceiptTest extends TestCase
             }
 
             $desk->call('issue')->assertHasNoErrors()->assertDispatched('receipt-issued')
-                ->assertSet('tithe', '')->assertSet('offering', '')->assertSet('systematic', '')->assertSet('pickedId', null);
+                ->assertSet('tithe', '')->assertSet('offering', '')->assertSet('budget', '')->assertSet('systematic', '')->assertSet('pickedId', null);
 
             return $desk->get('last')['id'];
         });
@@ -69,6 +69,14 @@ class QuickReceiptTest extends TestCase
         $this->assertSame(['TITHE' => '7000.00', 'COMBINED' => '1500.50'], $this->quick(['tithe' => '7000', 'offering' => '1500.50']));
         // 4. offerings only
         $this->assertSame(['COMBINED' => '2500.00'], $this->quick(['offering' => '2500']));
+        // the church budget box stands on its own, beside the others or alone
+        $this->assertSame(['TITHE' => '3000.00', 'COMBINED' => '3000.00', 'BUDGET' => '1250.00'], $this->quick(['systematic' => '6000', 'budget' => '1,250']));
+        $this->assertSame(['BUDGET' => '800.00'], $this->quick(['budget' => '800']));
+
+        // the teller sees the receipts just issued under the boxes, the newest first, five at most
+        $this->signedIn('teller1')->get('/receipts/quick')->assertOk()->assertSee('Your last receipts')
+            ->assertSeeInOrder(['800.00', '1,250.00', '7,250.00', '2,500.00', '8,500.50']);
+        $this->onScreen('teller1', fn () => $this->assertCount(5, Livewire::test(QuickDesk::class)->viewData('recent')));
     }
 
     public function test_other_giving_goes_on_the_same_receipt_and_nothing_is_issued_without_an_amount(): void

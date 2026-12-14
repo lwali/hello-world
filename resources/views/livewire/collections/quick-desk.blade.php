@@ -5,6 +5,7 @@
       offerings only ........ type in Offerings, Enter
       tithe and offerings ... type in both, Enter
       systematic giving ..... type the one amount in the third box; it fills the other two half and half, Enter
+    A fourth box takes the church budget offering; nothing else changes it. Below, the teller's last five receipts.
     The halving and the total are worked out in the browser as the teller types, so nothing waits on the server until Enter.
 --}}
 <div x-data="{
@@ -18,7 +19,7 @@
             $wire.offering = String(Math.round((all - half) * 100) / 100);
         },
         get total() {
-            return this.num($wire.tithe) + this.num($wire.offering) + ($wire.extras ?? []).reduce((sum, line) => sum + this.num(line.amount), 0);
+            return this.num($wire.tithe) + this.num($wire.offering) + this.num($wire.budget) + ($wire.extras ?? []).reduce((sum, line) => sum + this.num(line.amount), 0);
         },
      }"
      x-on:giver-picked.window="$nextTick(() => ($refs.tithe && ! $refs.tithe.disabled ? $refs.tithe : $refs.offering)?.focus())"
@@ -164,7 +165,7 @@
 
         {{-- 2. the amount, in the box it belongs to --}}
         <div class="card space-y-4">
-            <div class="grid gap-4 md:grid-cols-3">
+            <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                 <div>
                     <label for="q-tithe" class="label text-base">{{ __('Tithe') }}</label>
                     <input id="q-tithe" x-ref="tithe" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" x-on:focus="$el.select()"
@@ -182,13 +183,21 @@
                            wire:model="offering" x-on:input="$wire.systematic = ''" @disabled(! isset($pair['COMBINED']))>
                     @error('offering') <p class="error" role="alert">{{ $message }}</p> @enderror
                 </div>
-                <div class="rounded-md border border-teal-200 bg-teal-50 p-3 md:-my-3">
+                <div class="rounded-md border border-teal-200 bg-teal-50 p-3 xl:-my-3">
                     <label for="q-systematic" class="label text-base">{{ __('Systematic: one amount, half and half') }}</label>
                     <input id="q-systematic" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" x-on:focus="$el.select()"
                            class="field text-right text-2xl font-semibold tabular-nums disabled:bg-slate-100"
-                           wire:model="systematic" x-on:input="halve()" @disabled($payerType === 'anonymous' || count($pair) < 2)>
+                           wire:model="systematic" x-on:input="halve()" @disabled($payerType === 'anonymous' || ! isset($pair['TITHE'], $pair['COMBINED']))>
                     <p class="mt-1 text-xs text-teal-900">{{ __('Fills Tithe and Offerings with half each.') }}</p>
                     @error('systematic') <p class="error" role="alert">{{ $message }}</p> @enderror
+                </div>
+                <div>
+                    <label for="q-budget" class="label text-base">{{ __('Church budget') }}</label>
+                    <input id="q-budget" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" x-on:focus="$el.select()"
+                           class="field text-right text-2xl font-semibold tabular-nums disabled:bg-slate-100"
+                           wire:model="budget" @disabled(! isset($pair['BUDGET']))>
+                    <p class="mt-1 text-xs text-slate-500">{{ __('On its own: the other boxes do not change it.') }}</p>
+                    @error('budget') <p class="error" role="alert">{{ $message }}</p> @enderror
                 </div>
             </div>
 
@@ -266,4 +275,33 @@
             </details>
         </div>
     </form>
+
+    {{-- what this teller issued last --}}
+    <div class="card mt-4" data-test="recent">
+        <div class="mb-2 flex flex-wrap items-center justify-between gap-3">
+            <h2 class="h2">{{ __('Your last receipts') }}</h2>
+            <a class="link text-sm" href="{{ route('receipts.index') }}" tabindex="-1">{{ __('All receipts') }}</a>
+        </div>
+        @if ($recent)
+            <table class="tbl">
+                <thead><tr><th>{{ __('Receipt') }}</th><th>{{ __('Date') }}</th><th>{{ __('Giver') }}</th><th>{{ __('What it is for') }}</th><th class="text-right">{{ __('Amount') }} ({{ $currency }})</th></tr></thead>
+                <tbody>
+                    @foreach ($recent as $r)
+                        <tr wire:key="recent-{{ $r->id }}" @class(['text-slate-400 line-through' => $r->status === 'voided'])>
+                            <td class="whitespace-nowrap">
+                                <a class="link" href="{{ route('receipts.show', $r->id) }}" tabindex="-1">{{ $r->receipt_number }}</a>
+                                @if ($r->status !== 'issued') <span class="badge-amber no-underline">{{ __(Labels::RECEIPT_STATUS[$r->status] ?? $r->status) }}</span> @endif
+                            </td>
+                            <td class="whitespace-nowrap">{{ Labels::date($r->receipt_date) }}</td>
+                            <td>{{ $r->first_name ? Labels::name($r) : ($r->payer_name ?: __('No name (loose offering)')) }}</td>
+                            <td class="text-slate-600">{{ $r->lines }}</td>
+                            <td class="text-right font-semibold tabular-nums">{{ Labels::money($r->total_amount) }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        @else
+            <p class="hint">{{ __('You have not issued a receipt yet.') }}</p>
+        @endif
+    </div>
 </div>
