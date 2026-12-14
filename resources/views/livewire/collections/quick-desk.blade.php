@@ -32,7 +32,7 @@
     <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <div class="flex flex-wrap items-baseline gap-x-3">
             <h1 class="h1">{{ __('Quick receipt') }}</h1>
-            <p class="hidden text-sm text-slate-600 xl:block">{{ __('Find the giver, type the amount in the box it belongs to, and press Enter.') }}</p>
+            <p class="hidden text-sm text-slate-600 2xl:block">{{ __('Find the giver, type the amount in the box it belongs to, and press Enter.') }}</p>
         </div>
         <div class="flex gap-2">
             <a href="{{ route('receipts.create') }}" class="btn-light py-1" tabindex="-1">{{ __('Full receipt screen') }}</a>
@@ -47,26 +47,6 @@
     @if ($fromMessage)
         <p class="rounded-md bg-amber-50 px-3 py-1.5 text-sm text-amber-900" data-test="from-message">{{ __('This receipt is recorded from what the member sent in the chat. When it is issued, the member is told there.') }}
             <a class="link" href="{{ route('member-chat') }}">{{ __('Back to the chat') }}</a></p>
-    @endif
-
-    @if ($last)
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-teal-200 bg-teal-50 px-3 py-1.5 text-sm text-teal-900" role="status" data-test="issued">
-            <span>
-                {!! __('Receipt :number was issued to :giver for :amount.', [
-                    'number' => '<a class="link font-semibold" tabindex="-1" href="'.e(route('receipts.show', $last['id'])).'">'.e($last['number']).'</a>',
-                    'giver' => e($last['giver']), 'amount' => e($currency.' '.Labels::money($last['total'])),
-                ]) !!}
-            </span>
-            @if ($last['held'] > 0)
-                <span>{{ trans_choice(':count message is held until you close your day.|:count messages are held until you close your day.', $last['held']) }}</span>
-                <button type="button" class="btn-light py-0.5" wire:click="sendNow" tabindex="-1">{{ __('Send now') }}</button>
-            @endif
-            @if ($last['print'] ?? null)
-                <a class="btn py-0.5" href="{{ $last['print'] }}" target="_blank" rel="noopener" tabindex="-1">{{ __('Open the paper receipt') }}</a>
-            @elseif ($canPrint)
-                <button type="button" class="btn-light py-0.5" wire:click="printLast" tabindex="-1">{{ __('Print a paper receipt') }}</button>
-            @endif
-        </div>
     @endif
 
     <form wire:submit="issue" class="card space-y-3 p-4">
@@ -93,15 +73,9 @@
 
         {{-- 1. the giver --}}
         <div class="border-t border-slate-200 pt-3">
-            <div class="mb-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-                <h2 class="label mb-0">{{ __('Who gave') }}</h2>
-                <div class="flex flex-wrap gap-x-4 text-sm">
-                    <label class="flex items-center gap-1.5"><input type="radio" wire:model.live="payerType" value="person" tabindex="-1"> {{ __('A person on record') }}</label>
-                    <label class="flex items-center gap-1.5"><input type="radio" wire:model.live="payerType" value="anonymous" tabindex="-1"> {{ __('No name (loose offering)') }}</label>
-                    <label class="flex items-center gap-1.5"><input type="radio" wire:model.live="payerType" value="external" tabindex="-1"> {{ __('Another name') }}</label>
-                </div>
-            </div>
-
+            <h2 class="sr-only">{{ __('Who gave') }}</h2>
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div class="min-w-64 flex-1">
             @if ($payerType === 'person')
                 @if ($pickedId)
                     <p class="flex min-h-[2.375rem] flex-wrap items-center gap-2">
@@ -168,6 +142,13 @@
                        placeholder="{{ $payerType === 'external' ? __('Name on the receipt') : __('Note on the receipt (optional), such as Sabbath School plate') }}">
                 @error('payerName') <p class="error" role="alert">{{ $message }}</p> @enderror
             @endif
+            </div>
+            <div class="flex flex-wrap gap-x-4 text-sm">
+                <label class="flex items-center gap-1.5" title="{{ __('A person on record') }}"><input type="radio" wire:model.live="payerType" value="person" tabindex="-1"> {{ __('Person') }}</label>
+                <label class="flex items-center gap-1.5" title="{{ __('No name (loose offering)') }}"><input type="radio" wire:model.live="payerType" value="anonymous" tabindex="-1"> {{ __('No name') }}</label>
+                <label class="flex items-center gap-1.5" title="{{ __('Another name (a visitor\'s group, a company)') }}"><input type="radio" wire:model.live="payerType" value="external" tabindex="-1"> {{ __('Another name') }}</label>
+            </div>
+            </div>
         </div>
 
         {{-- 2. the amount, in the box it belongs to --}}
@@ -256,6 +237,17 @@
                 <button type="submit" class="btn px-5 py-2 text-base" wire:loading.attr="disabled" wire:target="issue">{{ __('Issue the receipt') }} ↵</button>
                 <span class="text-sm text-slate-600" wire:loading wire:target="issue">{{ __('Issuing…') }}</span>
                 <button type="button" class="link text-sm" wire:click="addExtra" tabindex="-1">{{ __('Add other giving') }}</button>
+                <details class="relative text-sm" title="{{ __('It will be reported on Sabbath :date.', ['date' => Labels::date($comingSabbath)]) }}">
+                    <summary class="link" tabindex="-1">{{ __('Note or another Sabbath') }}</summary>
+                    <div class="absolute bottom-full left-0 z-20 mb-2 w-[28rem] max-w-[80vw] space-y-3 rounded-md border border-slate-300 bg-white p-3 shadow-lg">
+                        <p class="text-xs text-slate-600">{{ __('It will be reported on Sabbath :date.', ['date' => Labels::date($comingSabbath)]) }}</p>
+                        <x-input label="Note (optional)" name="notes" />
+                        @if ($canChooseSabbath)
+                            <x-input label="Report on another Sabbath (optional)" name="reportDate" type="date" />
+                            <x-input label="Why another Sabbath" name="reportReason" />
+                        @endif
+                    </div>
+                </details>
             </div>
             <p class="text-right">
                 <span class="text-sm text-slate-600">{{ __('Total') }} ({{ $currency }})</span>
@@ -263,30 +255,41 @@
             </p>
         </div>
 
-        <details class="text-xs">
-            <summary class="text-slate-600">{{ __('Note or another Sabbath') }} · {{ __('It will be reported on Sabbath :date.', ['date' => Labels::date($comingSabbath)]) }}</summary>
-            <div class="mt-2 grid gap-3 md:grid-cols-3">
-                <x-input label="Note (optional)" name="notes" class="md:col-span-3" />
-                @if ($canChooseSabbath)
-                    <x-input label="Report on another Sabbath (optional)" name="reportDate" type="date" />
-                    <x-input label="Why another Sabbath" name="reportReason" class="md:col-span-2" />
-                @endif
-            </div>
-        </details>
     </form>
 
     {{-- what this teller issued last --}}
     <div class="card px-4 py-3" data-test="recent">
-        <div class="mb-1 flex flex-wrap items-center justify-between gap-3">
-            <h2 class="label mb-0">{{ __('Your last receipts') }}</h2>
+        <div class="mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            @if ($last)
+                <h2 class="sr-only">{{ __('Your last receipts') }}</h2>
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-medium text-teal-900" role="status" data-test="issued">
+                    <span>
+                        ✓ {!! __('Receipt :number was issued to :giver for :amount.', [
+                            'number' => '<a class="link font-semibold" tabindex="-1" href="'.e(route('receipts.show', $last['id'])).'">'.e($last['number']).'</a>',
+                            'giver' => e($last['giver']), 'amount' => e($currency.' '.Labels::money($last['total'])),
+                        ]) !!}
+                    </span>
+                    @if ($last['held'] > 0)
+                        <button type="button" class="btn-light px-2 py-0 text-xs" wire:click="sendNow" tabindex="-1"
+                                title="{{ trans_choice(':count message is held until you close your day.|:count messages are held until you close your day.', $last['held']) }}">{{ __('Send now') }}</button>
+                    @endif
+                    @if ($last['print'] ?? null)
+                        <a class="btn px-2 py-0 text-xs" href="{{ $last['print'] }}" target="_blank" rel="noopener" tabindex="-1">{{ __('Open the paper receipt') }}</a>
+                    @elseif ($canPrint)
+                        <button type="button" class="btn-light px-2 py-0 text-xs" wire:click="printLast" tabindex="-1">{{ __('Print a paper receipt') }}</button>
+                    @endif
+                </div>
+            @else
+                <h2 class="label mb-0">{{ __('Your last receipts') }}</h2>
+            @endif
             <a class="link text-sm" href="{{ route('receipts.index') }}" tabindex="-1">{{ __('All receipts') }}</a>
         </div>
         @if ($recent)
-            <table class="tbl [&_td]:py-1 [&_th]:py-1">
+            <table class="tbl [&_td]:py-0.5 [&_th]:py-0.5">
                 <thead><tr><th>{{ __('Receipt') }}</th><th>{{ __('Date') }}</th><th>{{ __('Giver') }}</th><th>{{ __('What it is for') }}</th><th class="text-right">{{ __('Amount') }} ({{ $currency }})</th></tr></thead>
                 <tbody>
                     @foreach ($recent as $r)
-                        <tr wire:key="recent-{{ $r->id }}" @class(['text-slate-400 line-through' => $r->status === 'voided'])>
+                        <tr wire:key="recent-{{ $r->id }}" @class(['text-slate-400 line-through' => $r->status === 'voided', 'bg-teal-50' => ($last['id'] ?? null) === $r->id])>
                             <td class="whitespace-nowrap">
                                 <a class="link" href="{{ route('receipts.show', $r->id) }}" tabindex="-1">{{ $r->receipt_number }}</a>
                                 @if ($r->status !== 'issued') <span class="badge-amber no-underline">{{ __(Labels::RECEIPT_STATUS[$r->status] ?? $r->status) }}</span> @endif
