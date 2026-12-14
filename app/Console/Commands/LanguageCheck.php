@@ -115,9 +115,9 @@ class LanguageCheck extends Command
                 }
             }
 
-            // 5. the menu: 'label' => '...'
+            // 5. the menu: 'label' => '...' and its heading, 'group' => '...'
             if ($file->getFilename() === 'menu.php') {
-                preg_match_all("/'label'\\s*=>\\s*".$single.'/', $code, $m);
+                preg_match_all("/'(?:label|group)'\\s*=>\\s*".$single.'/', $code, $m);
                 array_map(fn ($text) => $add($plain($text)), $m[1]);
             }
 

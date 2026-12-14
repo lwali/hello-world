@@ -40,22 +40,55 @@
 
     <div class="mx-auto flex max-w-7xl flex-col gap-6 p-4 md:flex-row">
         <nav class="print:hidden md:w-60 md:shrink-0" aria-label="{{ __('Main menu') }}">
-            <ul class="menu">
-                @foreach ($menu as $item)
-                    <li>
-                        @if ($item['route'] ?? null)
-                            <a href="{{ route($item['route']) }}"
-                               @if (request()->routeIs($item['active'] ?? $item['route'])) aria-current="page" @endif
-                               class="menu-item {{ request()->routeIs($item['active'] ?? $item['route']) ? 'menu-item-on' : '' }}">{{ __($item['label']) }}</a>
-                        @else
-                            <span class="flex items-center justify-between rounded px-3 py-1.5 text-slate-500" title="{{ __('This screen is built in Phase :phase', ['phase' => $item['phase']]) }}">
-                                {{ __($item['label']) }}
-                                <span class="rounded bg-slate-100 px-1.5 text-xs">{{ __('Phase :phase', ['phase' => $item['phase']]) }}</span>
-                            </span>
-                        @endif
-                    </li>
+            {{-- related links sit under one heading; a heading shows only when the user sees a link of it --}}
+            <div class="menu">
+                @foreach (collect($menu)->groupBy(fn ($item) => $item['group'] ?? '') as $group => $items)
+                    @if ($group !== '')
+                        {{-- a click on the heading folds the group away or opens it again --}}
+                        <details class="menu-group" open data-group="{{ $group }}">
+                        <summary class="menu-heading" data-test="menu-group">{{ __($group) }}</summary>
+                    @endif
+                    <ul>
+                        @foreach ($items as $item)
+                            <li>
+                                @if ($item['route'] ?? null)
+                                    <a href="{{ route($item['route']) }}"
+                                       @if (request()->routeIs($item['active'] ?? $item['route'])) aria-current="page" @endif
+                                       class="menu-item {{ request()->routeIs($item['active'] ?? $item['route']) ? 'menu-item-on' : '' }}">{{ __($item['label']) }}</a>
+                                @else
+                                    <span class="flex items-center justify-between rounded px-3 py-1.5 text-slate-500" title="{{ __('This screen is built in Phase :phase', ['phase' => $item['phase']]) }}">
+                                        {{ __($item['label']) }}
+                                        <span class="rounded bg-slate-100 px-1.5 text-xs">{{ __('Phase :phase', ['phase' => $item['phase']]) }}</span>
+                                    </span>
+                                @endif
+                            </li>
+                        @endforeach
+                    </ul>
+                    @if ($group !== '')
+                        </details>
+                    @endif
                 @endforeach
-            </ul>
+            </div>
+            {{-- The groups a user folded away stay folded on this browser; the group of the current screen is always open.
+                 Run here, before the page is drawn, so the menu does not jump. --}}
+            <script>
+                (function () {
+                    var key = 'ghala.menu.closed', closed = [];
+                    try { closed = JSON.parse(localStorage.getItem(key)) || []; } catch (e) {}
+                    document.querySelectorAll('details.menu-group').forEach(function (group) {
+                        var name = group.dataset.group;
+                        if (closed.indexOf(name) > -1 && ! group.querySelector('[aria-current]')) {
+                            group.open = false;
+                        }
+                        group.addEventListener('toggle', function () {
+                            var at = closed.indexOf(name);
+                            if (group.open && at > -1) { closed.splice(at, 1); }
+                            if (! group.open && at < 0) { closed.push(name); }
+                            try { localStorage.setItem(key, JSON.stringify(closed)); } catch (e) {}
+                        });
+                    });
+                })();
+            </script>
         </nav>
 
         <main class="min-w-0 flex-1">

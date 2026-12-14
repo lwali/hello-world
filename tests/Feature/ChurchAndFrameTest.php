@@ -77,6 +77,29 @@ class ChurchAndFrameTest extends TestCase
             ->assertDontSee('Users and roles');
     }
 
+    public function test_the_menu_groups_related_links_under_headings(): void
+    {
+        // every entry but Home has a heading, and the entries of one heading are kept together
+        $groups = array_map(fn (array $item) => $item['group'] ?? '', config('menu'));
+        $this->assertSame('', $groups[0]);
+        $this->assertNotContains('', array_slice($groups, 1));
+        $runs = array_values(array_filter($groups, fn ($group, $i) => $i === 0 || $groups[$i - 1] !== $group, ARRAY_FILTER_USE_BOTH));
+        $this->assertSame(array_values(array_unique($runs)), $runs);
+
+        // a heading shows only when the user sees a link under it
+        $this->signedIn('treasurer')->get('/')->assertOk()
+            ->assertSeeInOrder(['Collections', 'Issue a receipt', 'Payments', 'Payment vouchers', 'Bank and funds', 'Fund balances', 'Books and budgets', 'Month close'])
+            ->assertDontSee('Platform');
+
+        $this->signedIn('clerk')->get('/')->assertOk()
+            ->assertSeeInOrder(['Members', 'People', 'Households'])
+            ->assertDontSee('Collections')
+            ->assertDontSee('Books and budgets');
+
+        $this->signedIn('platform')->get('/')->assertOk()
+            ->assertSeeInOrder(['Platform', 'Churches and subscriptions', 'Server check']);
+    }
+
     public function test_the_gate_asks_the_database(): void
     {
         $this->asUser('teller1', function () {
