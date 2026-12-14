@@ -410,6 +410,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/settings', Settings\Church::class)->name('settings.church');
         Route::get('/settings/money-accounts', Settings\MoneyAccounts::class)->name('money-accounts.index');
         Route::get('/settings/giving', Settings\Giving::class)->name('giving-setup');
+        Route::get('/settings/accounts', Settings\Accounts::class)->name('ledger-accounts');
 
         // Phase 1: the platform admin
         Route::get('/platform/churches', Platform\Churches::class)->name('platform.churches');

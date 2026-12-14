@@ -76,7 +76,17 @@ class SetupGivingTest extends TestCase
             ->assertSee('Kinds of giving and their shares')->assertSee('Combined offering')
             ->assertSee('58% Conference offerings / Sadaka za Konferensi, 42% Local church budget')->assertSee('Building fund');
 
-        foreach (['treasurer', 'assistant', 'teller1', 'clerk', 'pastor'] as $user) {
+        // the Treasurer (and the Auditor) may look, with 'giving.view' (part 48), and change nothing
+        $viewers = $this->owner()->table('role_permissions as p')->join('roles as r', 'r.id', '=', 'p.role_id')
+            ->where('p.church_id', Demo::CHURCH_A)->where('p.permission_code', 'giving.view')->orderBy('r.name')->pluck('r.name')->all();
+        $this->assertSame(['Auditor', 'Treasurer'], $viewers);
+        $this->signedIn('treasurer')->get('/')->assertSee('Giving setup');
+        $this->signedIn('treasurer')->get('/settings/giving')->assertOk()->assertSee('Combined offering')->assertSee('You can look at this setup')
+            ->assertDontSee('Add a giving')->assertDontSee('Add a fund')->assertDontSee('Change the shares');
+        $this->onScreen('treasurer', fn () => Livewire::test(Settings\Giving::class)->call('openGiving', 'new')->assertForbidden());
+        $this->onScreen('treasurer', fn () => Livewire::test(Settings\Giving::class)->call('saveShares')->assertForbidden());
+
+        foreach (['assistant', 'teller1', 'clerk', 'pastor'] as $user) {
             $this->signedIn($user)->get('/')->assertDontSee('Giving setup');
             $this->signedIn($user)->get('/settings/giving')->assertForbidden();
         }
@@ -199,5 +209,57 @@ class SetupGivingTest extends TestCase
 
         // every change is in the audit log
         $this->assertGreaterThan(0, $this->owner()->table('audit_log')->where('church_id', Demo::CHURCH_A)->where('table_name', 'giving_category_allocations')->count());
+    }
+
+    public function test_the_administrator_keeps_the_chart_of_accounts(): void
+    {
+        $code = 'T'.strtoupper(Str::random(6));
+        $account = fn () => $this->owner()->table('ledger_accounts')->where('church_id', Demo::CHURCH_A)->where('code', $code)->first();
+
+        // the Administrator changes it; whoever reads the books may look; a teller and the Clerk see none of it
+        $this->signedIn('admin')->get('/')->assertSee('Chart of accounts');
+        $this->signedIn('admin')->get('/settings/accounts')->assertOk()->assertSee('Add an account')->assertSee('Church budget offerings')->assertSee('Used by the system');
+        $this->signedIn('treasurer')->get('/settings/accounts')->assertOk()->assertSee('Church budget offerings')->assertDontSee('Add an account');
+        $this->onScreen('treasurer', fn () => Livewire::test(Settings\Accounts::class)->call('open', 'new')->assertForbidden());
+        foreach (['teller1', 'clerk'] as $user) {
+            $this->signedIn($user)->get('/')->assertDontSee('Chart of accounts');
+            $this->signedIn($user)->get('/settings/accounts')->assertForbidden();
+        }
+
+        // an income account, placed under the Income heading by itself, its code in capitals and its own
+        $this->onScreen('admin', fn () => Livewire::test(Settings\Accounts::class)
+            ->call('open', 'new')->set('a.account_type', 'income')
+            ->set('a.code', strtolower($code))->set('a.name', "Youth camp income {$code}")
+            ->call('save')->assertHasNoErrors()->assertSee('The account was saved.')->assertSee("Youth camp income {$code}")
+            ->call('open', 'new')->set('a.code', $code)->set('a.name', 'Again')
+            ->call('save')->assertHasErrors('database')->assertSee("Another account already has the code {$code}"));
+        $row = $account();
+        $this->assertSame('income', $row->account_type);
+        $this->assertSame('4000', $this->owner()->table('ledger_accounts')->where('id', $row->parent_id)->value('code'));
+
+        // the database decides: not the Treasurer, no delete, no change of type, and the system's accounts stay in use
+        $cash = $this->account('cash');
+        $this->refused('treasurer', fn () => DB::connection('staff')->table('ledger_accounts')->where('id', $row->id)->update(['name' => 'Mine']),
+            'You do not have permission to add or change an account');
+        $this->refused('admin', fn () => DB::connection('staff')->table('ledger_accounts')->where('id', $row->id)->delete(), 'An account is not deleted');
+        $this->refused('admin', fn () => DB::connection('staff')->table('ledger_accounts')->where('id', $row->id)->update(['account_type' => 'expense']), 'An account keeps its type');
+        $this->refused('admin', fn () => DB::connection('staff')->table('ledger_accounts')->where('id', $row->id)->update(['system_tag' => 'mine']), 'not changed by hand');
+        $this->refused('admin', fn () => DB::connection('staff')->table('ledger_accounts')->where('id', $row->id)->update(['parent_id' => $cash]), 'An account sits under a heading of its own type');
+        $this->refused('admin', fn () => DB::connection('staff')->table('ledger_accounts')->where('id', $cash)->update(['is_active' => false]), 'it stays in use');
+        $this->refused('admin', fn () => DB::connection('staff')->table('ledger_accounts')->where('id', $cash)->update(['code' => '1101']), 'keeps its code');
+
+        // a fund can now use the new account, and while it does the account stays in use
+        $this->onScreen('admin', fn () => Livewire::test(Settings\Giving::class)
+            ->call('openFund', 'new')->set('f.code', $code)->set('f.name', "Youth camp {$code}")->set('f.default_account_id', $row->id)
+            ->call('saveFund')->assertHasNoErrors());
+        $fund = $this->fund($code);
+        $this->onScreen('admin', fn () => Livewire::test(Settings\Accounts::class)
+            ->call('open', $row->id)->assertSet('a.name', "Youth camp income {$code}")->set('a.is_active', false)
+            ->call('save')->assertHasErrors('database')->assertSee('is the usual account of the fund'));
+        $this->asUser('admin', fn () => DB::connection('staff')->table('funds')->where('id', $fund->id)->update(['is_active' => false]));
+        $this->onScreen('admin', fn () => Livewire::test(Settings\Accounts::class)
+            ->call('open', $row->id)->set('a.is_active', false)->set('a.name', "Old youth camp income {$code}")
+            ->call('save')->assertHasNoErrors()->assertSee('Not in use'));
+        $this->assertFalse((bool) $account()->is_active);
     }
 }

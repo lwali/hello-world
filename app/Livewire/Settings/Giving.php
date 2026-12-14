@@ -21,7 +21,10 @@ class Giving extends Component
 {
     use StaffScreen;
 
-    public const PERMISSION = 'giving.setup';
+    /** 'giving.view' opens the screen to look only (the Treasurer); 'giving.setup' changes it. */
+    public const PERMISSION = 'giving.setup|giving.view';
+
+    private const CHANGE = 'giving.setup';
 
     /** What is open: null, 'giving', 'shares' or 'fund'. */
     public ?string $panel = null;
@@ -61,6 +64,7 @@ class Giving extends Component
 
     public function saveGiving(): void
     {
+        abort_unless($this->allowed(self::CHANGE), 403);
         $new = $this->editing === 'new';
         $this->validate([
             'g.code' => $new ? ['required', 'regex:/^[A-Za-z0-9_]{2,20}$/'] : [],
@@ -124,6 +128,7 @@ class Giving extends Component
 
     public function saveShares(): void
     {
+        abort_unless($this->allowed(self::CHANGE), 403);
         $this->validate([
             'lines' => 'required|array|min:1',
             'lines.*.fund' => 'required|uuid',
@@ -174,6 +179,7 @@ class Giving extends Component
 
     public function saveFund(): void
     {
+        abort_unless($this->allowed(self::CHANGE), 403);
         $new = $this->editing === 'new';
         $this->validate([
             'f.code' => $new ? ['required', 'regex:/^[A-Za-z0-9_]{2,20}$/'] : [],
@@ -211,6 +217,7 @@ class Giving extends Component
     /** Opens a panel, or closes it when it is the one already open. False when it closed. */
     private function toggle(string $panel, string $which): bool
     {
+        abort_unless($this->allowed(self::CHANGE), 403);
         $this->resetErrorBag();
         $this->notice = null;
 
@@ -255,6 +262,7 @@ class Giving extends Component
 
         return view('livewire.settings.giving', [
             'today' => $today,
+            'canChange' => $this->allowed(self::CHANGE),
             'currency' => $this->currency(),
             'givings' => $db->table('giving_categories as c')->leftJoin('groups as d', 'd.id', '=', 'c.group_id')
                 ->selectRaw('c.*, d.name as department')->orderByDesc('c.is_active')->orderBy('c.sort_order')->orderBy('c.name')->get(),

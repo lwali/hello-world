@@ -7,6 +7,7 @@
     <div class="mb-4">
         <h1 class="h1">{{ __('Giving setup') }}</h1>
         <p class="hint">{{ __('The kinds of giving the church receives, its funds, and how each giving is shared out between funds. This decides how every receipt is recorded.') }}</p>
+        @unless ($canChange) <p class="hint">{{ __('You can look at this setup. The church\'s Administrator changes it.') }}</p> @endunless
     </div>
 
     <x-notice :notice="$notice" />
@@ -140,7 +141,7 @@
     {{-- ---------------------------------------------------------------- the lists --}}
     <div class="mb-2 mt-6 flex flex-wrap items-center justify-between gap-3">
         <h2 class="h2">{{ __('Kinds of giving and their shares') }}</h2>
-        <button type="button" class="btn" wire:click="openGiving('new')">{{ __('Add a giving') }}</button>
+@if ($canChange)         <button type="button" class="btn" wire:click="openGiving('new')">{{ __('Add a giving') }}</button> @endif
     </div>
     <div class="card overflow-x-auto">
         <table class="tbl">
@@ -170,8 +171,8 @@
                             @endforelse
                         </td>
                         <td class="whitespace-nowrap text-right">
-                            <button type="button" class="link" wire:click="openShares('{{ $giving->id }}')">{{ __('Change the shares') }}</button>
-                            <button type="button" class="link ml-3" wire:click="openGiving('{{ $giving->id }}')">{{ __('Change') }}</button>
+@if ($canChange)                             <button type="button" class="link" wire:click="openShares('{{ $giving->id }}')">{{ __('Change the shares') }}</button>
+                            <button type="button" class="link ml-3" wire:click="openGiving('{{ $giving->id }}')">{{ __('Change') }}</button> @endif
                         </td>
                     </tr>
                 @endforeach
@@ -181,7 +182,7 @@
 
     <div class="mb-2 mt-8 flex flex-wrap items-center justify-between gap-3">
         <h2 class="h2">{{ __('Funds') }}</h2>
-        <button type="button" class="btn" wire:click="openFund('new')">{{ __('Add a fund') }}</button>
+@if ($canChange)         <button type="button" class="btn" wire:click="openFund('new')">{{ __('Add a fund') }}</button> @endif
     </div>
     <div class="card overflow-x-auto">
         <table class="tbl">
@@ -198,7 +199,7 @@
                         <td>{{ Labels::of('FUND_CLASS', $fund->fund_class) }}</td>
                         <td>{{ $fund->account_code ? $fund->account_code.' '.Labels::local($fund->account_name, $fund->account_name_local) : '' }}</td>
                         <td class="text-right tabular-nums">{{ Labels::money($fund->balance) }}</td>
-                        <td class="text-right"><button type="button" class="link" wire:click="openFund('{{ $fund->id }}')">{{ __('Change') }}</button></td>
+                        <td class="text-right">@if ($canChange) <button type="button" class="link" wire:click="openFund('{{ $fund->id }}')">{{ __('Change') }}</button> @endif</td>
                     </tr>
                 @endforeach
             </tbody>

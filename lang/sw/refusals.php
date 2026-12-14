@@ -840,4 +840,23 @@ return [
     'add or change a fund' => 'kuongeza au kubadilisha mfuko',
     'add or change a kind of giving' => 'kuongeza au kubadilisha aina ya matoleo',
     'change how a giving is shared out' => 'kubadilisha mgawanyo wa aina ya matoleo',
+
+    // ---- Chart of accounts (part 48) ----------------------------------------------------------------------------------------
+    'An account is not deleted; mark it as no longer in use instead' => 'Akaunti haifutwi; badala yake iwekee alama kuwa haitumiki tena',
+    'Give the account a name' => 'Ipe akaunti jina',
+    'The accounts the system posts to are made when the church is set up, not by hand' => 'Akaunti ambazo mfumo hurekodi hutengenezwa kanisa linapoandaliwa, si kwa mkono',
+    'What the system uses an account for is not changed by hand' => 'Matumizi ya akaunti kwa mfumo hayabadilishwi kwa mkono',
+    'An account keeps its type, and a heading stays a heading; add a new account instead' => 'Akaunti hubaki na aina yake, na kichwa hubaki kichwa; ongeza akaunti mpya badala yake',
+    'Account % has entries recorded on it and keeps its code' => 'Akaunti % ina maingizo yaliyorekodiwa na inabaki na msimbo wake',
+    'An account code is 2 to 10 digits or capital letters with no spaces' => 'Msimbo wa akaunti ni tarakimu au herufi kubwa 2 hadi 10 bila nafasi',
+    'Another account already has the code %' => 'Akaunti nyingine tayari ina msimbo %',
+    'An account sits under a heading of its own type' => 'Akaunti hukaa chini ya kichwa cha aina yake',
+    'The system records on account % (%) itself; it stays in use' => 'Mfumo wenyewe hurekodi kwenye akaunti %1 (%2); inaendelea kutumika',
+    'Accounts in use sit under the heading %; move them or put them out of use first' => 'Akaunti zinazotumika zipo chini ya kichwa %; zihamishe au zisitishe kwanza',
+    'Account % (%) still has a balance; it stays in use until the balance is nil' => 'Akaunti %1 (%2) bado ina salio; inaendelea kutumika hadi salio liwe sifuri',
+    'Account % (%) is the usual account of the fund %; change the fund first' => 'Akaunti %1 (%2) ni akaunti ya kawaida ya mfuko %3; badilisha mfuko kwanza',
+    'A share of the giving "%" is recorded on account % (%); change its shares first' => 'Mgawo wa aina ya matoleo "%1" hurekodiwa kwenye akaunti %2 (%3); badilisha mgawanyo wake kwanza',
+    'The money account % is kept on account % (%); it stays in use' => 'Akaunti ya fedha %1 hutunzwa kwenye akaunti %2 (%3); inaendelea kutumika',
+    'The expense category % is recorded on account % (%); change the category first' => 'Aina ya matumizi %1 hurekodiwa kwenye akaunti %2 (%3); badilisha aina hiyo kwanza',
+    'add or change an account' => 'kuongeza au kubadilisha akaunti',
 ];
