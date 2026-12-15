@@ -2,7 +2,7 @@
 <div>
     <div class="mb-4">
         <h1 class="h1">{{ __('Collection batches') }}</h1>
-        <p class="hint">{{ __('A batch is one service\'s collection in one drawer. Two people count its cash against its cash receipts; a counted batch takes no more receipts.') }}</p>
+        <p class="hint">{{ __('Receipts go by themselves into one batch for each reporting Sabbath and cash drawer. Two people count its cash against its cash receipts; a counted batch takes no more receipts.') }}</p>
     </div>
 
     <x-notice :notice="$notice" />
@@ -10,6 +10,7 @@
     @if ($canOpen)
         <form wire:submit="open" class="card mb-4">
             <h2 class="h2">{{ __('Open a batch') }}</h2>
+            <p class="hint">{{ __('Only for a collection you want to count apart. Choose it on the receipt screen for each of its receipts.') }}</p>
             <div class="mt-3 flex flex-wrap items-end gap-3">
                 <x-input label="Name" name="label" placeholder="{{ __('Sabbath 12 Dec, divine service') }}" class="min-w-64 flex-1" />
                 <x-input label="Date" name="batchDate" type="date" />

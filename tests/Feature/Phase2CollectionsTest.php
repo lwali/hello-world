@@ -89,6 +89,16 @@ class Phase2CollectionsTest extends TestCase
         ));
     }
 
+    /** Two people count the batch a receipt went into, against its cash receipts. */
+    private function countBatchOf(string $receiptId): void
+    {
+        $batch = $this->receipt($receiptId)->batch_id;
+        $cash = $this->owner()->table('receipts')->where('batch_id', $batch)->whereIn('status', ['issued', 'void_requested'])->where('payment_method', 'cash')->sum('total_amount');
+
+        $this->onScreen('teller1', fn () => Livewire::test(Collections\Batches::class)->call('count', $batch)
+            ->set('counted', (string) $cash)->set('counter2', $this->userId('teller2'))->call('close')->assertHasNoErrors());
+    }
+
     public function test_screens_open_by_permission(): void
     {
         $this->signedIn('teller1')->get('/receipts/new')->assertOk()->assertSee('Issue the receipt')->assertSee('Cash drawer 1');
@@ -136,6 +146,14 @@ class Phase2CollectionsTest extends TestCase
         $this->assertSame('6', date('N', strtotime($receipt->report_date)));      // reported on a Sabbath
         $this->assertSame('posted', $this->owner()->table('journal_entries')->where('id', $receipt->journal_entry_id)->value('status'));
         $this->assertSame(2, $this->owner()->table('receipt_lines')->where('receipt_id', $id)->count());
+
+        // the desk lists the teller's last receipts, five at most, and they alone
+        $this->onScreen('teller1', function () use ($id) {
+            $recent = Livewire::test(Collections\Desk::class)->assertSee('Your last receipts')->viewData('recent');
+            $this->assertSame($id, $recent[0]->id);
+            $this->assertLessThanOrEqual(5, count($recent));
+        });
+        $this->onScreen('treasurer', fn () => $this->assertNotContains($id, array_column(Livewire::test(Collections\Desk::class)->viewData('recent'), 'id')));
 
         // it is on the list and opens
         $this->signedIn('teller1')->get('/receipts')->assertOk()->assertSee($receipt->receipt_number)->assertSee('Grace Mushi');
@@ -334,6 +352,43 @@ class Phase2CollectionsTest extends TestCase
             ->call('issue')->assertHasErrors('database')->assertSee('already closed'));
     }
 
+    public function test_the_batch_is_chosen_by_the_reporting_sabbath_and_named_by_the_database(): void
+    {
+        $batchOf = fn (string $receipt) => $this->owner()->table('collection_batches')->where('id', $this->receipt($receipt)->batch_id)->first();
+
+        // the teller enters no batch: the receipt joins the one of its Sabbath and drawer, and the next receipt the same one
+        $first = $this->issue('teller1', [['TITHE', '700']]);
+        $sabbath = $this->receipt($first)->report_date;
+        $batch = $batchOf($first);
+        $this->assertStringStartsWith("SAB-{$sabbath} Cash drawer 1", $batch->label);
+        $this->assertSame($sabbath, $batch->report_date);
+        $this->assertSame($batch->id, $this->receipt($this->issue('teller1', [['COMBINED', '300']]))->batch_id);
+        $this->onScreen('teller1', function () use ($batch) {
+            Livewire::test(Collections\Desk::class)->assertSee($batch->label);
+            Livewire::test(Collections\QuickDesk::class)->assertSee($batch->label);
+        });
+
+        // money that is not cash joins the batch of the teller's own drawer
+        $mobile = $this->owner()->table('money_accounts')->where('church_id', Demo::CHURCH_A)->whereIn('kind', ['mobile_money', 'bank'])->where('is_active', true)->exists();
+        if ($mobile) {
+            $sent = $this->issue('teller1', [['TITHE', '900']], self::GRACE, ['method' => 'mobile_money', 'reference' => 'P49'.strtoupper(uniqid())]);
+            $this->assertSame($batch->id, $this->receipt($sent)->batch_id);
+        }
+
+        // a refused receipt opens nothing, and once a batch is counted the next receipt opens a new one, numbered
+        $this->countBatchOf($first);
+        $this->onScreen('teller1', function () {
+            Livewire::test(Collections\Desk::class)->set('payerType', 'anonymous')
+                ->set('lines.0.category', $this->category('TITHE'))->set('lines.0.amount', '1000')->call('issue')->assertHasErrors('database');
+        });
+        $open = fn () => $this->owner()->table('collection_batches')->where('money_account_id', $batch->money_account_id)->where('report_date', $sabbath)->where('status', 'open')->count();
+        $this->assertSame(0, $open());
+        $next = $batchOf($this->issue('teller1', [['TITHE', '100']]));
+        $this->assertNotSame($batch->id, $next->id);
+        $this->assertMatchesRegularExpression('/^SAB-'.$sabbath.' Cash drawer 1 \(\d+\)$/', $next->label);
+        $this->assertSame(1, $open());
+    }
+
     public function test_the_teller_hands_over_the_cash_and_closes_the_day_which_sends_the_messages(): void
     {
         $this->auntIsTold();
@@ -439,6 +494,11 @@ class Phase2CollectionsTest extends TestCase
         $receipt = $this->issue('teller1', [['TITHE', '2000']], self::GRACE, ['receiptDate' => $sabbath]);
         $this->assertSame($sabbath, $this->receipt($receipt)->report_date);
 
+        // its batch was opened by itself and is counted by two people first
+        $this->onScreen('treasurer', fn () => Livewire::test(Collections\Sabbaths::class)
+            ->call('close', $sabbath)->assertHasErrors('database')->assertSee('is not counted yet'));
+        $this->countBatchOf($receipt);
+
         // a teller's day is open: the Sabbath shows what is in the way and cannot be closed
         $this->onScreen('treasurer', fn () => Livewire::test(Collections\Sabbaths::class)
             ->call('show', $sabbath)->assertSee("teller's day")->assertSee('In the way of closing')
@@ -479,6 +539,7 @@ class Phase2CollectionsTest extends TestCase
                 ->call('move')->assertHasNoErrors()->assertSee('Envelope found on Sunday');
         });
         $this->assertSame($sabbath, $this->receipt($late)->report_date);
+        $this->countBatchOf($late);        // it stays in the batch it was received in, so that one is counted too
 
         $this->onScreen('treasurer', function () use ($sabbath) {
             Livewire::test(Collections\TellerDay::class)->set('teller', $this->userId('teller1'))->set('date', $sabbath)

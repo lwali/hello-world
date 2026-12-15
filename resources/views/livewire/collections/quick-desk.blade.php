@@ -11,7 +11,7 @@
     The screen is kept short so that it fits a laptop's window without scrolling: one card for the
     entry, the people found shown as a list over the page, explanations as tooltips.
 --}}
-<div class="space-y-3"
+<div class="space-y-2"
      x-data="{
         num(v) { const n = parseFloat(String(v ?? '').replace(/,/g, '')); return isNaN(n) ? 0 : n },
         money(n) { return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) },
@@ -49,107 +49,11 @@
             <a class="link" href="{{ route('member-chat') }}">{{ __('Back to the chat') }}</a></p>
     @endif
 
-    <form wire:submit="issue" class="card space-y-3 p-4">
-        {{-- set once and kept from one giver to the next --}}
-        <div class="grid gap-3 md:grid-cols-4" title="{{ __('These stay as they are from one giver to the next.') }}">
-            <x-input label="Paid by" name="method" :options="Labels::PAYMENT_METHOD" live tabindex="-1" />
-            <div>
-                <label for="f-accountId" class="label">{{ __('Received into') }}</label>
-                <select id="f-accountId" class="field-sm" wire:model="accountId" tabindex="-1" @disabled(count($accounts) <= 1)>
-                    @foreach ($accounts as $account)
-                        <option value="{{ $account->id }}">{{ $account->name }}</option>
-                    @endforeach
-                </select>
-                @if (! $accounts)
-                    <p class="error" role="alert" data-test="no-account">
-                        {{ $method === 'cash' ? __('You have no cash drawer in your name. Ask the Administrator to name you for a drawer under Money accounts.') : __('The church has no bank or mobile money account yet. The Administrator adds them under Money accounts.') }}
-                    </p>
-                @endif
-                @error('accountId') <p class="error" role="alert">{{ $message }}</p> @enderror
-            </div>
-            <x-input label="Collection batch" name="batchId" :options="collect($batches)->mapWithKeys(fn ($b) => [$b->id => $b->label.' ('.$b->drawer.')'])->all()" empty="No batch" live tabindex="-1" />
-            <x-input label="Date received" name="receiptDate" type="date" max="{{ $today }}" live tabindex="-1" />
-        </div>
+    <form wire:submit="issue" class="card space-y-2.5 p-3">
+        @include('livewire.collections.paid-into')
 
         {{-- 1. the giver --}}
-        <div class="border-t border-slate-200 pt-3">
-            <h2 class="sr-only">{{ __('Who gave') }}</h2>
-            <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <div class="min-w-64 flex-1">
-            @if ($payerType === 'person')
-                @if ($pickedId)
-                    <p class="flex min-h-[2.375rem] flex-wrap items-center gap-2">
-                        <span class="badge-green text-base" data-test="picked">{{ $pickedName }}</span>
-                        @if ($picked?->is_provisional) <span class="badge-amber">{{ __('Visitor, to confirm') }}</span> @endif
-                        @if ($picked?->phone_mobile) <span class="text-sm text-slate-500">{{ $picked->phone_mobile }}</span> @endif
-                        <button type="button" class="link text-sm" wire:click="unpick" tabindex="-1">{{ __('Change') }}</button>
-                    </p>
-                @elseif ($adding)
-                    <div class="rounded-md border border-amber-200 bg-amber-50 p-3" data-test="add-giver">
-                        <p class="text-sm text-amber-900">{{ __('A new giver is saved as a visitor marked "Visitor, to confirm". The Clerk checks and completes the details later.') }}</p>
-                        <div class="mt-2 grid gap-3 md:grid-cols-4">
-                            <x-input label="First name" name="g_first" wire:keydown.enter.prevent="addGiver" />
-                            <x-input label="Last name" name="g_last" wire:keydown.enter.prevent="addGiver" />
-                            <x-input label="Mobile phone (if they give one)" name="g_phone" placeholder="0712 345 678" wire:keydown.enter.prevent="addGiver" />
-                            <x-input label="Gender" name="g_gender" :options="Labels::GENDER" empty="Not said" />
-                        </div>
-                        <div class="mt-2 flex gap-2">
-                            <button type="button" class="btn" wire:click="addGiver">{{ __('Add this giver') }}</button>
-                            <button type="button" class="btn-light" wire:click="$set('adding', false)">{{ __('Back to the search') }}</button>
-                        </div>
-                    </div>
-                @else
-                    <div class="relative">
-                        <label for="find-person" class="sr-only">{{ __('Find the giver') }}</label>
-                        <input id="find-person" type="search" class="field py-1.5" wire:model.live.debounce.250ms="find"
-                               placeholder="{{ __('Part of a name, a phone number or a member number') }}" autocomplete="off" autofocus
-                               wire:keydown.enter.prevent="pickFirst">
-                        @php
-                            $found = $this->foundPeople();
-                        @endphp
-                        {{-- the people found lie over the page, so nothing below moves --}}
-                        @if (mb_strlen(trim($find)) >= 2)
-                            <div class="absolute inset-x-0 top-full z-20 mt-1 rounded-md border border-slate-300 bg-white text-sm shadow-lg" data-test="found">
-                                @if ($found)
-                                    <ul class="divide-y divide-slate-100">
-                                        @foreach ($found as $person)
-                                            <li wire:key="found-{{ $person->person_id }}">
-                                                <button type="button" tabindex="-1" @class(['block w-full px-3 py-1.5 text-left hover:bg-slate-50', 'bg-teal-50' => $loop->first]) wire:click="pick('{{ $person->person_id }}')">
-                                                    {{ $person->full_name }}
-                                                    <span class="text-slate-500">
-                                                        {{ $person->member_number }} {{ $person->phone_mobile }}
-                                                        @if ($person->birth_year) · {{ __('born :year', ['year' => $person->birth_year]) }} @endif
-                                                        @if ($person->household_name) · {{ $person->household_name }} @endif
-                                                    </span>
-                                                    @if ($loop->first) <span class="float-right text-xs text-teal-800">{{ __('Enter takes this one') }}</span> @endif
-                                                </button>
-                                            </li>
-                                        @endforeach
-                                    </ul>
-                                @endif
-                                <p class="border-t border-slate-200 px-3 py-1.5 text-slate-600">
-                                    @unless ($found) {{ __('Nobody on record matches.') }} @endunless
-                                    <button type="button" class="link" wire:click="startAdding" tabindex="-1">{{ __('Not on record? Add them as a new giver') }}</button>
-                                </p>
-                            </div>
-                        @endif
-                        @error('pickedId') <p class="error" role="alert">{{ $message }}</p> @enderror
-                    </div>
-                @endif
-            @else
-                <label for="f-payerName" class="sr-only">{{ $payerType === 'external' ? __('Name on the receipt') : __('Note on the receipt (optional), such as Sabbath School plate') }}</label>
-                <input id="f-payerName" type="text" class="field py-1.5" wire:model="payerName"
-                       placeholder="{{ $payerType === 'external' ? __('Name on the receipt') : __('Note on the receipt (optional), such as Sabbath School plate') }}">
-                @error('payerName') <p class="error" role="alert">{{ $message }}</p> @enderror
-            @endif
-            </div>
-            <div class="flex flex-wrap gap-x-4 text-sm">
-                <label class="flex items-center gap-1.5" title="{{ __('A person on record') }}"><input type="radio" wire:model.live="payerType" value="person" tabindex="-1"> {{ __('Person') }}</label>
-                <label class="flex items-center gap-1.5" title="{{ __('No name (loose offering)') }}"><input type="radio" wire:model.live="payerType" value="anonymous" tabindex="-1"> {{ __('No name') }}</label>
-                <label class="flex items-center gap-1.5" title="{{ __('Another name (a visitor\'s group, a company)') }}"><input type="radio" wire:model.live="payerType" value="external" tabindex="-1"> {{ __('Another name') }}</label>
-            </div>
-            </div>
-        </div>
+        @include('livewire.collections.giver')
 
         {{-- 2. the amount, in the box it belongs to --}}
         <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -225,29 +129,14 @@
             </table>
         @endif
 
-        @if ($method !== 'cash')
-            <div class="grid gap-3 md:grid-cols-4">
-                <x-input label="{{ $method === 'mobile_money' ? __('Transaction code') : ($method === 'cheque' ? __('Cheque number') : __('Slip or transfer reference')) }}" name="reference" class="md:col-span-2" />
-                <x-input label="Date on the slip (if another day)" name="referenceDate" type="date" />
-            </div>
-        @endif
+        @include('livewire.collections.payment-reference')
 
         <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <button type="submit" class="btn px-5 py-2 text-base" wire:loading.attr="disabled" wire:target="issue">{{ __('Issue the receipt') }} ↵</button>
                 <span class="text-sm text-slate-600" wire:loading wire:target="issue">{{ __('Issuing…') }}</span>
                 <button type="button" class="link text-sm" wire:click="addExtra" tabindex="-1">{{ __('Add other giving') }}</button>
-                <details class="relative text-sm" title="{{ __('It will be reported on Sabbath :date.', ['date' => Labels::date($comingSabbath)]) }}">
-                    <summary class="link" tabindex="-1">{{ __('Note or another Sabbath') }}</summary>
-                    <div class="absolute bottom-full left-0 z-20 mb-2 w-[28rem] max-w-[80vw] space-y-3 rounded-md border border-slate-300 bg-white p-3 shadow-lg">
-                        <p class="text-xs text-slate-600">{{ __('It will be reported on Sabbath :date.', ['date' => Labels::date($comingSabbath)]) }}</p>
-                        <x-input label="Note (optional)" name="notes" />
-                        @if ($canChooseSabbath)
-                            <x-input label="Report on another Sabbath (optional)" name="reportDate" type="date" />
-                            <x-input label="Why another Sabbath" name="reportReason" />
-                        @endif
-                    </div>
-                </details>
+                @include('livewire.collections.note-or-sabbath')
             </div>
             <p class="text-right">
                 <span class="text-sm text-slate-600">{{ __('Total') }} ({{ $currency }})</span>
@@ -257,53 +146,5 @@
 
     </form>
 
-    {{-- what this teller issued last --}}
-    <div class="card px-4 py-3" data-test="recent">
-        <div class="mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            @if ($last)
-                <h2 class="sr-only">{{ __('Your last receipts') }}</h2>
-                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-medium text-teal-900" role="status" data-test="issued">
-                    <span>
-                        ✓ {!! __('Receipt :number was issued to :giver for :amount.', [
-                            'number' => '<a class="link font-semibold" tabindex="-1" href="'.e(route('receipts.show', $last['id'])).'">'.e($last['number']).'</a>',
-                            'giver' => e($last['giver']), 'amount' => e($currency.' '.Labels::money($last['total'])),
-                        ]) !!}
-                    </span>
-                    @if ($last['held'] > 0)
-                        <button type="button" class="btn-light px-2 py-0 text-xs" wire:click="sendNow" tabindex="-1"
-                                title="{{ trans_choice(':count message is held until you close your day.|:count messages are held until you close your day.', $last['held']) }}">{{ __('Send now') }}</button>
-                    @endif
-                    @if ($last['print'] ?? null)
-                        <a class="btn px-2 py-0 text-xs" href="{{ $last['print'] }}" target="_blank" rel="noopener" tabindex="-1">{{ __('Open the paper receipt') }}</a>
-                    @elseif ($canPrint)
-                        <button type="button" class="btn-light px-2 py-0 text-xs" wire:click="printLast" tabindex="-1">{{ __('Print a paper receipt') }}</button>
-                    @endif
-                </div>
-            @else
-                <h2 class="label mb-0">{{ __('Your last receipts') }}</h2>
-            @endif
-            <a class="link text-sm" href="{{ route('receipts.index') }}" tabindex="-1">{{ __('All receipts') }}</a>
-        </div>
-        @if ($recent)
-            <table class="tbl [&_td]:py-0.5 [&_th]:py-0.5">
-                <thead><tr><th>{{ __('Receipt') }}</th><th>{{ __('Date') }}</th><th>{{ __('Giver') }}</th><th>{{ __('What it is for') }}</th><th class="text-right">{{ __('Amount') }} ({{ $currency }})</th></tr></thead>
-                <tbody>
-                    @foreach ($recent as $r)
-                        <tr wire:key="recent-{{ $r->id }}" @class(['text-slate-400 line-through' => $r->status === 'voided', 'bg-teal-50' => ($last['id'] ?? null) === $r->id])>
-                            <td class="whitespace-nowrap">
-                                <a class="link" href="{{ route('receipts.show', $r->id) }}" tabindex="-1">{{ $r->receipt_number }}</a>
-                                @if ($r->status !== 'issued') <span class="badge-amber no-underline">{{ __(Labels::RECEIPT_STATUS[$r->status] ?? $r->status) }}</span> @endif
-                            </td>
-                            <td class="whitespace-nowrap">{{ Labels::date($r->receipt_date) }}</td>
-                            <td class="max-w-48 truncate">{{ $r->first_name ? Labels::name($r) : ($r->payer_name ?: __('No name (loose offering)')) }}</td>
-                            <td class="max-w-xs truncate text-slate-600" title="{{ $r->lines }}">{{ $r->lines }}</td>
-                            <td class="text-right font-semibold tabular-nums">{{ Labels::money($r->total_amount) }}</td>
-                        </tr>
-                    @endforeach
-                </tbody>
-            </table>
-        @else
-            <p class="hint">{{ __('You have not issued a receipt yet.') }}</p>
-        @endif
-    </div>
+    @include('livewire.collections.last-receipts')
 </div>

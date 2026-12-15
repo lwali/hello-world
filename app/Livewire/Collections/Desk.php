@@ -44,6 +44,7 @@ class Desk extends Component
 
     public string $g_gender = '';
 
+    /** Empty: the batch of the reporting Sabbath, chosen by the database (part 49). Otherwise one opened by hand. */
     public string $batchId = '';
 
     public string $method = 'cash';
@@ -226,6 +227,14 @@ class Desk extends Component
         $this->systematic = '';
     }
 
+    /** Enter in the search box takes the first person found. */
+    public function pickFirst(): void
+    {
+        if ($found = $this->foundPeople()) {
+            $this->pick($found[0]->person_id);
+        }
+    }
+
     public function startAdding(): void
     {
         $this->adding = true;
@@ -297,7 +306,6 @@ class Desk extends Component
             'id' => $id,
             'church_id' => $this->churchId(),
             'receipt_date' => $this->receiptDate,
-            'batch_id' => $this->batchId,
             'money_account_id' => $this->accountId,
             'payer_type' => $this->payerType,
             'person_id' => $this->payerType === 'person' ? $this->pickedId : null,
@@ -314,6 +322,8 @@ class Desk extends Component
 
         $done = $this->attempt(function () use ($values, $lines, $id, &$number) {
             $db = $this->db();
+            $values['batch_id'] = $this->batchId ?: $db->scalar('select open_automatic_batch(?, ?::payment_method_type, ?::date, ?::date)',
+                [$this->accountId, $this->method, $this->receiptDate, $this->reportDate ?: null]);
             $db->table('receipts')->insert($values);
 
             foreach ($lines as $i => $line) {
@@ -368,6 +378,32 @@ class Desk extends Component
         }
     }
 
+    /** The last receipts this teller issued, newest first, so they can see what just went through. */
+    private function recent(): array
+    {
+        return $this->db()->select(
+            "select r.id, r.receipt_number, r.receipt_date, r.status, r.total_amount, r.payer_name,
+                    p.first_name, p.middle_name, p.last_name, p.member_number,
+                    (select string_agg(coalesce(gc.name_local, gc.name) || ' ' || to_char(rl.amount, 'FM999,999,999,990.00'), ', ' order by rl.line_no)
+                       from receipt_lines rl join giving_categories gc on gc.id = rl.category_id where rl.receipt_id = r.id) as lines
+               from receipts r left join people p on p.id = r.person_id
+              where r.status <> 'draft' and r.issued_by = current_app_user_id()
+              order by r.issued_at desc nulls last
+              limit 5"
+        );
+    }
+
+    /** The name of the batch the next receipt goes into by itself, or null when there is none. */
+    private function automaticBatch(): ?string
+    {
+        $isDate = fn (string $date) => preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) && strtotime($date);
+
+        return $this->accountId === '' ? null : $this->db()->scalar(
+            'select label from automatic_batch(?, ?::payment_method_type, ?::date, ?::date)',
+            [$this->accountId, $this->method, $isDate($this->receiptDate) ? $this->receiptDate : $this->today(), $isDate($this->reportDate) ? $this->reportDate : null]
+        );
+    }
+
     public function render()
     {
         $db = $this->db();
@@ -380,9 +416,10 @@ class Desk extends Component
             'batches' => $db->select(
                 "select b.id, coalesce(b.label, 'Batch of '||to_char(b.batch_date, 'DD Mon')) as label, b.batch_date, m.name as drawer
                    from collection_batches b join money_accounts m on m.id = b.money_account_id
-                  where b.status = 'open' and may_receive_into(b.money_account_id, 'cash') is null
+                  where b.status = 'open' and b.report_date is null and may_receive_into(b.money_account_id, 'cash') is null
                   order by b.batch_date desc, b.created_at desc"
             ),
+            'automaticBatch' => $this->automaticBatch(),
             'categories' => $db->table('giving_categories')->where('is_active', true)->orderBy('sort_order')->orderBy('name')
                 ->get(['id', 'code', 'name', 'name_local', 'requires_giver']),
             'pledges' => $this->pickedId === null ? collect() : $db->table('pledges as p')
@@ -400,6 +437,7 @@ class Desk extends Component
                 preg_match('/^\d{4}-\d{2}-\d{2}$/', $this->receiptDate) && strtotime($this->receiptDate) ? $this->receiptDate : $this->today(),
             ]),
             'canPrint' => $this->allowed('receipts.print'),
+            'recent' => $this->recent(),
         ]);
     }
 }
