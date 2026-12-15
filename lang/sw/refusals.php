@@ -346,6 +346,7 @@ return [
     'Money account % would start below zero (%); a drawer, safe or bank account cannot hold less than nothing' => 'Akaunti ya fedha %1 ingeanza chini ya sifuri (%2); droo, sefu au akaunti ya benki haiwezi kuwa na pungufu ya sifuri',
     'The chart of accounts has no opening balance account (system tag opening_balance)' => 'Orodha ya akaunti haina akaunti ya salio la kuanzia',
     'Give a reason for reopening the opening balances' => 'Eleza sababu ya kufungua tena salio la kuanzia',
+    'Figures are typed in the opening balances; clear them first if the church starts with nothing' => 'Kuna kiasi kilichoandikwa kwenye salio la kuanzia; kifute kwanza kama kanisa linaanza bila salio',
     'The opening balances are not signed off' => 'Salio la kuanzia halijatiwa saini',
     'An opening balance entry is posted only by signing off the opening balances' => 'Ingizo la salio la kuanzia huingizwa tu kwa kutia saini salio la kuanzia',
     'The opening balance entry is taken back only by reopening the opening balances' => 'Ingizo la salio la kuanzia huondolewa tu kwa kufungua tena salio la kuanzia',

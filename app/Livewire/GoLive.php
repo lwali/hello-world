@@ -25,6 +25,7 @@ class GoLive extends Component
     {
         $status = json_decode((string) $this->db()->scalar('select go_live_status()'), true);
         $opening = $status['opening_balances'];
+        $opening['nil'] = (bool) $this->db()->table('v_opening_balances')->where('church_id', $this->churchId())->value('nil_balances');
 
         return view('livewire.go-live', [
             'status' => $status,

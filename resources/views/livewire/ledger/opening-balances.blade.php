@@ -11,7 +11,11 @@
     <div class="card mb-4">
         @if ($signedOff)
             <p><span class="badge-green" data-test="state">{{ __('Signed off') }}</span>
+                @if ($nil)
+                    {{ __('by :name on :when: the church starts with no balances.', ['name' => $statement->signed_off_by_name, 'when' => Labels::time($statement->signed_off_at, $tz)]) }}
+                @else
                 {{ __('by :name on :when, as entry :number.', ['name' => $statement->signed_off_by_name, 'when' => Labels::time($statement->signed_off_at, $tz), 'number' => $statement->entry_number]) }}
+                @endif
                 @if ($statement->times_signed_off > 1) {{ __('Signed off :count times.', ['count' => $statement->times_signed_off]) }} @endif</p>
             <p class="hint mt-1">{{ __('The balances are as at :date.', ['date' => Labels::date($statement->as_of_date)]) }} @if ($statement->notes) {{ $statement->notes }} @endif</p>
         @elseif ($statement)
@@ -51,7 +55,7 @@
                                     @if ($signedOff || ! $canEnter)
                                         {{ ($amounts[$fund->id][$account->id] ?? '') !== '' ? Labels::money(str_replace(',', '', $amounts[$fund->id][$account->id])) : '' }}
                                     @else
-                                        <input type="text" inputmode="decimal" class="field-sm w-32 text-right" wire:model.blur="amounts.{{ $fund->id }}.{{ $account->id }}"
+                                        <input type="text" inputmode="decimal" class="field-sm w-32 text-right" wire:model.live.blur="amounts.{{ $fund->id }}.{{ $account->id }}"
                                                aria-label="{{ __(':fund in :account', ['fund' => $fund->name, 'account' => $account->name]) }}">
                                         @error('amounts.'.$fund->id.'.'.$account->id) <p class="error" role="alert">{{ $message }}</p> @enderror
                                     @endif
@@ -83,17 +87,24 @@
                 @if ($canSignOff)
                     <button type="button" class="btn" wire:click="signOff"
                             wire:confirm="{{ __('Sign off the opening balances? They go into the ledger as they stand on this screen.') }}">{{ __('Sign off the opening balances') }}</button>
+                    @unless ($hasFigures)
+                        <button type="button" class="btn-light" wire:click="signOffNil" data-test="sign-off-nil"
+                                wire:confirm="{{ __('Sign off that the church starts with no balances? Nothing is posted to the ledger.') }}">{{ __('The church starts with no balances') }}</button>
+                    @endunless
                 @else
                     <span class="hint self-center">{{ __('The Treasurer signs them off.') }}</span>
                 @endif
             </div>
+            @if ($canSignOff && ! $hasFigures)
+                <p class="hint mt-2">{{ __('No figure is typed. If the church truly starts with nothing, press "The church starts with no balances". Otherwise type the figures first.') }}</p>
+            @endif
         @endif
     </form>
 
     @if ($signedOff && $canSignOff)
         <form wire:submit="reopen" class="card space-y-2">
-            <h2 class="h2">{{ __('A figure is wrong') }}</h2>
-            <p class="hint">{{ __('Reopening takes the entry back out of the ledger on its own date. Correct the figure and sign off again.') }}</p>
+            <h2 class="h2">{{ $nil ? __('The church has balances after all') : __('A figure is wrong') }}</h2>
+            <p class="hint">{{ $nil ? __('Reopen them to type the figures, then sign off again.') : __('Reopening takes the entry back out of the ledger on its own date. Correct the figure and sign off again.') }}</p>
             <x-input label="Why they have to be reopened" name="reopenReason" />
             <button type="submit" class="btn-danger">{{ __('Reopen the opening balances') }}</button>
         </form>
