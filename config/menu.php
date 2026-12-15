@@ -20,6 +20,7 @@ return [
     ['group' => 'Members', 'label' => 'Membership transfers', 'permission' => 'members.view|members.manage', 'route' => 'member-transfers'],
 
     ['group' => 'Collections', 'label' => 'Issue a receipt', 'permission' => 'receipts.create', 'route' => 'receipts.create'],
+    ['group' => 'Collections', 'label' => 'Quick receipt', 'permission' => 'receipts.create', 'route' => 'receipts.quick'],
     ['group' => 'Collections', 'label' => 'Receipts', 'permission' => 'receipts.view', 'route' => 'receipts.index', 'active' => ['receipts.index', 'receipts.show']],
     ['group' => 'Collections', 'label' => 'Gifts sent by members', 'permission' => 'receipts.create', 'route' => 'member-gifts'],
     ['group' => 'Collections', 'label' => 'Collection batches', 'permission' => 'receipts.create|batches.close', 'route' => 'batches.index'],
