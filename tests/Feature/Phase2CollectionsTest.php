@@ -137,6 +137,14 @@ class Phase2CollectionsTest extends TestCase
         $this->assertSame('posted', $this->owner()->table('journal_entries')->where('id', $receipt->journal_entry_id)->value('status'));
         $this->assertSame(2, $this->owner()->table('receipt_lines')->where('receipt_id', $id)->count());
 
+        // the desk lists the teller's last receipts, five at most, and they alone
+        $this->onScreen('teller1', function () use ($id) {
+            $recent = Livewire::test(Collections\Desk::class)->assertSee('Your last receipts')->viewData('recent');
+            $this->assertSame($id, $recent[0]->id);
+            $this->assertLessThanOrEqual(5, count($recent));
+        });
+        $this->onScreen('treasurer', fn () => $this->assertNotContains($id, array_column(Livewire::test(Collections\Desk::class)->viewData('recent'), 'id')));
+
         // it is on the list and opens
         $this->signedIn('teller1')->get('/receipts')->assertOk()->assertSee($receipt->receipt_number)->assertSee('Grace Mushi');
         $this->get('/receipts/'.$id)->assertOk()->assertSee($receipt->receipt_number)->assertSee('7,500.50')->assertSee('Ask for a void');

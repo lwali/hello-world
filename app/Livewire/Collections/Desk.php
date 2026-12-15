@@ -226,6 +226,14 @@ class Desk extends Component
         $this->systematic = '';
     }
 
+    /** Enter in the search box takes the first person found. */
+    public function pickFirst(): void
+    {
+        if ($found = $this->foundPeople()) {
+            $this->pick($found[0]->person_id);
+        }
+    }
+
     public function startAdding(): void
     {
         $this->adding = true;
@@ -368,6 +376,21 @@ class Desk extends Component
         }
     }
 
+    /** The last receipts this teller issued, newest first, so they can see what just went through. */
+    private function recent(): array
+    {
+        return $this->db()->select(
+            "select r.id, r.receipt_number, r.receipt_date, r.status, r.total_amount, r.payer_name,
+                    p.first_name, p.middle_name, p.last_name, p.member_number,
+                    (select string_agg(coalesce(gc.name_local, gc.name) || ' ' || to_char(rl.amount, 'FM999,999,999,990.00'), ', ' order by rl.line_no)
+                       from receipt_lines rl join giving_categories gc on gc.id = rl.category_id where rl.receipt_id = r.id) as lines
+               from receipts r left join people p on p.id = r.person_id
+              where r.status <> 'draft' and r.issued_by = current_app_user_id()
+              order by r.issued_at desc nulls last
+              limit 5"
+        );
+    }
+
     public function render()
     {
         $db = $this->db();
@@ -400,6 +423,7 @@ class Desk extends Component
                 preg_match('/^\d{4}-\d{2}-\d{2}$/', $this->receiptDate) && strtotime($this->receiptDate) ? $this->receiptDate : $this->today(),
             ]),
             'canPrint' => $this->allowed('receipts.print'),
+            'recent' => $this->recent(),
         ]);
     }
 }
