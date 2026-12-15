@@ -133,11 +133,31 @@ class OpeningBalances extends Component
         }
     }
 
+    /**
+     * The church starts with nothing: signed off with no entry (part 50). What is typed on the
+     * screen is saved first, so the database refuses it while there is a figure.
+     */
+    public function signOffNil(): void
+    {
+        $lines = $this->typed();
+
+        $done = $this->attempt(function () use ($lines) {
+            $this->saveStep($lines);
+            DatabaseFunction::call('sign_off_nil_opening_balances', [$this->asOf, trim($this->notes) ?: null]);
+        }, __('Signed off: the church starts with no balances. Nothing was posted to the ledger.'));
+
+        if ($done) {
+            $this->fromDatabase();
+        }
+    }
+
     public function reopen(): void
     {
         $this->validate(['reopenReason' => 'required|string|max:300'], attributes: ['reopenReason' => 'reason']);
 
-        if ($this->step('reopen_opening_balances', [$this->reopenReason], __('The opening balances are open again. The entry is taken back until they are signed off again.')) !== null) {
+        if ($this->step('reopen_opening_balances', [$this->reopenReason], $this->statement()?->nil_balances
+            ? __('The opening balances are open again. Type the figures, or sign off again.')
+            : __('The opening balances are open again. The entry is taken back until they are signed off again.')) !== null) {
             $this->reset('reopenReason');
             $this->fromDatabase();
         }
@@ -163,6 +183,8 @@ class OpeningBalances extends Component
         return view('livewire.ledger.opening-balances', [
             'statement' => $statement,
             'signedOff' => $statement?->status === 'signed_off',
+            'nil' => (bool) $statement?->nil_balances,
+            'hasFigures' => array_filter(array_merge([], ...array_map(fn ($row) => array_values((array) $row), array_values($this->amounts))), fn ($typed) => self::number($typed) != 0.0) !== [],
             'funds' => $funds,
             'accounts' => $accounts,
             'byFund' => $byFund,

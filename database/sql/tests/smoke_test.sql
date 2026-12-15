@@ -3892,4 +3892,32 @@ SELECT batch_id IS NULL AS a_new_one, label LIKE 'SAB-% (2)' AS numbered_two
 FROM automatic_batch('00000000-0000-0000-0000-0000000000d5', 'cash');                                         -- t, t
 ROLLBACK;
 RESET ROLE;
+\echo '=== part 50: a church that starts with no balances'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+BEGIN;
+SELECT reopen_opening_balances('Starts with nothing');
+\set ON_ERROR_STOP 0
+SAVEPOINT s50;
+SELECT sign_off_nil_opening_balances(church_today());                                                         -- figures are typed: must ERROR
+ROLLBACK TO s50;
+\set ON_ERROR_STOP 1
+SELECT save_opening_balances(church_today(), '[]') IS NOT NULL AS cleared;
+SELECT count(*) AS entries50 FROM journal_entries \gset
+\set ON_ERROR_STOP 0
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT sign_off_nil_opening_balances(church_today());                                                         -- a teller: must ERROR
+ROLLBACK TO s50;
+\set ON_ERROR_STOP 1
+SELECT save_opening_balances(church_today(), '[]') IS NOT NULL AS cleared;
+SELECT sign_off_nil_opening_balances(church_today(), 'A new church');
+SELECT status, nil_balances, lines_count, entry_number IS NULL AS no_entry FROM v_opening_balances;           -- signed_off, t, 0, t
+SELECT count(*) = :entries50 AS nothing_posted FROM journal_entries;                                          -- t
+SELECT go_live_status() -> 'opening_balances' ->> 'status' AS opening;                                        -- signed_off
+SELECT reopen_opening_balances('There was cash after all');
+SELECT status, nil_balances FROM v_opening_balances;                                                          -- draft, f
+SELECT count(*) = :entries50 AS nothing_reversed FROM journal_entries;                                        -- t
+ROLLBACK;
+RESET ROLE;
 \echo '=== smoke test finished'

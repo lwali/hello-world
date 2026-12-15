@@ -47,7 +47,9 @@
                     <td>@if ($opening['status'] === 'signed_off') <span class="badge-green">{{ __('Done') }}</span> @else <span class="badge-amber">{{ __('To do') }}</span> @endif</td>
                     <td><strong>{{ __('The opening balances are signed off by the Treasurer') }}</strong>
                         <div class="text-slate-600">
-                            @if ($opening['status'] === 'signed_off')
+                            @if ($opening['nil'])
+                                {{ __('The church starts with no balances as at :date, signed off by :name.', ['date' => Labels::day($opening['as_of_date']), 'name' => $opening['signed_off_by']]) }}
+                            @elseif ($opening['status'] === 'signed_off')
                                 {{ __(':amount as at :date, signed off by :name.', ['amount' => $currency.' '.Labels::money($opening['total']), 'date' => Labels::day($opening['as_of_date']), 'name' => $opening['signed_off_by']]) }}
                             @elseif ($opening['status'] === 'draft')
                                 {{ __('A draft of :amount as at :date waits for the Treasurer.', ['amount' => $currency.' '.Labels::money($opening['total']), 'date' => Labels::day($opening['as_of_date'])]) }}

@@ -302,6 +302,50 @@ class Phase5GoLiveTest extends TestCase
         $this->signedIn('admin-b', Demo::CHURCH_B)->get('/go-live')->assertOk()->assertSee('Not typed yet.');
     }
 
+    public function test_a_church_that_starts_with_nothing_is_signed_off_with_no_balances(): void
+    {
+        $church = Demo::CHURCH_B;
+        $pastor = $this->userId('pastor');
+        $role = $this->owner()->table('roles')->where('church_id', $church)->where('name', 'Treasurer')->value('id');
+        $safe = $this->account('Main safe', $church);
+        $local = $this->fund('LOCAL', $church);
+        $entries = fn () => $this->owner()->table('journal_entries')->where('church_id', $church)->count();
+        $before = $entries();
+
+        $this->refused('pastor', 'sign_off_nil_opening_balances', [date('Y-m-d')], 'You do not have permission to sign off the opening balances', $church);
+        $this->owner()->insert('insert into church_user_roles (church_id, user_id, role_id) values (?, ?, ?)', [$church, $pastor, $role]);
+
+        try {
+            $this->onScreen('pastor', function () use ($local, $safe) {
+                Livewire::test(Ledger\OpeningBalances::class)
+                    ->assertSee('The church starts with no balances')
+                    // with a figure on the screen the choice is not offered, and the step refuses it
+                    ->set("amounts.{$local}.{$safe}", '5000')->assertDontSee('The church starts with no balances')
+                    ->call('signOffNil')->assertSee('Figures are typed in the opening balances')
+                    ->set("amounts.{$local}.{$safe}", '')
+                    ->call('signOffNil')->assertHasNoErrors()->assertSee('the church starts with no balances.')
+                    ->assertSee('Reopen the opening balances')->assertDontSee('as entry');
+            }, $church);
+
+            $statement = $this->statement($church);
+            $this->assertSame('signed_off', $statement->status);
+            $this->assertTrue((bool) $statement->nil_balances);
+            $this->assertSame($before, $entries(), 'Nothing is posted.');
+            $this->signedIn('admin-b', $church)->get('/go-live')->assertOk()->assertSee('The church starts with no balances as at');
+
+            // reopened, figures can be typed after all
+            $this->onScreen('pastor', function () {
+                Livewire::test(Ledger\OpeningBalances::class)
+                    ->set('reopenReason', 'There was cash after all')->call('reopen')->assertHasNoErrors()
+                    ->assertSee('Type the figures, or sign off again.')->assertSee('Draft');
+            }, $church);
+            $this->assertFalse((bool) $this->statement($church)->nil_balances);
+            $this->assertSame($before, $entries(), 'There was nothing to take back.');
+        } finally {
+            $this->owner()->delete('delete from church_user_roles where church_id = ? and user_id = ? and role_id = ?', [$church, $pastor, $role]);
+        }
+    }
+
     public function test_the_menu_leads_to_the_phase_5_screens(): void
     {
         $this->signedIn('treasurer')->get('/')->assertOk()
