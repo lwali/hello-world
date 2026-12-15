@@ -436,14 +436,32 @@ class Phase2CollectionsTest extends TestCase
             ->call('printDay', $closure->id)->assertHasNoErrors()->get('printUrl'));
         $this->assertNotNull($url);
         $number = $this->receipt($receipt)->receipt_number;
-        $this->signedIn('teller1')->get($url)->assertOk()->assertSee($number)->assertSee('Mikocheni SDA (demo)')->assertDontSee('NAKALA');
+        $this->signedIn('teller1')->get($url)->assertOk()->assertSee($number)->assertSee('MIKOCHENI SDA (DEMO)')->assertDontSee('NAKALA');
         $this->signedIn('teller2')->get($url)->assertForbidden();           // another teller's run
 
         // a second copy at the desk needs a reason and says COPY
         $copy = $this->onScreen('teller1', fn () => Livewire::test(Collections\Receipt::class, ['receipt' => $receipt])
             ->call('printCopy')->assertHasErrors('database')
             ->set('printReason', 'Lost on the way home')->call('printCopy')->assertHasNoErrors()->get('printUrl'));
-        $this->signedIn('teller1')->get($copy)->assertOk()->assertSee('NAKALA 2')->assertSee('Risiti');     // the slip is in the church's language (Swahili)
+        $this->signedIn('teller1')->get($copy)->assertOk()->assertSee('NAKALA 2')->assertSee('RISITI #');     // the slip is in the church's language (Swahili)
+    }
+
+    public function test_a_paper_receipt_has_the_logo_and_each_share_of_a_split_offering(): void
+    {
+        $print = fn (string $receipt) => $this->signedIn('teller1')->get($this->onScreen('teller1', fn () => Livewire::test(Collections\Receipt::class, ['receipt' => $receipt])
+            ->call('printCopy')->assertHasNoErrors()->get('printUrl')))->assertOk();
+
+        // 58% of the offering to the conference, 42% to the church: two lines, not one. Tithe goes to one fund whole.
+        $offering = $this->issue(lines: [['COMBINED', '10000'], ['TITHE', '10000']]);
+        $print($offering)->assertSee('images/sda-logo.svg')->assertSee('SEVENTH-DAY ADVENTIST CHURCH')
+            ->assertSeeInOrder([' 58%', '5,800/-', ' 42%', '4,200/-', 'ZAKA', '10,000/-', 'JUMLA', '20,000/-'])->assertDontSee('ZAKA 100%');
+        $this->assertFileExists(public_path('images/sda-logo.svg'));
+
+        // the shares are exactly what the ledger holds (the rounding of cents is in the database's smoke test)
+        $owner = $this->owner();
+        $this->assertSame(
+            $owner->table('journal_lines')->where('entry_id', $this->receipt($offering)->journal_entry_id)->where('credit', '>', 0)->orderBy('line_no')->pluck('credit', 'fund_id')->all(),
+            $owner->table('v_receipt_line_shares')->where('receipt_id', $offering)->orderBy('line_no')->orderBy('share_no')->pluck('amount', 'fund_id')->all());
     }
 
     public function test_a_message_is_sent_early_and_resent_to_a_corrected_address(): void

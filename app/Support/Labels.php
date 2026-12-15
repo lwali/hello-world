@@ -329,6 +329,23 @@ class Labels
         return number_format((float) $amount, 2);
     }
 
+    /** An amount as paper receipts in East Africa write it: 5,800/- in shillings, cents only where there are any. */
+    public static function slipMoney(mixed $amount, ?string $currency): string
+    {
+        $shillings = in_array(trim((string) $currency), ['TZS', 'KES', 'UGX'], true);
+        $whole = round((float) $amount, 2) === round((float) $amount);
+
+        return number_format((float) $amount, $shillings && $whole ? 0 : 2).($shillings ? '/-' : ' '.trim((string) $currency));
+    }
+
+    /** When a gift was received, for paper: with the time when the receipt was issued the same day, else the day alone. */
+    public static function receivedAt(string $receiptDate, ?string $issuedAt, string $timezone): string
+    {
+        $issued = $issuedAt === null ? null : Carbon::parse($issuedAt)->setTimezone($timezone);
+
+        return $issued?->toDateString() === $receiptDate ? $issued->format('Y-m-d H:i:s') : $receiptDate;
+    }
+
     /** Who gave, for a receipt row that carries the person's names. */
     public static function giver(object $receipt): string
     {

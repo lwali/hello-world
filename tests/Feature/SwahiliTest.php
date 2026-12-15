@@ -178,8 +178,8 @@ class SwahiliTest extends TestCase
 
         $this->signedIn('teller1')->get($url)->assertOk()
             ->assertSee('Print run')                                // the bar is the teller's
-            ->assertSee('Risiti')->assertSee('Jumla')->assertSee('Amepokea')->assertSee('Zaka')      // the slip is the giver's
-            ->assertDontSee('Received by')->assertDontSee('Tithe');
+            ->assertSee('RISITI #')->assertSee('NJIA YA MALIPO')->assertSee('MGAWANYO WA MATOLEO')->assertSee('JUMLA')->assertSee('ZAKA')      // the slip is the giver's
+            ->assertDontSee('PAID BY')->assertDontSee('TITHE');
 
         // the same church's standard giving and funds carry their Swahili names; the English church's do not
         $owner = $this->owner();

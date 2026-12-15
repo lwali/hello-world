@@ -3,9 +3,12 @@
     The bar above the slips is for the person printing (their own language).
     The slips are for the givers: they are printed in the church's language
     ($language, from the church's settings), whatever language the teller works in.
+    An offering that is shared out between funds prints one line per share, as it
+    was posted to the ledger ($shares, from v_receipt_line_shares).
 --}}
 @php
     $slip = fn (string $text, array $with = []) => __($text, $with, $language);
+    $upper = fn (?string $text) => mb_strtoupper((string) $text);
 @endphp
 <div>
     <div class="bar">
@@ -14,47 +17,33 @@
     </div>
 
     @foreach ($items as $item)
-        @php
-            // one line of text per receipt line, as the database wrote it: "Zaka 25,000.00"
-            $lines = array_filter(array_map('trim', preg_split('/\R/', (string) $item->lines)));
-        @endphp
         <div class="slip" data-test="slip" lang="{{ $language }}">
-            <div class="center">
-                <div class="church">{{ $church->name }}</div>
-                @if ($church->conference) <div class="small">{{ $church->conference }}</div> @endif
-                @if ($church->phone) <div class="small">{{ $church->phone }}</div> @endif
-            </div>
+            <div class="church">{{ $upper($church->name) }}</div>
+            {{-- the denomination's registered name and logo, the same in every language --}}
+            <div class="heading">SEVENTH-DAY ADVENTIST CHURCH</div>
+            <img class="logo" src="{{ asset('images/sda-logo.svg') }}" alt="Seventh-day Adventist Church">
+            @if ($church->conference) <div class="heading">{{ $upper($church->conference) }}</div> @endif
             @if ($item->is_reprint) <div class="copy">{{ $slip('COPY :number', ['number' => $item->copy_number]) }}</div> @endif
-            <div class="rule"></div>
-            <table>
-                <tr><td>{{ $slip('Receipt') }}</td><td class="amount"><strong>{{ $item->receipt_number }}</strong></td></tr>
-                <tr><td>{{ $slip('Date') }}</td><td class="amount">{{ date('d/m/Y', strtotime($item->receipt_date)) }}</td></tr>
-                <tr><td>{{ $slip('Sabbath') }}</td><td class="amount">{{ date('d/m/Y', strtotime($item->report_date)) }}</td></tr>
+
+            <table class="about">
+                <tr><th>{{ $upper($slip('Receipt #')) }}</th><td>{{ $item->receipt_number }}</td></tr>
+                <tr><th>{{ $upper($slip('Name')) }}</th><td>{{ $item->member_number ? $item->member_number.'-' : '' }}{{ $upper($item->giver_name ?: $slip('Loose offering')) }}</td></tr>
+                <tr><th>{{ $upper($slip('Paid by')) }}</th><td>{{ $upper(isset(Labels::PAYMENT_METHOD[$item->payment_method]) ? $slip(Labels::PAYMENT_METHOD[$item->payment_method]) : $item->payment_method) }}</td></tr>
+                @if ($item->payment_reference) <tr><th>{{ $upper($slip('Reference')) }}</th><td>{{ $item->payment_reference }}</td></tr> @endif
+                <tr><th>{{ $upper($slip('Date')) }}</th><td>{{ Labels::receivedAt($item->receipt_date, $item->issued_at, $church->timezone) }}</td></tr>
             </table>
-            <div class="rule"></div>
-            <div><strong>{{ $item->giver_name ?: $slip('Loose offering') }}</strong></div>
-            @if ($item->member_number) <div class="small">{{ $slip('Member no. :number', ['number' => $item->member_number]) }}</div> @endif
-            <div class="rule"></div>
-            <table>
-                @foreach ($lines as $line)
-                    @php
-                        $at = strrpos($line, ' ');
-                    @endphp
-                    <tr><td>{{ $at === false ? $line : substr($line, 0, $at) }}</td><td class="amount">{{ $at === false ? '' : substr($line, $at + 1) }}</td></tr>
-                @endforeach
-                <tr class="total"><td>{{ $slip('Total') }} ({{ $item->currency_code }})</td><td class="amount">{{ Labels::money($item->total_amount) }}</td></tr>
+
+            <div class="title">{{ $upper($slip('How the offerings are shared out')) }}</div>
+            <table class="shares">
+                <thead><tr><th>{{ $slip('SN.') }}</th><th>{{ $upper($slip('Share')) }}</th><th>{{ $slip('Amount') }}</th></tr></thead>
+                <tbody>
+                    @foreach ($shares[$item->receipt_id] ?? [] as $share)
+                        <tr><td>{{ $loop->iteration }}.</td><td>{{ $upper($share->category_name_local ?: $share->category_name) }}@if ($share->shares_count > 1) {{ (float) $share->percentage }}%@endif</td><td class="amount">{{ Labels::slipMoney($share->amount, $item->currency_code) }}</td></tr>
+                    @endforeach
+                    <tr><td></td><td>{{ $upper($slip('Total')) }}</td><td class="amount">{{ Labels::slipMoney($item->total_amount, $item->currency_code) }}</td></tr>
+                </tbody>
             </table>
-            <div class="rule"></div>
-            <div class="small">
-                {{ $slip('Paid by') }}: {{ isset(Labels::PAYMENT_METHOD[$item->payment_method]) ? $slip(Labels::PAYMENT_METHOD[$item->payment_method]) : $item->payment_method }}
-                @if ($item->payment_reference) <br>{{ $slip('Reference') }}: {{ $item->payment_reference }}@if ($item->payment_reference_date) ({{ date('d/m/Y', strtotime($item->payment_reference_date)) }})@endif @endif
-                <br>{{ $slip('Received by') }}: {{ $item->issued_by_name }}, {{ Labels::time($item->issued_at, $church->timezone, 'd/m/Y H:i') }}
-                <br>{{ $slip('Ledger entry') }}: {{ $item->journal_entry_number }}
-            </div>
-            @if ($footer)
-                <div class="rule"></div>
-                <div class="center small">{{ $footer }}</div>
-            @endif
+            @if ($footer) <div class="footer">{{ $footer }}</div> @endif
         </div>
     @endforeach
 </div>

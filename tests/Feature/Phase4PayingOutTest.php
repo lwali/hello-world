@@ -260,8 +260,8 @@ class Phase4PayingOutTest extends TestCase
         $this->assertSame('paid', $paid->status);
         $this->assertNotNull($paid->voucher_number);
         $this->assertSame('paid', $this->request($asked->id)->status);
-        $this->assertSame($safeHeld - 40000, $this->holds($safe));
-        $this->assertSame($fundHeld - 40000, $this->fundHolds('LOCAL'));
+        $this->assertSame(round($safeHeld - 40000, 2), $this->holds($safe));
+        $this->assertSame(round($fundHeld - 40000, 2), $this->fundHolds('LOCAL'));
 
         // the voucher's own page, the safe's statement and the fund's statement show it
         $this->signedIn('treasurer')->get('/payments/'.$voucher->id)->assertOk()
