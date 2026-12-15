@@ -7,6 +7,7 @@
         </div>
         @if ($canManage)
             <div class="flex gap-2">
+                <a href="{{ route('people.receipt-sms') }}" class="btn-light">{{ __('Receipt SMS') }}</a>
                 <a href="{{ route('people.import') }}" class="btn-light">{{ __('Load from a spreadsheet') }}</a>
                 <a href="{{ route('people.create') }}" class="btn">{{ __('Add a person') }}</a>
             </div>

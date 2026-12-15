@@ -3933,4 +3933,51 @@ SELECT status, nil_balances FROM v_opening_balances;                            
 SELECT count(*) = :entries50 AS nothing_reversed FROM journal_entries;                                        -- t
 ROLLBACK;
 RESET ROLE;
+\echo '=== part 52: receipt messages by SMS switched on or off for many people at once'
+BEGIN;
+SET LOCAL app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
+SELECT church_has_service('00000000-0000-0000-0000-00000000aaaa', 'sms') AS sms_today;
+INSERT INTO people (id, church_id, first_name, last_name, phone_mobile) VALUES
+ ('00000000-0000-0000-0000-000000005201', '00000000-0000-0000-0000-00000000aaaa', 'Many', 'One',   '0755520001'),
+ ('00000000-0000-0000-0000-000000005202', '00000000-0000-0000-0000-00000000aaaa', 'Many', 'Two',   '+255755520001'),
+ ('00000000-0000-0000-0000-000000005203', '00000000-0000-0000-0000-00000000aaaa', 'Many', 'Three', '0755520003'),
+ ('00000000-0000-0000-0000-000000005204', '00000000-0000-0000-0000-00000000aaaa', 'Many', 'Nophone', NULL),
+ ('00000000-0000-0000-0000-000000005205', '00000000-0000-0000-0000-00000000aaaa', 'Many', 'Badphone', '12345'),
+ ('00000000-0000-0000-0000-000000005206', '00000000-0000-0000-0000-00000000aaaa', 'Many', 'Nosms', '0755520006'),
+ ('00000000-0000-0000-0000-000000005207', '00000000-0000-0000-0000-00000000aaaa', 'Many', 'Off',   '0755520007');
+INSERT INTO contact_points (church_id, person_id, channel, address, opted_out_at)
+VALUES ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-000000005206', 'sms', '+255755520006', now());
+INSERT INTO notification_preferences (church_id, person_id, event_type, channel, enabled)
+VALUES ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-000000005207', 'receipt_issued', 'sms', false);
+INSERT INTO groups (id, church_id, group_type_id, name)
+SELECT '00000000-0000-0000-0000-000000005210', church_id, id, 'Part 52 group' FROM group_types
+ WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND name = 'Department';
+INSERT INTO group_memberships (church_id, group_id, person_id, role_id)
+SELECT p.church_id, '00000000-0000-0000-0000-000000005210', p.id,
+       (SELECT id FROM group_roles WHERE church_id = p.church_id AND name = 'Member')
+FROM people p WHERE p.first_name = 'Many' AND p.church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET LOCAL ROLE tester;
+SET LOCAL app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET LOCAL app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT * FROM receipt_sms_preview(true, 'groups', ARRAY['00000000-0000-0000-0000-000000005210']::uuid[]);     -- 7 chosen, 3 change, 0, 1, 1, 1, 1 switched off, 2 share a phone
+SELECT set_receipt_sms_for_many(true, 'groups', ARRAY['00000000-0000-0000-0000-000000005210']::uuid[]) AS switched_on;   -- 3
+SELECT set_receipt_sms_for_many(true, 'groups', ARRAY['00000000-0000-0000-0000-000000005210']::uuid[], true) AS one_more; -- 1: switched off before, now asked for
+SELECT count(*) AS rows_on FROM notification_preferences np JOIN people p ON p.id = np.person_id
+ WHERE p.first_name = 'Many' AND np.channel = 'sms' AND np.enabled;                                           -- 8: issued and voided for each of 4
+SELECT set_receipt_sms_for_many(false, 'groups', ARRAY['00000000-0000-0000-0000-000000005210']::uuid[]) AS switched_off;  -- 4
+SAVEPOINT s52;
+\set ON_ERROR_STOP 0
+SELECT set_receipt_sms_for_many(true, 'groups');                                                              -- no group: must ERROR
+ROLLBACK TO s52;
+SELECT set_receipt_sms_for_many(true, 'nobody');                                                              -- unknown choice: must ERROR
+ROLLBACK TO s52;
+SET LOCAL app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT set_receipt_sms_for_many(true, 'everyone');                                                            -- a teller: must ERROR
+ROLLBACK TO s52;
+SET LOCAL app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT * FROM receipt_sms_preview(true, 'everyone');                                                          -- a teller: must ERROR
+ROLLBACK TO s52;
+\set ON_ERROR_STOP 1
+ROLLBACK;
+RESET ROLE;
 \echo '=== smoke test finished'
