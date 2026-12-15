@@ -44,6 +44,7 @@ class Desk extends Component
 
     public string $g_gender = '';
 
+    /** Empty: the batch of the reporting Sabbath, chosen by the database (part 49). Otherwise one opened by hand. */
     public string $batchId = '';
 
     public string $method = 'cash';
@@ -305,7 +306,6 @@ class Desk extends Component
             'id' => $id,
             'church_id' => $this->churchId(),
             'receipt_date' => $this->receiptDate,
-            'batch_id' => $this->batchId,
             'money_account_id' => $this->accountId,
             'payer_type' => $this->payerType,
             'person_id' => $this->payerType === 'person' ? $this->pickedId : null,
@@ -322,6 +322,8 @@ class Desk extends Component
 
         $done = $this->attempt(function () use ($values, $lines, $id, &$number) {
             $db = $this->db();
+            $values['batch_id'] = $this->batchId ?: $db->scalar('select open_automatic_batch(?, ?::payment_method_type, ?::date, ?::date)',
+                [$this->accountId, $this->method, $this->receiptDate, $this->reportDate ?: null]);
             $db->table('receipts')->insert($values);
 
             foreach ($lines as $i => $line) {
@@ -391,6 +393,17 @@ class Desk extends Component
         );
     }
 
+    /** The name of the batch the next receipt goes into by itself, or null when there is none. */
+    private function automaticBatch(): ?string
+    {
+        $isDate = fn (string $date) => preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) && strtotime($date);
+
+        return $this->accountId === '' ? null : $this->db()->scalar(
+            'select label from automatic_batch(?, ?::payment_method_type, ?::date, ?::date)',
+            [$this->accountId, $this->method, $isDate($this->receiptDate) ? $this->receiptDate : $this->today(), $isDate($this->reportDate) ? $this->reportDate : null]
+        );
+    }
+
     public function render()
     {
         $db = $this->db();
@@ -403,9 +416,10 @@ class Desk extends Component
             'batches' => $db->select(
                 "select b.id, coalesce(b.label, 'Batch of '||to_char(b.batch_date, 'DD Mon')) as label, b.batch_date, m.name as drawer
                    from collection_batches b join money_accounts m on m.id = b.money_account_id
-                  where b.status = 'open' and may_receive_into(b.money_account_id, 'cash') is null
+                  where b.status = 'open' and b.report_date is null and may_receive_into(b.money_account_id, 'cash') is null
                   order by b.batch_date desc, b.created_at desc"
             ),
+            'automaticBatch' => $this->automaticBatch(),
             'categories' => $db->table('giving_categories')->where('is_active', true)->orderBy('sort_order')->orderBy('name')
                 ->get(['id', 'code', 'name', 'name_local', 'requires_giver']),
             'pledges' => $this->pickedId === null ? collect() : $db->table('pledges as p')

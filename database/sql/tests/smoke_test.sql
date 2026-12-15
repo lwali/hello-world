@@ -3878,4 +3878,18 @@ UPDATE funds SET name = 'Mine' WHERE id = :'fund47';                            
 SELECT has_permission('giving.view') AS treasurer_looks, has_permission('giving.setup') AS treasurer_changes,
        (SELECT name FROM ledger_accounts WHERE id = :'account48') AS still_named;                             -- t, f, Youth camp income
 RESET ROLE;
+\echo '=== part 49: the collection batch is chosen by the reporting Sabbath and the drawer'
+SET ROLE tester;
+SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+BEGIN;
+SELECT batch_id IS NULL AS not_open_yet, label AS name49, report_date = default_report_date(current_church_id(), church_today()) AS coming_sabbath
+FROM automatic_batch('00000000-0000-0000-0000-0000000000d5', 'cash');                                         -- t, SAB-<date> <drawer>, t
+SELECT open_automatic_batch('00000000-0000-0000-0000-0000000000d5', 'cash') AS batch49 \gset
+SELECT open_automatic_batch('00000000-0000-0000-0000-0000000000d5', 'cash') = :'batch49' AS same_batch_again; -- t
+SELECT close_collection_batch(:'batch49', 0, '00000000-0000-0000-0000-0000000000a1');
+SELECT batch_id IS NULL AS a_new_one, label LIKE 'SAB-% (2)' AS numbered_two
+FROM automatic_batch('00000000-0000-0000-0000-0000000000d5', 'cash');                                         -- t, t
+ROLLBACK;
+RESET ROLE;
 \echo '=== smoke test finished'

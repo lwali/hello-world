@@ -6,7 +6,7 @@
         <p class="text-xs text-slate-600">{{ __('It will be reported on Sabbath :date.', ['date' => Labels::date($comingSabbath)]) }}</p>
         <x-input label="Note (optional)" name="notes" />
         @if ($canChooseSabbath)
-            <x-input label="Report on another Sabbath (optional)" name="reportDate" type="date" />
+            <x-input label="Report on another Sabbath (optional)" name="reportDate" type="date" live />
             <x-input label="Why another Sabbath" name="reportReason" />
         @endif
     </div>
