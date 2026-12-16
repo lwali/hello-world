@@ -3992,4 +3992,22 @@ SELECT add_giver('Part', 'Fiftythree', '+255755530001') IS NOT NULL AS added;   
 SELECT count(*) AS found FROM search_people('fiftythree', 8);                                                  -- 1
 ROLLBACK;
 RESET ROLE;
+\echo '=== part 54: only cash goes into a cash drawer'
+BEGIN;
+SET LOCAL ROLE tester;
+SET LOCAL app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET LOCAL app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT may_receive_into('00000000-0000-0000-0000-0000000000d5', 'cash') IS NULL AS cash_in_own_drawer,
+       may_receive_into('00000000-0000-0000-0000-0000000000d5', 'mobile_money') AS mobile_money_in_it,
+       may_receive_into('00000000-0000-0000-0000-0000000000d5', 'bank_transfer') IS NOT NULL AS nor_a_transfer,
+       may_receive_into('00000000-0000-0000-0000-0000000000d6', 'mobile_money') IS NULL AS into_the_till;      -- t, Only cash ..., t, t
+SELECT open_automatic_batch('00000000-0000-0000-0000-0000000000d6', 'mobile_money') IS NULL AS no_drawer_batch; -- t
+SAVEPOINT s54;
+\set ON_ERROR_STOP 0
+INSERT INTO receipts (church_id, money_account_id, payer_type, payer_name, total_amount, payment_method, payment_reference)
+VALUES (current_church_id(), '00000000-0000-0000-0000-0000000000d5', 'anonymous', 'Plate', 100, 'mobile_money', 'P54-1');   -- must ERROR
+ROLLBACK TO s54;
+\set ON_ERROR_STOP 1
+ROLLBACK;
+RESET ROLE;
 \echo '=== smoke test finished'

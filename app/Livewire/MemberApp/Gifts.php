@@ -133,8 +133,8 @@ class Gifts extends Component
         return $this->db()->select(
             "select m.id, m.name, m.kind from money_accounts m
               where m.is_active and may_receive_into(m.id, ?::payment_method_type) is null
-              order by array_position(array['mobile_money','bank','cash_drawer','safe','petty_cash'], m.kind::text), m.name",
-            [$method]
+              order by (m.kind::text = ?) desc, array_position(array['mobile_money','bank','cash_drawer','safe','petty_cash'], m.kind::text), m.name",
+            [$method, $method === 'mobile_money' ? 'mobile_money' : 'bank']
         );
     }
 
