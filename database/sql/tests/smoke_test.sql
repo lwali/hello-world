@@ -4010,4 +4010,35 @@ ROLLBACK TO s54;
 \set ON_ERROR_STOP 1
 ROLLBACK;
 RESET ROLE;
+\echo '=== part 55: the list of receipt messages, and sending one church''s waiting messages'
+BEGIN;
+UPDATE notification_outbox SET status = 'cancelled', cancelled_reason = 'set aside for this test' WHERE status IN ('held', 'queued', 'failed', 'sending');
+SELECT id AS out55 FROM notification_outbox WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND receipt_id IS NOT NULL AND channel = 'sms' ORDER BY created_at LIMIT 1 \gset
+UPDATE notification_outbox SET status = 'failed', attempts = 2, next_attempt_at = now() + interval '1 hour', delivery_status = NULL, cancelled_reason = NULL WHERE id = :'out55';
+SET LOCAL ROLE tester;
+SET LOCAL app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET LOCAL app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT state, receipt_number IS NOT NULL AS has_receipt, attempts FROM v_receipt_messages WHERE id = :'out55';   -- waiting, t, 2
+SELECT count(*) = 1 AND bool_and(x = :'out55') AS only_that_one FROM messages_to_send_now() x;                 -- t
+SAVEPOINT s55;
+\set ON_ERROR_STOP 0
+SELECT count(*) FROM claim_notification(:'out55');                                                            -- not for the staff login: must ERROR
+ROLLBACK TO s55;
+\set ON_ERROR_STOP 1
+SET LOCAL app.current_church_id = '00000000-0000-0000-0000-00000000bbbb';
+SELECT count(*) AS other_church_sees FROM v_receipt_messages WHERE id = :'out55';                             -- 0
+SET LOCAL ROLE worker;
+SELECT status, attempts FROM claim_notification(:'out55');                                                    -- sending, 3: before its next turn
+SELECT count(*) AS not_twice FROM claim_notification(:'out55');                                               -- 0
+SELECT mark_notification(:'out55', false, 'eski', NULL, 'Eski 500: no reason given');
+SELECT count(*) AS again FROM claim_notification(:'out55');                                                   -- 1 (4th try)
+SELECT mark_notification(:'out55', false, 'eski', NULL, 'Eski 500: no reason given');
+SELECT count(*) AS last_try FROM claim_notification(:'out55');                                                -- 1 (5th try)
+SELECT mark_notification(:'out55', false, 'eski', NULL, 'Eski 500: no reason given');
+SELECT count(*) AS given_up FROM claim_notification(:'out55');                                                -- 0
+SET LOCAL ROLE tester;
+SET LOCAL app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SELECT state, last_error FROM v_receipt_messages WHERE id = :'out55';                                         -- failed, Eski 500 ...
+ROLLBACK;
+RESET ROLE;
 \echo '=== smoke test finished'

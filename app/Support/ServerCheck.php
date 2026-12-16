@@ -117,6 +117,12 @@ final class ServerCheck
         return [$installed, $files];
     }
 
+    /** Whether the message sender (notifications:work) has been seen in the last five minutes. */
+    public static function senderRunning(): bool
+    {
+        return self::fresh(Cache::get('heartbeat.worker'), 5);
+    }
+
     private static function fresh(?string $moment, int $minutes): bool
     {
         return $moment !== null && Carbon::parse($moment)->gt(now()->subMinutes($minutes));

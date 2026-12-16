@@ -56,6 +56,7 @@ return [
 
     ['group' => 'Member app and messages', 'label' => 'Chat with members', 'permission' => 'members.chat', 'route' => 'member-chat'],
     ['group' => 'Member app and messages', 'label' => 'Member app sign-ups', 'permission' => 'members.portal', 'route' => 'member-signups'],
+    ['group' => 'Member app and messages', 'label' => 'Receipt messages', 'permission' => 'receipts.view', 'route' => 'receipt-messages'],
     ['group' => 'Member app and messages', 'label' => 'Receipt SMS for many people', 'permission' => 'members.manage|notifications.manage', 'route' => 'people.receipt-sms'],
     ['group' => 'Member app and messages', 'label' => 'SMS to many people', 'permission' => 'sms.bulk', 'route' => 'bulk-sms'],
     ['group' => 'Member app and messages', 'label' => 'Message wording', 'permission' => 'notifications.templates', 'route' => 'settings.messages'],

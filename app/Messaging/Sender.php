@@ -31,21 +31,7 @@ class Sender
         $count = ['sent' => 0, 'failed' => 0];
 
         foreach ($db->select('select * from claim_notifications(?)', [$limit]) as $row) {
-            [$provider, $result] = $this->hand(new OutboundMessage(
-                id: $row->id,
-                channel: $row->channel,
-                to: $row->recipient_address,
-                body: (string) $row->rendered_body,
-                subject: $row->rendered_subject,
-                senderId: $row->sms_sender_id,
-                template: OutboundMessage::template($row->whatsapp_template ?? null),
-            ));
-
-            $db->select(
-                'select mark_notification(?, ?, ?, ?, ?, ?)',
-                [$row->id, $result->ok ? 'true' : 'false', $provider, $result->providerMessageId, $result->error, $result->cost]
-            );
-
+            $result = $this->sendNotification($row);
             $count[$result->ok ? 'sent' : 'failed']++;
         }
 
@@ -71,6 +57,58 @@ class Sender
         }
 
         return $count;
+    }
+
+    /**
+     * Send the messages named, one at a time, for a person waiting at a screen: it
+     * stops after $seconds so the page always answers, and takes a message only
+     * when it is about to send it, so none is left half done. The ids come from
+     * messages_to_send_now() (part 55), which names one church's messages only.
+     *
+     * @param  list<string>  $ids
+     * @return array{sent: int, failed: int, left: int} left: not reached in the time
+     */
+    public function sendThese(array $ids, float $seconds = 15): array
+    {
+        $db = DB::connection('worker');
+        $count = ['sent' => 0, 'failed' => 0, 'left' => count($ids)];
+        $until = microtime(true) + $seconds;
+        set_time_limit((int) $seconds + 60);
+
+        foreach ($ids as $id) {
+            if (microtime(true) >= $until) {
+                break;
+            }
+
+            $count['left']--;
+
+            foreach ($db->select('select * from claim_notification(?)', [$id]) as $row) {
+                $count[$this->sendNotification($row)->ok ? 'sent' : 'failed']++;
+            }
+        }
+
+        return $count;
+    }
+
+    /** Hand over one claimed row of notification_outbox and report back. */
+    private function sendNotification(object $row): SendResult
+    {
+        [$provider, $result] = $this->hand(new OutboundMessage(
+            id: $row->id,
+            channel: $row->channel,
+            to: $row->recipient_address,
+            body: (string) $row->rendered_body,
+            subject: $row->rendered_subject,
+            senderId: $row->sms_sender_id,
+            template: OutboundMessage::template($row->whatsapp_template ?? null),
+        ));
+
+        DB::connection('worker')->select(
+            'select mark_notification(?, ?, ?, ?, ?, ?)',
+            [$row->id, $result->ok ? 'true' : 'false', $provider, $result->providerMessageId, $result->error, $result->cost]
+        );
+
+        return $result;
     }
 
     /**

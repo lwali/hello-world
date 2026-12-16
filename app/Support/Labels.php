@@ -196,6 +196,12 @@ class Labels
         'delivered' => 'Delivered', 'failed' => 'Failed', 'cancelled' => 'Cancelled',
     ];
 
+    /** What became of a receipt message, as the list shows it (v_receipt_messages, part 55). */
+    public const RECEIPT_MESSAGE_STATE = [
+        'held' => 'Held until the day is closed', 'waiting' => 'Waiting to be sent', 'sending' => 'Being sent', 'sent' => 'Sent, no delivery report yet',
+        'delivered' => 'Delivered', 'not_delivered' => 'Not delivered', 'failed' => 'Failed', 'cancelled' => 'Cancelled',
+    ];
+
     public const CHANNEL = ['sms' => 'SMS', 'email' => 'Email', 'whatsapp' => 'WhatsApp'];
 
     /** Why someone stays as they are when receipt SMS is switched on for many (receipt_sms_audience, part 52). */
