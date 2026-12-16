@@ -121,7 +121,7 @@ class MemberSheetTest extends TestCase
         $this->assertSame(1, $owner->table('marriages')->count());
 
         // and the people are found from the People screen
-        $this->signedIn('teller1')->get('/people?q=kimaro')->assertOk()->assertSee('Daudi Kimaro')->assertSee('Kimaro family');
+        $this->signedIn('clerk')->get('/people?q=kimaro')->assertOk()->assertSee('Daudi Kimaro')->assertSee('Kimaro family');
     }
 
     public function test_a_file_that_is_not_the_template_is_turned_away(): void

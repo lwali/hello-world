@@ -67,8 +67,9 @@ class Phase8TransfersTest extends TestCase
             ->assertSee('Membership transfers')->assertSee('Start a transfer')->assertSee('Second Church (demo)')
             ->assertDontSee('Mikocheni SDA (demo)</option>', false);
 
-        // a teller reads people, so reads the list, but starts nothing
-        $this->signedIn('teller1')->get('/member-transfers')->assertOk()->assertDontSee('Start a transfer');
+        // a pastor reads people, so reads the list, but starts nothing; a teller does not open it
+        $this->signedIn('pastor')->get('/member-transfers')->assertOk()->assertDontSee('Start a transfer');
+        $this->signedIn('teller1')->get('/member-transfers')->assertForbidden();
         $anyone = $this->person(Demo::CHURCH_A, 'Tito', 'Teller-'.Str::random(5));
         $this->refused('teller1', Demo::CHURCH_A, 'request_transfer_out', [$anyone, Demo::CHURCH_B, null], 'You do not have permission to start a membership transfer');
 

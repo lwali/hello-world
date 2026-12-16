@@ -38,7 +38,7 @@
             @if ($current)
                 <div class="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                     <div>
-                        <a class="link font-medium" href="{{ route('people.show', $current->person_id) }}">{{ $current->member_name }}</a>
+                        <x-person-link :id="$current->person_id" class="font-medium">{{ $current->member_name }}</x-person-link>
                         <span class="text-sm text-slate-500">{{ $current->member_number }} {{ $current->phone_mobile }}</span>
                         <div class="text-xs text-slate-500">{{ $current->assigned_to ? __('Followed up by :name', ['name' => $current->assigned_to_name]) : __('Nobody has taken it: the whole office answers') }}</div>
                     </div>

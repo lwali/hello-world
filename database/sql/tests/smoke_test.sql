@@ -3980,4 +3980,16 @@ ROLLBACK TO s52;
 \set ON_ERROR_STOP 1
 ROLLBACK;
 RESET ROLE;
+\echo '=== part 53: the teller does not open the members, and still finds and adds a giver'
+BEGIN;
+SELECT count(*) AS tellers_with_members FROM role_permissions rp JOIN roles r ON r.id = rp.role_id AND r.church_id = rp.church_id
+ WHERE r.is_system AND r.name = 'Receiver / Teller' AND rp.permission_code = 'members.view';                       -- 0
+SET LOCAL ROLE tester;
+SET LOCAL app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET LOCAL app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT has_permission('members.view') AS opens_members, has_permission('receipts.create') AS issues_receipts;   -- f, t
+SELECT add_giver('Part', 'Fiftythree', '+255755530001') IS NOT NULL AS added;                                  -- t
+SELECT count(*) AS found FROM search_people('fiftythree', 8);                                                  -- 1
+ROLLBACK;
+RESET ROLE;
 \echo '=== smoke test finished'

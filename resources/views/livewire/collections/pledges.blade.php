@@ -88,7 +88,7 @@
             <tbody>
                 @forelse ($pledges as $pledge)
                     <tr wire:key="p-{{ $pledge->id }}" class="{{ $pledge->status === 'cancelled' ? 'text-slate-400' : '' }}">
-                        <td>@if ($pledge->person_id) <a class="link" href="{{ route('people.show', $pledge->person_id) }}">{{ Labels::name($pledge) }}</a> <span class="text-slate-500">{{ $pledge->member_number }}</span>
+                        <td>@if ($pledge->person_id) <x-person-link :id="$pledge->person_id">{{ Labels::name($pledge) }}</x-person-link> <span class="text-slate-500">{{ $pledge->member_number }}</span>
                             @else {{ $pledge->household_name ?: $pledge->group_name }} @endif
                             @if ($pledge->notes) <div class="text-xs text-slate-500">{{ $pledge->notes }}</div> @endif</td>
                         <td>{{ $pledge->campaign_name }}

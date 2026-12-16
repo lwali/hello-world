@@ -18,7 +18,7 @@
             <tbody>
                 @forelse ($gifts as $gift)
                     <tr wire:key="g-{{ $gift->collection_id }}" data-test="gift-{{ $gift->status }}">
-                        <td><a class="link" href="{{ route('people.show', $gift->person_id) }}">{{ $gift->giver_name }}</a> <span class="text-slate-500">{{ $gift->member_number }}</span>
+                        <td><x-person-link :id="$gift->person_id">{{ $gift->giver_name }}</x-person-link> <span class="text-slate-500">{{ $gift->member_number }}</span>
                             @if ($gift->member_note) <div class="text-xs text-slate-500">{{ $gift->member_note }}</div> @endif</td>
                         <td class="whitespace-nowrap">{{ Labels::time($gift->submitted_at, $timezone) }}</td>
                         <td>{{ Labels::of('PAYMENT_METHOD', $gift->payment_method) }} <span class="font-medium">{{ $gift->payment_reference }}</span>

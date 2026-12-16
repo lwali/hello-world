@@ -8,6 +8,7 @@ use App\Livewire\Groups;
 use App\Livewire\Households;
 use App\Livewire\People;
 use Database\Seeders\DatabaseSeeder as Demo;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use Tests\Support\Phase1Data;
 use Tests\TestCase;
@@ -29,8 +30,8 @@ class PeopleScreensTest extends TestCase
         $this->get('/settings')->assertForbidden();
         $this->get('/platform/churches')->assertForbidden();
 
-        // a teller finds people but changes nothing
-        $this->signedIn('teller1')->get('/people')->assertOk()->assertSee('Grace Mushi')->assertDontSee('Add a person');
+        // a pastor finds people but changes nothing
+        $this->signedIn('pastor')->get('/people')->assertOk()->assertSee('Grace Mushi')->assertDontSee('Add a person');
         $this->get('/people/'.self::GRACE)->assertOk()->assertDontSee('Record an event');
         $this->get('/people/new')->assertForbidden();
         $this->get('/people/load')->assertForbidden();
@@ -39,6 +40,13 @@ class PeopleScreensTest extends TestCase
 
         // another church's person is not there at all
         $this->get('/people/'.self::NEEMA)->assertNotFound();
+
+        // the members are not the teller's to open (part 53): no menu entry, no screen
+        $this->signedIn('teller1')->get('/')->assertOk()->assertDontSee(route('people.index'))->assertDontSee(route('households.index'))
+            ->assertDontSee(route('groups.index'))->assertDontSee(route('member-transfers'));
+        foreach (['/people', '/people/'.self::GRACE, '/people/'.self::GRACE.'/statement', '/households', '/groups', '/member-transfers'] as $address) {
+            $this->get($address)->assertForbidden();
+        }
     }
 
     public function test_a_person_is_found_by_part_of_a_name_a_phone_or_a_member_number(): void
@@ -46,7 +54,7 @@ class PeopleScreensTest extends TestCase
         $this->owner()->update("update people set member_number = 'T-012' where id = ?", [self::BARAKA]);
 
         try {
-            $this->onScreen('teller1', function () {
+            $this->onScreen('pastor', function () {
                 Livewire::test(People\Index::class)->set('query', 'gra mus')->assertSee('Grace Mushi')->assertDontSee('Baraka');
                 Livewire::test(People\Index::class)->set('query', '0712 000 001')->assertSee('Grace Mushi')->assertDontSee('Baraka');
                 Livewire::test(People\Index::class)->set('query', 't-012')->assertSee('Baraka')->assertDontSee('Grace');
@@ -189,10 +197,10 @@ class PeopleScreensTest extends TestCase
         $this->assertSame('+255754000111', $owner->table('notification_contacts')->where('subject_person_id', self::BARAKA)->value('address'));
     }
 
-    public function test_the_database_refuses_a_teller_even_when_the_screen_is_gone_around(): void
+    public function test_the_database_refuses_a_reader_even_when_the_screen_is_gone_around(): void
     {
         // the actions are called directly, as a forged request would
-        $this->onScreen('teller1', function () {
+        $this->onScreen('pastor', function () {
             Livewire::test(People\Show::class, ['person' => self::GRACE])
                 ->call('archive', true)
                 ->assertHasErrors('database')
@@ -237,8 +245,11 @@ class PeopleScreensTest extends TestCase
         } catch (DatabaseRefusal) {
         }
 
-        // the teller finds the visitor at once and sees the mark, but cannot confirm
-        $this->signedIn('teller1')->get('/people?q=mgeni')->assertOk()->assertSee('Mgeni Mpya')->assertSee('Visitor, to confirm');
+        // the teller finds the visitor at once at the desk
+        $this->assertSame([$visitor], array_column($this->asUser('teller1', fn () => DB::connection('staff')->select('select * from search_people(?, 8)', ['mgeni'])), 'person_id'));
+
+        // the pastor sees the mark, but cannot confirm
+        $this->signedIn('pastor')->get('/people?q=mgeni')->assertOk()->assertSee('Mgeni Mpya')->assertSee('Visitor, to confirm');
         $this->get('/people/'.$visitor)->assertOk()->assertSee('Added at the teller')->assertDontSee('Confirm this person');
 
         // the Clerk is told, opens the list, and confirms

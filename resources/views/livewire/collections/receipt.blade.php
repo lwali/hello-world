@@ -18,7 +18,7 @@
         <div class="card lg:col-span-2">
             <dl class="grid gap-x-6 gap-y-3 text-sm md:grid-cols-3">
                 <div><dt class="text-slate-500">{{ __('Giver') }}</dt>
-                    <dd>@if ($receipt->person_id) <a class="link" href="{{ route('people.show', $receipt->person_id) }}">{{ Labels::giver($receipt) }}</a> @else {{ Labels::giver($receipt) }} @endif
+                    <dd>@if ($receipt->person_id) <x-person-link :id="$receipt->person_id">{{ Labels::giver($receipt) }}</x-person-link> @else {{ Labels::giver($receipt) }} @endif
                         @if ($receipt->is_provisional) <span class="badge-amber">{{ __('Visitor, to confirm') }}</span> @endif</dd></div>
                 <div><dt class="text-slate-500">{{ __('Date received') }}</dt><dd>{{ Labels::date($receipt->receipt_date) }}</dd></div>
                 <div><dt class="text-slate-500">{{ __('Reported on Sabbath') }}</dt><dd>{{ Labels::date($receipt->report_date) }}</dd></div>
