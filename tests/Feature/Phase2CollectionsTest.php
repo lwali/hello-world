@@ -269,6 +269,47 @@ class Phase2CollectionsTest extends TestCase
         $this->assertSame(1, $this->owner()->table('receipts')->where('payment_reference_key', $code)->where('status', 'issued')->count());
     }
 
+    public function test_mobile_money_and_bank_receipts_stay_out_of_the_tellers_drawer(): void
+    {
+        $this->asUser('admin', function () {
+            foreach (['P54 M-Pesa till' => 'mobile_money', 'P54 Bank' => 'bank'] as $name => $kind) {
+                DB::connection('staff')->insert(
+                    'insert into money_accounts (church_id, name, kind, ledger_account_id, institution_name, account_number)
+                     select current_church_id(), ?, ?::money_account_kind_type, id, ?, ? from ledger_accounts where system_tag = ? on conflict do nothing',
+                    [$name, $kind, 'P54', 'P54'.$kind, $kind]
+                );
+            }
+        });
+        $kindOf = fn (string $id) => $this->owner()->table('money_accounts')->where('id', $id)->value('kind');
+        $before = $this->drawerBalance();
+
+        foreach (['mobile_money' => 'mobile_money', 'bank_transfer' => 'bank', 'cheque' => 'bank'] as $method => $kind) {
+            $code = 'P54'.strtoupper(uniqid());
+            $this->onScreen('teller1', function () use ($method, $kind, $kindOf, $code) {
+                // the teller has a drawer, and only changes how it was paid
+                $screen = Livewire::test(Collections\Desk::class)->assertSet('accountId', $this->account('Cash drawer 1'))->set('method', $method);
+                $this->assertSame($kind, $kindOf($screen->get('accountId')));
+                $this->assertNotContains($this->account('Cash drawer 1'), array_column($screen->viewData('accounts'), 'id'));
+
+                $screen->call('pick', self::GRACE)->set('lines.0.category', $this->category('TITHE'))->set('lines.0.amount', '2500')
+                    ->set('reference', $code)->call('issue')->assertHasNoErrors();
+
+                // the drawer named by hand is refused by the database
+                $screen->call('pick', self::GRACE)->set('accountId', $this->account('Cash drawer 1'))->set('reference', $code.'X')
+                    ->set('lines.0.category', $this->category('TITHE'))->set('lines.0.amount', '2500')
+                    ->call('issue')->assertHasErrors('database')->assertSee('Only cash is received into Cash drawer 1');
+
+                // and back to cash, back to the drawer
+                $screen->set('method', 'cash')->assertSet('accountId', $this->account('Cash drawer 1'));
+            });
+            $receipt = $this->owner()->table('receipts')->where('payment_reference', $code)->first();
+            $this->assertSame($kind, $kindOf($receipt->money_account_id));
+            $this->assertNull($receipt->batch_id);
+        }
+
+        $this->assertEquals($before, $this->drawerBalance());
+    }
+
     public function test_a_void_is_asked_for_by_one_person_and_decided_by_another(): void
     {
         $wrong = $this->issue('teller1', [['TITHE', '9000']]);
@@ -368,11 +409,11 @@ class Phase2CollectionsTest extends TestCase
             Livewire::test(Collections\QuickDesk::class)->assertSee($batch->label);
         });
 
-        // money that is not cash joins the batch of the teller's own drawer
+        // money that is not cash is not in the drawer, so it joins no batch of the drawer (part 54)
         $mobile = $this->owner()->table('money_accounts')->where('church_id', Demo::CHURCH_A)->whereIn('kind', ['mobile_money', 'bank'])->where('is_active', true)->exists();
         if ($mobile) {
             $sent = $this->issue('teller1', [['TITHE', '900']], self::GRACE, ['method' => 'mobile_money', 'reference' => 'P49'.strtoupper(uniqid())]);
-            $this->assertSame($batch->id, $this->receipt($sent)->batch_id);
+            $this->assertNull($this->receipt($sent)->batch_id);
         }
 
         // a refused receipt opens nothing, and once a batch is counted the next receipt opens a new one, numbered

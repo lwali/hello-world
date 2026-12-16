@@ -44,7 +44,7 @@ class Desk extends Component
 
     public string $g_gender = '';
 
-    /** Empty: the batch of the reporting Sabbath, chosen by the database (part 49). Otherwise one opened by hand. */
+    /** Empty: the batch of the reporting Sabbath, chosen by the database (part 49), and none for a gift that is not cash (part 54). Otherwise one opened by hand. */
     public string $batchId = '';
 
     public string $method = 'cash';
@@ -137,15 +137,18 @@ class Desk extends Component
             ->all() ?: [$this->blankLine()];
     }
 
-    /** The money accounts this user may record a receipt of this kind into: the database's own answer. */
+    /**
+     * The money accounts this user may record a receipt of this kind into: the database's own answer.
+     * Mobile money is offered the mobile money account first, anything else that is not cash the bank.
+     */
     private function accounts(): array
     {
         return $this->db()->select(
             "select m.id, m.name, m.kind from money_accounts m
               where m.is_active and may_receive_into(m.id, ?::payment_method_type) is null
-              order by (m.custodian_user_id is not distinct from current_app_user_id()) desc,
+              order by (m.kind::text = ?) desc, (m.custodian_user_id is not distinct from current_app_user_id()) desc,
                        array_position(array['cash_drawer','safe','petty_cash','mobile_money','bank'], m.kind::text), m.name",
-            [$this->method]
+            [$this->method, ['cash' => '', 'mobile_money' => 'mobile_money'][$this->method] ?? 'bank']
         );
     }
 
@@ -173,8 +176,10 @@ class Desk extends Component
             : $this->db()->table('collection_batches')->where('id', $this->batchId)->where('status', 'open')->first();
     }
 
+    /** Another way of paying goes to its own account, not to the one left from the giver before. */
     public function updatedMethod(): void
     {
+        $this->accountId = '';
         $this->chooseAccount();
     }
 
