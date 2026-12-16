@@ -126,6 +126,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/sabbaths', Collections\Sabbaths::class)->name('sabbaths');
         Route::get('/pledges', Collections\Pledges::class)->name('pledges');
         Route::get('/settings/messages', Settings\Messages::class)->name('settings.messages');
+        Route::get('/receipt-messages', Messages\ReceiptMessages::class)->name('receipt-messages');
         Route::get('/bulk-sms', Messages\BulkSms::class)->name('bulk-sms');
         Route::get('/bulk-sms/template', function () {
             $path = tempnam(sys_get_temp_dir(), 'phones');

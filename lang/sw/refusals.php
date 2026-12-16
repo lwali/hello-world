@@ -862,6 +862,7 @@ return [
     // ---- receipt messages by SMS for many people (part 52) ---------------------------------------------------------
     'Choose everyone, the members or some groups' => 'Chagua watu wote, washiriki au baadhi ya vikundi',
     'Choose at least one group' => 'Chagua angalau kikundi kimoja',
+    'send the waiting messages' => 'kutuma jumbe zinazosubiri',
     'change how receipt messages come' => 'kubadilisha namna jumbe za risiti zinavyotumwa',
 
     'add or change an account' => 'kuongeza au kubadilisha akaunti',
