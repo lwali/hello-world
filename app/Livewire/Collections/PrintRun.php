@@ -39,11 +39,16 @@ class PrintRun extends Component
         abort_unless($run->requested_by === $this->userId() || $run->teller_user_id === $this->userId() || $this->allowed('tellers.supervise'), 403);
 
         $church = $db->table('churches as c')->leftJoin('organizations as o', 'o.id', '=', 'c.conference_id')
-            ->where('c.id', $this->churchId())->first(['c.name', 'c.phone', 'c.timezone', 'o.name as conference']);
+            ->where('c.id', $this->churchId())->first(['c.name', 'c.timezone', 'o.name as conference']);
+
+        $items = $db->table('v_receipt_print_items')->where('run_id', $run->id)->orderBy('seq')->get();
 
         return view('livewire.collections.print-run', [
             'run' => $run,
-            'items' => $db->table('v_receipt_print_items')->where('run_id', $run->id)->orderBy('seq')->get(),
+            'items' => $items,
+            // each share of a split offering is a line of its own
+            'shares' => $db->table('v_receipt_line_shares')->whereIn('receipt_id', $items->pluck('receipt_id'))
+                ->orderBy('line_no')->orderBy('share_no')->get()->groupBy('receipt_id'),
             'church' => $church,
             'footer' => json_decode((string) $db->table('church_settings')->where('key', 'receipt.footer')->value('value'), true),
             // the slips are for the givers, so they are in the church's language, not the teller's

@@ -607,6 +607,19 @@ SELECT create_receipt_print_run(p_closure_id => :'closure_t2', p_printer_name =>
 SELECT run_number, selection, receipts_count FROM receipt_print_runs WHERE id = :'run_1';
 SELECT seq, copy_number, is_reprint, receipt_number, journal_entry_number, member_number, giver_name, lines, total_amount
 FROM v_receipt_print_items WHERE run_id = :'run_1' ORDER BY seq;
+\echo '--- a receipt share by share: R11, a combined offering of 500, prints as its 58% and its 42% (290 and 210)'
+SELECT line_no, share_no, shares_count, category_code, fund_code, trim_scale(percentage) AS pct, amount, line_amount
+FROM v_receipt_line_shares WHERE receipt_id = '00000000-0000-0000-0000-000000000f11' ORDER BY line_no, share_no;
+DO $$ BEGIN                                                                       -- every issued receipt's shares are what the ledger holds
+    IF EXISTS (
+        SELECT 1 FROM receipts r WHERE r.status <> 'draft'
+           AND (SELECT jsonb_agg(jsonb_build_array(s.fund_id, s.amount) ORDER BY s.line_no, s.share_no)
+                  FROM v_receipt_line_shares s WHERE s.receipt_id = r.id)
+               IS DISTINCT FROM
+               (SELECT jsonb_agg(jsonb_build_array(l.fund_id, l.credit) ORDER BY l.line_no)
+                  FROM journal_lines l WHERE l.entry_id = r.journal_entry_id AND l.credit > 0)
+    ) THEN RAISE EXCEPTION 'the shares on a receipt differ from what was posted'; END IF;
+END $$;
 \set ON_ERROR_STOP 0
 SELECT create_receipt_print_run(p_closure_id => :'closure_t2');                  -- already printed: must ERROR
 SELECT create_receipt_print_run(p_closure_id => :'closure_t2', p_include_printed => true);   -- reprint without reason: must ERROR
