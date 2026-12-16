@@ -14,7 +14,7 @@
 return [
     ['label' => 'Home', 'route' => 'home'],
 
-    ['group' => 'Members', 'label' => 'People', 'permission' => 'members.view', 'route' => 'people.index', 'active' => 'people.*'],
+    ['group' => 'Members', 'label' => 'People', 'permission' => 'members.view', 'route' => 'people.index', 'active' => ['people.index', 'people.create', 'people.import', 'people.show', 'people.edit', 'people.statement']],
     ['group' => 'Members', 'label' => 'Households', 'permission' => 'members.view', 'route' => 'households.index', 'active' => 'households.*'],
     ['group' => 'Members', 'label' => 'Groups', 'permission' => 'members.view', 'route' => 'groups.index', 'active' => 'groups.*'],
     ['group' => 'Members', 'label' => 'Membership transfers', 'permission' => 'members.view|members.manage', 'route' => 'member-transfers'],
@@ -56,6 +56,7 @@ return [
 
     ['group' => 'Member app and messages', 'label' => 'Chat with members', 'permission' => 'members.chat', 'route' => 'member-chat'],
     ['group' => 'Member app and messages', 'label' => 'Member app sign-ups', 'permission' => 'members.portal', 'route' => 'member-signups'],
+    ['group' => 'Member app and messages', 'label' => 'Receipt SMS for many people', 'permission' => 'members.manage|notifications.manage', 'route' => 'people.receipt-sms'],
     ['group' => 'Member app and messages', 'label' => 'SMS to many people', 'permission' => 'sms.bulk', 'route' => 'bulk-sms'],
     ['group' => 'Member app and messages', 'label' => 'Message wording', 'permission' => 'notifications.templates', 'route' => 'settings.messages'],
 

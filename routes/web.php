@@ -94,6 +94,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/people', People\Index::class)->name('people.index');
         Route::get('/people/new', People\Form::class)->name('people.create');
         Route::get('/people/load', People\Import::class)->name('people.import');
+        Route::get('/people/receipt-sms', People\ReceiptSms::class)->name('people.receipt-sms');
         Route::get('/people/load/template', function () {
             $path = tempnam(sys_get_temp_dir(), 'members');
             MemberSheet::write($path);

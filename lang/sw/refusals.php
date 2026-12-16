@@ -859,5 +859,10 @@ return [
     'A share of the giving "%" is recorded on account % (%); change its shares first' => 'Mgawo wa aina ya matoleo "%1" hurekodiwa kwenye akaunti %2 (%3); badilisha mgawanyo wake kwanza',
     'The money account % is kept on account % (%); it stays in use' => 'Akaunti ya fedha %1 hutunzwa kwenye akaunti %2 (%3); inaendelea kutumika',
     'The expense category % is recorded on account % (%); change the category first' => 'Aina ya matumizi %1 hurekodiwa kwenye akaunti %2 (%3); badilisha aina hiyo kwanza',
+    // ---- receipt messages by SMS for many people (part 52) ---------------------------------------------------------
+    'Choose everyone, the members or some groups' => 'Chagua watu wote, washiriki au baadhi ya vikundi',
+    'Choose at least one group' => 'Chagua angalau kikundi kimoja',
+    'change how receipt messages come' => 'kubadilisha namna jumbe za risiti zinavyotumwa',
+
     'add or change an account' => 'kuongeza au kubadilisha akaunti',
 ];
