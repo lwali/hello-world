@@ -128,7 +128,8 @@ class Desk extends Component
         if ($old->person_id) {
             $this->pick($old->person_id);
         }
-        $this->method = $old->payment_method;
+        // a cheque, card or other receipt from before is corrected as one through the bank
+        $this->method = isset(Labels::RECEIPT_METHOD[$old->payment_method]) ? $old->payment_method : 'bank_transfer';
         $this->accountId = $old->money_account_id;
         $this->reference = (string) $old->payment_reference;
         $this->referenceDate = (string) $old->payment_reference_date;
@@ -287,7 +288,7 @@ class Desk extends Component
             'payerType' => [Rule::in(['person', 'anonymous', 'external'])],
             'pickedId' => [Rule::requiredIf($this->payerType === 'person')],
             'payerName' => [Rule::requiredIf($this->payerType === 'external'), 'nullable', 'string', 'max:120'],
-            'method' => [Rule::in(array_keys(Labels::PAYMENT_METHOD))],
+            'method' => [Rule::in(array_keys(Labels::RECEIPT_METHOD))],
             'accountId' => 'required|uuid',
             'receiptDate' => 'required|date',
             'referenceDate' => 'nullable|date',

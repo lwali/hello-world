@@ -117,6 +117,12 @@ class Labels
         'cheque' => 'Cheque', 'card' => 'Card', 'other' => 'Other',
     ];
 
+    /**
+     * The ways of paying a teller can choose on a new receipt: cash, mobile money or the bank.
+     * PAYMENT_METHOD keeps the rest, for receipts already issued and for paying out.
+     */
+    public const RECEIPT_METHOD = ['cash' => 'Cash', 'mobile_money' => 'Mobile money', 'bank_transfer' => 'Bank'];
+
     /** One word per idea (the glossary in the database README). */
     public const RECEIPT_STATUS = [
         'draft' => 'Draft', 'issued' => 'Issued', 'void_requested' => 'Waiting for approval', 'voided' => 'Voided',

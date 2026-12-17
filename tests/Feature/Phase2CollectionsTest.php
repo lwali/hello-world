@@ -283,7 +283,7 @@ class Phase2CollectionsTest extends TestCase
         $kindOf = fn (string $id) => $this->owner()->table('money_accounts')->where('id', $id)->value('kind');
         $before = $this->drawerBalance();
 
-        foreach (['mobile_money' => 'mobile_money', 'bank_transfer' => 'bank', 'cheque' => 'bank'] as $method => $kind) {
+        foreach (['mobile_money' => 'mobile_money', 'bank_transfer' => 'bank'] as $method => $kind) {
             $code = 'P54'.strtoupper(uniqid());
             $this->onScreen('teller1', function () use ($method, $kind, $kindOf, $code) {
                 // the teller has a drawer, and only changes how it was paid
@@ -308,6 +308,15 @@ class Phase2CollectionsTest extends TestCase
         }
 
         $this->assertEquals($before, $this->drawerBalance());
+
+        // paid by is cash, mobile money or bank: a cheque, a card or another way is not offered, and not taken
+        $this->onScreen('teller1', function () {
+            foreach (['cheque', 'card', 'other'] as $gone) {
+                Livewire::test(Collections\Desk::class)->assertDontSeeHtml('<option value="'.$gone.'"')
+                    ->set('method', $gone)->call('pick', self::GRACE)->set('lines.0.category', $this->category('TITHE'))
+                    ->set('lines.0.amount', '2500')->set('reference', 'P56'.strtoupper(uniqid()))->call('issue')->assertHasErrors('method');
+            }
+        });
     }
 
     public function test_a_void_is_asked_for_by_one_person_and_decided_by_another(): void
