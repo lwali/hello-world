@@ -27,5 +27,6 @@
             <p class="truncate rounded border border-slate-200 bg-slate-50 px-2 py-1.5 text-sm text-slate-700" data-test="automatic-batch">{{ $automaticBatch ?? __('No batch') }}</p>
         </div>
     @endif
-    <x-input label="Date received" name="receiptDate" type="date" max="{{ $today }}" live tabindex="-1" />
+    {{-- not on or before a closed Sabbath, nor on an earlier day this teller has closed (part 57) --}}
+    <x-input label="Date received" name="receiptDate" type="date" min="{{ $earliestDate }}" max="{{ $today }}" live tabindex="-1" />
 </div>

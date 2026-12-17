@@ -139,6 +139,10 @@ class QuickDesk extends Desk
             'extras.*.amount.regex' => __('Write the amount as a number, such as 5000 or 5,000.50.'),
         ]);
 
+        if (! $this->dateIsOpen()) {
+            return;
+        }
+
         $lines = [];
 
         foreach (['TITHE' => 'tithe', 'COMBINED' => 'offering', 'BUDGET' => 'budget'] as $code => $box) {

@@ -3,6 +3,16 @@
 -- Creates roles "tester", "worker" and "member_tester". Lines marked must ERROR are expected to fail.
 \set ON_ERROR_STOP 1
 \pset footer off
+-- The test plays earlier days (28 November, 5 and 6 December 2026) one after another. Where a step
+-- needs one of them to be today (a teller receiving again after closing the day, part 57), the check
+-- of the date received alone is told so: ALTER FUNCTION receipt_date_refusal ... SET smoke.today.
+-- Everywhere else, and for every other rule, today is the real day. Only this test has that setting.
+CREATE OR REPLACE FUNCTION church_today(p_church_id uuid DEFAULT current_church_id())
+RETURNS date LANGUAGE sql STABLE AS $$
+    SELECT coalesce(nullif(current_setting('smoke.today', true), '')::date,
+                    (SELECT (now() AT TIME ZONE c.timezone)::date FROM churches c WHERE c.id = p_church_id),
+                    current_date)
+$$;
 -- ---------- platform setup (superuser) ----------
 INSERT INTO organizations (id, level, name, short_name) VALUES
  ('00000000-0000-0000-0000-0000000000c1', 'conference', 'South-East Conference', 'SEC');
@@ -593,12 +603,32 @@ SELECT create_receipt_print_run('2026-12-05', '2026-12-05');                    
 SELECT close_teller_day('2026-12-05', p_counted_cash => 3000) AS released;       -- counted what the drawer should hold
 SELECT id AS closure_t2 FROM teller_day_closures WHERE teller_user_id = current_app_user_id() \gset
 SELECT receipts_count, receipts_total, cash_total, non_cash_total FROM teller_day_closures WHERE id = :'closure_t2';
--- R11: Grace gives again after the close (500 cash): it is not in the closed window
+-- R11: Grace gives again after the close (500 cash): it is not in the closed window.
+-- Still the same day, so the closed day takes it (part 57); on a later day it would be refused.
+SELECT current_user AS smoke_role \gset
+RESET ROLE;
+ALTER FUNCTION receipt_date_refusal(date, uuid) SET smoke.today = '2026-12-05';
+SET ROLE :"smoke_role";
 INSERT INTO receipts (id, church_id, receipt_date, money_account_id, payer_type, person_id, total_amount)
 VALUES ('00000000-0000-0000-0000-000000000f11', current_church_id(), '2026-12-05', '00000000-0000-0000-0000-0000000000d5', 'person', '00000000-0000-0000-0000-000000000e01', 500);
 INSERT INTO receipt_lines (church_id, receipt_id, line_no, category_id, amount)
 SELECT current_church_id(), '00000000-0000-0000-0000-000000000f11', 1, id, 500 FROM giving_categories WHERE code = 'COMBINED';
 SELECT post_receipt('00000000-0000-0000-0000-000000000f11') AS r11;
+RESET ROLE;
+ALTER FUNCTION receipt_date_refusal(date, uuid) RESET smoke.today;
+SET ROLE :"smoke_role";
+\echo '--- part 57: on a later day the teller cannot date a receipt on the day already closed'
+SELECT receipt_date_refusal('2026-12-05') AS refused_on_a_later_day;            -- A receipt cannot be dated 2026-12-05: you have already closed that day ...
+DO $$ BEGIN
+    IF receipt_date_refusal('2026-12-05') IS NULL OR receipt_date_refusal('2026-12-04') IS NOT NULL
+       OR receipt_date_refusal(church_today()) IS NOT NULL THEN
+        RAISE EXCEPTION 'part 57: a closed earlier day must be refused, and a day never closed and today allowed';
+    END IF;
+END $$;
+\set ON_ERROR_STOP 0
+INSERT INTO receipts (church_id, receipt_date, money_account_id, payer_type, person_id, total_amount)
+VALUES (current_church_id(), '2026-12-05', '00000000-0000-0000-0000-0000000000d5', 'person', '00000000-0000-0000-0000-000000000e01', 100);   -- closed day: must ERROR
+\set ON_ERROR_STOP 1
 SELECT receipts_count, collected, since_last_close_count, since_last_close_total, times_closed
 FROM teller_closing_position('2026-12-05');                                       -- 4 / 8,500 / 1 / 500 / 1
 
@@ -854,11 +884,18 @@ SELECT verify_member_collection(:'mc_baraka', '00000000-0000-0000-0000-000000000
 UPDATE member_collections SET status = 'verified', receipt_id = '00000000-0000-0000-0000-000000000f01',
        correction_reason = 'x' WHERE id = :'mc_baraka';                              -- Baraka's receipt 1 from before, not this cash: must ERROR
 \set ON_ERROR_STOP 1
+SELECT current_user AS smoke_role \gset
+RESET ROLE;
+ALTER FUNCTION receipt_date_refusal(date, uuid) SET smoke.today = '2026-12-06';   -- still 6 December, the day the teller closed above
+SET ROLE :"smoke_role";
 SELECT verify_member_collection(:'mc_baraka', '00000000-0000-0000-0000-0000000000d5', p_receipt_date => '2026-12-06',
     p_lines => jsonb_build_array(
         jsonb_build_object('category_id', (SELECT id FROM giving_categories WHERE code = 'TITHE'), 'amount', 200),
         jsonb_build_object('category_id', (SELECT id FROM giving_categories WHERE code = 'SS'),    'amount', 200)),
     p_correction_reason => 'The envelope held 400, not 500') AS baraka_receipt;
+RESET ROLE;
+ALTER FUNCTION receipt_date_refusal(date, uuid) RESET smoke.today;
+SET ROLE :"smoke_role";
 SELECT giver_name, total_amount AS entered, received_amount, correction_reason, receipt_number IS NOT NULL AS has_receipt
 FROM v_member_collections WHERE collection_id = :'mc_baraka';
 RESET ROLE;
@@ -952,6 +989,10 @@ SELECT conversation_id AS john_conv FROM v_member_inbox WHERE member_name = 'Joh
 SELECT sender_kind, body FROM v_member_messages m JOIN v_member_inbox i USING (conversation_id)
 WHERE i.member_name = 'Grace Otieno' ORDER BY m.created_at;
 \echo '--- the teller records the receipt from John''s message; the chat gets the receipt number'
+SELECT current_user AS smoke_role \gset
+RESET ROLE;
+ALTER FUNCTION receipt_date_refusal(date, uuid) SET smoke.today = '2026-12-06';
+SET ROLE :"smoke_role";
 INSERT INTO receipts (id, church_id, receipt_date, money_account_id, payer_type, person_id, total_amount,
                       payment_method, payment_reference, member_message_id)
 VALUES ('00000000-0000-0000-0000-000000000f20', current_church_id(), '2026-12-06', '00000000-0000-0000-0000-0000000000d6',
@@ -959,6 +1000,9 @@ VALUES ('00000000-0000-0000-0000-000000000f20', current_church_id(), '2026-12-06
 INSERT INTO receipt_lines (church_id, receipt_id, line_no, category_id, amount)
 SELECT current_church_id(), '00000000-0000-0000-0000-000000000f20', 1, id, 15000 FROM giving_categories WHERE code = 'TITHE';
 SELECT post_receipt('00000000-0000-0000-0000-000000000f20') AS john_receipt;
+RESET ROLE;
+ALTER FUNCTION receipt_date_refusal(date, uuid) RESET smoke.today;
+SET ROLE :"smoke_role";
 SELECT reply_to_member(:'john_conv', 'Asante John, tumepokea zaka yako.', p_receipt_id => '00000000-0000-0000-0000-000000000f20') IS NOT NULL AS replied;
 SELECT mark_member_conversation_read(:'john_conv');
 SELECT set_member_conversation(:'john_conv', 'resolved');
@@ -1137,12 +1181,19 @@ FROM v_sabbath_reports WHERE report_date <= '2026-12-05' ORDER BY report_date;
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';   -- teller
 INSERT INTO collection_batches (id, church_id, batch_date, label, money_account_id)
 VALUES ('00000000-0000-0000-0000-0000000000b9', current_church_id(), '2026-12-05', 'Sabbath 5 Dec, afternoon', '00000000-0000-0000-0000-0000000000d5');
+SELECT current_user AS smoke_role \gset
+RESET ROLE;
+ALTER FUNCTION receipt_date_refusal(date, uuid) SET smoke.today = '2026-12-05';   -- the afternoon of the Sabbath the teller closed earlier
+SET ROLE :"smoke_role";
 INSERT INTO receipts (id, church_id, receipt_date, batch_id, money_account_id, payer_type, payer_name, total_amount)
 VALUES ('00000000-0000-0000-0000-000000005a01', current_church_id(), '2026-12-05', '00000000-0000-0000-0000-0000000000b9',
         '00000000-0000-0000-0000-0000000000d5', 'anonymous', 'Afternoon plate', 3000);
 INSERT INTO receipt_lines (church_id, receipt_id, line_no, category_id, amount)
 SELECT current_church_id(), '00000000-0000-0000-0000-000000005a01', 1, id, 3000 FROM giving_categories WHERE code = 'COMBINED';
 SELECT post_receipt('00000000-0000-0000-0000-000000005a01') IS NOT NULL AS afternoon_plate;
+RESET ROLE;
+ALTER FUNCTION receipt_date_refusal(date, uuid) RESET smoke.today;
+SET ROLE :"smoke_role";
 SELECT report_date FROM receipts WHERE id = '00000000-0000-0000-0000-000000005a01';   -- 2026-12-05
 \set ON_ERROR_STOP 0
 SELECT close_sabbath('2026-12-05');                                                   -- teller: must ERROR
@@ -1169,11 +1220,26 @@ SELECT close_sabbath('2026-11-28');                                             
 \set ON_ERROR_STOP 1
 SELECT last_closed_sabbath() AS last_closed, sabbath_is_closed(current_church_id(), '2026-11-28') AS nov_28_closed;
 
-\echo '--- after the close: a late envelope dated Sabbath 5 Dec, and a Wednesday gift, both go to 12 Dec'
+\echo '--- after the close: nothing is dated on or before the closed Sabbath (part 57)'
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT earliest_receipt_date() AS earliest_date, receipt_date_refusal('2026-12-02') AS a_wednesday_before;   -- 2026-12-06, A receipt cannot be dated 2026-12-02: the report for Sabbath 2026-12-05 is closed ...
+DO $$ BEGIN
+    IF earliest_receipt_date() <> '2026-12-06' OR receipt_date_refusal('2026-12-05') IS NULL
+       OR receipt_date_refusal('2026-12-02') IS NULL OR receipt_date_refusal('2026-11-20') IS NULL
+       OR receipt_date_refusal('2026-12-09') IS NOT NULL THEN
+        RAISE EXCEPTION 'part 57: a date on or before the closed Sabbath must be refused, and a later one allowed';
+    END IF;
+END $$;
+\set ON_ERROR_STOP 0
+INSERT INTO receipts (church_id, receipt_date, money_account_id, payer_type, person_id, total_amount)
+VALUES (current_church_id(), '2026-12-05', '00000000-0000-0000-0000-0000000000d5', 'person', '00000000-0000-0000-0000-000000000e01', 700);   -- the closed Sabbath: must ERROR
+INSERT INTO receipts (church_id, receipt_date, money_account_id, payer_type, person_id, total_amount)
+VALUES (current_church_id(), '2026-12-02', '00000000-0000-0000-0000-0000000000d5', 'person', '00000000-0000-0000-0000-000000000e03', 800);   -- the Wednesday before it: must ERROR
+\set ON_ERROR_STOP 1
+\echo '--- a late envelope recorded on Tuesday 8 Dec, and a Wednesday 9 Dec gift, both go to 12 Dec'
 INSERT INTO receipts (id, church_id, receipt_date, money_account_id, payer_type, person_id, total_amount) VALUES
- ('00000000-0000-0000-0000-000000005a02', current_church_id(), '2026-12-05', '00000000-0000-0000-0000-0000000000d5', 'person', '00000000-0000-0000-0000-000000000e01', 700),
- ('00000000-0000-0000-0000-000000005a03', current_church_id(), '2026-12-02', '00000000-0000-0000-0000-0000000000d5', 'person', '00000000-0000-0000-0000-000000000e03', 800);
+ ('00000000-0000-0000-0000-000000005a02', current_church_id(), '2026-12-08', '00000000-0000-0000-0000-0000000000d5', 'person', '00000000-0000-0000-0000-000000000e01', 700),
+ ('00000000-0000-0000-0000-000000005a03', current_church_id(), '2026-12-09', '00000000-0000-0000-0000-0000000000d5', 'person', '00000000-0000-0000-0000-000000000e03', 800);
 INSERT INTO receipt_lines (church_id, receipt_id, line_no, category_id, amount)
 SELECT current_church_id(), x.r::uuid, 1, c.id, x.amt
 FROM (VALUES ('00000000-0000-0000-0000-000000005a02', 'TITHE', 700),

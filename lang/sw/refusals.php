@@ -97,6 +97,8 @@ return [
     'Only the treasurer can report a receipt on a Sabbath other than %' => 'Ni Mhazini tu anayeweza kuripoti risiti kwenye Sabato isiyo ya %',
     'Give a reason for reporting this receipt on Sabbath % instead of %' => 'Eleza sababu ya kuripoti risiti hii Sabato ya %1 badala ya %2',
     'The report for Sabbath % is closed' => 'Taarifa ya Sabato ya % imefungwa',
+    'A receipt cannot be dated %: the report for Sabbath % is closed. Date it after that Sabbath' => 'Risiti haiwezi kuwekwa tarehe %1: taarifa ya Sabato ya %2 imefungwa. Iwekee tarehe ya baada ya Sabato hiyo',
+    'A receipt cannot be dated %: you have already closed that day. Date it today' => 'Risiti haiwezi kuwekwa tarehe %: umeshafunga siku hiyo. Iwekee tarehe ya leo',
     'The report for Sabbath % is closed; post to a later Sabbath or reopen it' => 'Taarifa ya Sabato ya % imefungwa; ingiza kwenye Sabato ya baadaye au ifungue tena',
     'Giving category % has no allocation rule for %' => 'Aina ya matoleo %1 haina kanuni ya mgawanyo kwa %2',
     'A cash receipt in batch % must go into the batch\'s own drawer (%)' => 'Risiti ya taslimu ya fungu %1 lazima iingie kwenye droo ya fungu hilo (%2)',
