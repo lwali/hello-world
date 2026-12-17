@@ -6,6 +6,7 @@ use App\Livewire\Concerns\PicksPeople;
 use App\Livewire\Concerns\PrintsReceipts;
 use App\Livewire\Concerns\StaffScreen;
 use App\Support\Labels;
+use App\Support\Language;
 use App\Support\Phone;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -189,6 +190,38 @@ class Desk extends Component
         $this->chooseAccount();
     }
 
+    /** Say at once when the day chosen is closed, before anything else is typed. */
+    public function updatedReceiptDate(): void
+    {
+        $this->resetErrorBag('receiptDate');
+        $this->dateIsOpen();
+    }
+
+    /**
+     * A receipt is not dated on or before a closed Sabbath, nor on an earlier day this
+     * teller has already closed (part 57). The database refuses it too; this says why
+     * beside the date. Returns false, with the reason shown, when the day is closed.
+     */
+    protected function dateIsOpen(): bool
+    {
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $this->receiptDate) || ! strtotime($this->receiptDate)) {
+            return true;       // not a date yet: validation says so on issue
+        }
+        if ($this->receiptDate > $this->today()) {
+            $this->addError('receiptDate', __('A receipt cannot be dated after today.'));
+
+            return false;
+        }
+        $why = $this->db()->scalar('select receipt_date_refusal(?::date)', [$this->receiptDate]);
+        if ($why !== null) {
+            $this->addError('receiptDate', Language::refusal($why));
+
+            return false;
+        }
+
+        return true;
+    }
+
     public function updatedPayerType(): void
     {
         $this->unpick();
@@ -305,6 +338,10 @@ class Desk extends Component
             'lines.*.amount.required' => __('Enter the amount.'),
             'lines.*.amount.regex' => __('Write the amount as a number, such as 5000 or 5,000.50.'),
         ]);
+
+        if (! $this->dateIsOpen()) {
+            return;
+        }
 
         $id = (string) Str::uuid();
         $number = null;
@@ -436,6 +473,8 @@ class Desk extends Component
             'picked' => $this->pickedId === null ? null : $db->table('people')->where('id', $this->pickedId)
                 ->first(['id', 'is_provisional', 'phone_mobile', 'membership_status']),
             'today' => $this->today(),
+            // the first day a receipt may be dated: the day after the last closed Sabbath
+            'earliestDate' => $db->scalar('select earliest_receipt_date()'),
             'currency' => $this->currency(),
             'total' => $this->total(),
             'canChooseSabbath' => $this->allowed('receipts.report_date'),

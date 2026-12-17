@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Livewire\Collections;
 use App\Livewire\Settings;
 use Database\Seeders\DatabaseSeeder as Demo;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -556,6 +557,58 @@ class Phase2CollectionsTest extends TestCase
         $this->assertSame('queued', $copy->status);
     }
 
+    public function test_a_receipt_is_not_dated_on_an_earlier_day_the_teller_has_closed(): void
+    {
+        $yesterday = date('Y-m-d', strtotime($this->today().' -1 day'));
+        $dayBefore = date('Y-m-d', strtotime($this->today().' -2 days'));
+        if ($this->owner()->scalar('select sabbath_is_closed(?, ?::date)', [Demo::CHURCH_A, $dayBefore])) {
+            $this->markTestSkipped('The last two days are in a closed Sabbath\'s week in this test database.');
+        }
+
+        // the teller closes yesterday (the cash is counted as the ledger has it)
+        $this->onScreen('teller1', fn () => Livewire::test(Collections\TellerDay::class)->set('date', $yesterday)
+            ->set('counted', number_format($this->drawerBalance(), 2, '.', ''))->call('close')->assertHasNoErrors());
+
+        $this->onScreen('teller1', function () use ($yesterday) {
+            $before = $this->owner()->table('receipts')->count();
+            Livewire::test(Collections\Desk::class)
+                ->set('receiptDate', $yesterday)->assertHasErrors('receiptDate')->assertSee('you have already closed that day')
+                ->call('pick', self::GRACE)
+                ->set('lines.0.category', $this->category('TITHE'))->set('lines.0.amount', '400')
+                ->call('issue')->assertHasErrors('receiptDate');
+            Livewire::test(Collections\QuickDesk::class)
+                ->set('receiptDate', $yesterday)->assertHasErrors('receiptDate')
+                ->call('pick', self::GRACE)->set('tithe', '400')
+                ->call('issue')->assertHasErrors('receiptDate');
+            $this->assertSame($before, $this->owner()->table('receipts')->count());
+
+            // a day after today is refused as well
+            Livewire::test(Collections\Desk::class)
+                ->set('receiptDate', date('Y-m-d', strtotime($this->today().' +1 day')))->assertHasErrors('receiptDate');
+        });
+
+        // the database refuses it when the screen is gone around
+        try {
+            $this->asUser('teller1', fn () => DB::connection('staff')->insert(
+                "insert into receipts (church_id, receipt_date, money_account_id, payer_type, person_id, total_amount)
+                 values (current_church_id(), ?, ?, 'person', ?, 400)",
+                [$yesterday, $this->account('Cash drawer 1'), self::GRACE]
+            ));
+            $this->fail('A receipt was dated on a day the teller had closed.');
+        } catch (QueryException $e) {
+            $this->assertStringContainsString('you have already closed that day', $e->getMessage());
+        }
+
+        // a day the teller never closed is still open to them, and so is the same day to another teller
+        $this->assertSame($dayBefore, $this->receipt($this->issue('teller1', [['TITHE', '400']], self::GRACE, ['receiptDate' => $dayBefore]))->receipt_date);
+        $this->assertNull($this->asUser('teller2', fn () => DB::connection('staff')->scalar('select receipt_date_refusal(?::date)', [$yesterday])));
+
+        // today stays open after it is closed: the teller receives again and closes again
+        $this->onScreen('teller1', fn () => Livewire::test(Collections\TellerDay::class)
+            ->set('counted', number_format($this->drawerBalance(), 2, '.', ''))->call('close')->assertHasNoErrors());
+        $this->assertSame($this->today(), $this->receipt($this->issue('teller1', [['TITHE', '500']]))->receipt_date);
+    }
+
     public function test_the_treasurer_closes_a_sabbath_once_the_batches_and_the_tellers_days_are_closed(): void
     {
         // the latest Sabbath that has come; today's receipts belong to the coming one
@@ -596,9 +649,38 @@ class Phase2CollectionsTest extends TestCase
         $this->assertSame('closed', $closure->status);
         $this->assertSame($this->userId('treasurer'), $closure->closed_by);
 
-        // a receipt dated that Sabbath now goes to the next one
-        $late = $this->issue('teller1', [['TITHE', '300']], self::GRACE, ['receiptDate' => $sabbath]);
+        // nothing is dated on or before the closed Sabbath any more (part 57): the screen says so at the date...
+        $this->onScreen('teller1', function () use ($sabbath) {
+            $before = $this->owner()->table('receipts')->count();
+            $desk = Livewire::test(Collections\Desk::class)
+                ->assertSeeHtml('min="'.date('Y-m-d', strtotime($sabbath.' +1 day')).'"')
+                ->set('receiptDate', $sabbath)->assertHasErrors('receiptDate')->assertSee('is closed. Date it after that Sabbath')
+                ->call('pick', self::GRACE)
+                ->set('lines.0.category', $this->category('TITHE'))->set('lines.0.amount', '300')
+                ->call('issue')->assertHasErrors('receiptDate');
+            $this->assertSame($before, $this->owner()->table('receipts')->count());
+
+            // ... a day earlier in that week is refused the same way, and a later day is not
+            $desk->set('receiptDate', date('Y-m-d', strtotime($sabbath.' -3 days')))->assertHasErrors('receiptDate')
+                ->set('receiptDate', $this->today())->assertHasNoErrors();
+        });
+
+        // ... and the database refuses it when the screen is gone around
+        try {
+            $this->asUser('teller1', fn () => DB::connection('staff')->insert(
+                "insert into receipts (church_id, receipt_date, money_account_id, payer_type, person_id, total_amount)
+                 values (current_church_id(), ?, ?, 'person', ?, 300)",
+                [$sabbath, $this->account('Cash drawer 1'), self::GRACE]
+            ));
+            $this->fail('A receipt was dated on a closed Sabbath.');
+        } catch (QueryException $e) {
+            $this->assertStringContainsString('A receipt cannot be dated '.$sabbath, $e->getMessage());
+        }
+
+        // the late envelope is dated the day it is recorded, and goes to the coming open Sabbath
+        $late = $this->issue('teller1', [['TITHE', '300']], self::GRACE);
         $next = date('Y-m-d', strtotime($sabbath.' +7 days'));
+        $this->assertSame($this->today(), $this->receipt($late)->receipt_date);
         $this->assertSame($next, $this->receipt($late)->report_date);
 
         // reopen (with a reason), move the forgotten envelope onto it, and close again
@@ -619,7 +701,8 @@ class Phase2CollectionsTest extends TestCase
         $this->countBatchOf($late);        // it stays in the batch it was received in, so that one is counted too
 
         $this->onScreen('treasurer', function () use ($sabbath) {
-            Livewire::test(Collections\TellerDay::class)->set('teller', $this->userId('teller1'))->set('date', $sabbath)
+            // the envelope was received today, so it is today the teller's day is closed for
+            Livewire::test(Collections\TellerDay::class)->set('teller', $this->userId('teller1'))->set('date', $this->today())
                 ->set('counted', number_format($this->drawerBalance(), 2, '.', ''))->call('close')->assertHasNoErrors();
             Livewire::test(Collections\Sabbaths::class)->call('close', $sabbath)->assertHasNoErrors();
         });
