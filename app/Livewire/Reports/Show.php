@@ -30,6 +30,11 @@ class Show extends Component
         abort_if($class === null, 404);
         abort_unless(collect($class::PERMISSIONS)->every(fn ($code) => $this->allowed($code)), 403);
         $this->key = $report;
+
+        // a report of the day opens on today unless the address names its dates
+        if ($class::DAILY && ! request()->has('from') && ! request()->has('to')) {
+            $this->from = $this->to = $this->today();
+        }
     }
 
     public function render()

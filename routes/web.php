@@ -176,6 +176,8 @@ Route::middleware('auth')->group(function () {
         Route::get('/reports', Reports\Index::class)->name('reports.index');
         Route::get('/reports/receipts', Reports\PrintReceipts::class)->name('reports.receipts');
         Route::get('/reports/{report}', Reports\Show::class)->name('reports.show');
+        // The teller's own daily collection (part 58), for the menu: a report like the others.
+        Route::redirect('/my-collection', '/reports/my-collection')->name('my-collection');
         Route::get('/reports/{report}/download/{format}', function (Request $request, string $report, string $format) {
             $class = Report::ALL[$report] ?? abort(404);
             abort_unless(collect($class::PERMISSIONS)->every(fn ($code) => $request->user()->can($code)), 403);

@@ -25,6 +25,7 @@ return [
     ['group' => 'Collections', 'label' => 'Gifts sent by members', 'permission' => 'receipts.create', 'route' => 'member-gifts'],
     ['group' => 'Collections', 'label' => 'Collection batches', 'permission' => 'receipts.create|batches.close', 'route' => 'batches.index'],
     ['group' => 'Collections', 'label' => 'Teller day close', 'permission' => 'receipts.create|tellers.supervise', 'route' => 'teller-day'],
+    ['group' => 'Collections', 'label' => 'My daily collection', 'permission' => 'receipts.create', 'route' => 'my-collection'],
     ['group' => 'Collections', 'label' => 'Tellers and approvals', 'permission' => 'tellers.supervise|transfers.approve|receipts.void.approve', 'route' => 'approvals'],
     ['group' => 'Collections', 'label' => 'Sabbath close', 'permission' => 'sabbath.close', 'route' => 'sabbaths'],
     ['group' => 'Collections', 'label' => 'Pledges', 'permission' => 'pledges.manage|receipts.create', 'route' => 'pledges'],
@@ -49,7 +50,7 @@ return [
 
     ['group' => 'Reports', 'label' => 'Treasurer report', 'permission' => 'ledger.view', 'route' => 'reports.treasurer'],
     ['group' => 'Reports', 'label' => 'Current balances', 'permission' => 'ledger.view', 'route' => 'reports.balances'],
-    ['group' => 'Reports', 'label' => 'Reports', 'permission' => 'ledger.view|receipts.print', 'route' => 'reports.index', 'active' => ['reports.index', 'reports.show', 'reports.receipts']],
+    ['group' => 'Reports', 'label' => 'Reports', 'permission' => 'ledger.view|receipts.print|receipts.create', 'route' => 'reports.index', 'active' => ['reports.index', 'reports.show', 'reports.receipts']],
     ['group' => 'Reports', 'label' => 'Campaign reports', 'permission' => 'ledger.view|pledges.manage', 'route' => 'campaigns.index', 'active' => 'campaigns.*'],
     ['group' => 'Reports', 'label' => 'Conference reports', 'conference' => true, 'route' => 'conference.index', 'active' => 'conference.*'],
     ['group' => 'Reports', 'label' => 'Audit log', 'permission' => 'audit.view', 'route' => 'audit'],
