@@ -865,5 +865,8 @@ return [
     'send the waiting messages' => 'kutuma jumbe zinazosubiri',
     'change how receipt messages come' => 'kubadilisha namna jumbe za risiti zinavyotumwa',
 
+    'A gift paid by mobile money is received into a mobile money account, not into %' => 'Sadaka iliyolipwa kwa fedha za simu hupokelewa kwenye akaunti ya fedha za simu, si kwenye %',
+    'A gift paid through the bank is received into a bank account, not into %' => 'Sadaka iliyolipwa kupitia benki hupokelewa kwenye akaunti ya benki, si kwenye %',
+
     'add or change an account' => 'kuongeza au kubadilisha akaunti',
 ];

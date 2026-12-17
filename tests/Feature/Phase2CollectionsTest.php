@@ -290,6 +290,8 @@ class Phase2CollectionsTest extends TestCase
                 $screen = Livewire::test(Collections\Desk::class)->assertSet('accountId', $this->account('Cash drawer 1'))->set('method', $method);
                 $this->assertSame($kind, $kindOf($screen->get('accountId')));
                 $this->assertNotContains($this->account('Cash drawer 1'), array_column($screen->viewData('accounts'), 'id'));
+                // mobile money is offered the mobile money accounts only, and the bank the bank accounts only (part 56)
+                $this->assertSame([$kind], array_values(array_unique(array_column($screen->viewData('accounts'), 'kind'))));
 
                 $screen->call('pick', self::GRACE)->set('lines.0.category', $this->category('TITHE'))->set('lines.0.amount', '2500')
                     ->set('reference', $code)->call('issue')->assertHasNoErrors();
@@ -298,6 +300,13 @@ class Phase2CollectionsTest extends TestCase
                 $screen->call('pick', self::GRACE)->set('accountId', $this->account('Cash drawer 1'))->set('reference', $code.'X')
                     ->set('lines.0.category', $this->category('TITHE'))->set('lines.0.amount', '2500')
                     ->call('issue')->assertHasErrors('database')->assertSee('Only cash is received into Cash drawer 1');
+
+                // nor the other kind of account: the database refuses it too
+                $other = $this->account($kind === 'bank' ? 'P54 M-Pesa till' : 'P54 Bank');
+                $screen->call('pick', self::GRACE)->set('accountId', $other)->set('reference', $code.'Y')
+                    ->set('lines.0.category', $this->category('TITHE'))->set('lines.0.amount', '2500')
+                    ->call('issue')->assertHasErrors('database')
+                    ->assertSee($kind === 'bank' ? 'is received into a bank account, not into P54 M-Pesa till' : 'is received into a mobile money account, not into P54 Bank');
 
                 // and back to cash, back to the drawer
                 $screen->set('method', 'cash')->assertSet('accountId', $this->account('Cash drawer 1'));

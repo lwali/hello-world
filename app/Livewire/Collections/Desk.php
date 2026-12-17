@@ -140,7 +140,7 @@ class Desk extends Component
 
     /**
      * The money accounts this user may record a receipt of this kind into: the database's own answer.
-     * Mobile money is offered the mobile money account first, anything else that is not cash the bank.
+     * Mobile money is offered the mobile money accounts only, and a bank payment the bank accounts only (part 56).
      */
     private function accounts(): array
     {
