@@ -2,7 +2,7 @@
 {{-- How it was paid and into what. Shared by the Issue a receipt and Quick receipt screens. --}}
 {{-- set once and kept from one giver to the next --}}
 <div class="grid gap-3 md:grid-cols-4" title="{{ __('These stay as they are from one giver to the next.') }}">
-    <x-input label="Paid by" name="method" :options="Labels::PAYMENT_METHOD" live tabindex="-1" />
+    <x-input label="Paid by" name="method" :options="Labels::RECEIPT_METHOD" live tabindex="-1" />
     <div>
         <label for="f-accountId" class="label">{{ __('Received into') }}</label>
         <select id="f-accountId" class="field-sm" wire:model.live="accountId" tabindex="-1" @disabled(count($accounts) <= 1)>

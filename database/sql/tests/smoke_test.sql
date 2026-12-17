@@ -109,7 +109,7 @@ SELECT post_receipt('00000000-0000-0000-0000-000000000f01') AS receipt_1;
 -- Receipt 2: John, combined 1,000.01 (rounding check), by M-Pesa
 INSERT INTO receipts (id, church_id, receipt_date, batch_id, money_account_id, payer_type, person_id, total_amount, payment_method, payment_reference)
 VALUES ('00000000-0000-0000-0000-000000000f02', current_church_id(), '2026-11-28', '00000000-0000-0000-0000-0000000000b1',
-        '00000000-0000-0000-0000-0000000000d3', 'person', '00000000-0000-0000-0000-000000000e03', 1000.01, 'mobile_money', 'QWE123');
+        '00000000-0000-0000-0000-0000000000d3', 'person', '00000000-0000-0000-0000-000000000e03', 1000.01, 'bank_transfer', 'QWE123');
 INSERT INTO receipt_lines (church_id, receipt_id, line_no, category_id, amount)
 SELECT current_church_id(), '00000000-0000-0000-0000-000000000f02', 1, id, 1000.01 FROM giving_categories WHERE code='COMBINED';
 SELECT post_receipt('00000000-0000-0000-0000-000000000f02') AS receipt_2;
@@ -225,7 +225,7 @@ UPDATE notification_outbox SET payload = payload || '{"total":"1.00"}' WHERE rec
 SET ROLE tester;
 \set ON_ERROR_STOP 1
 
--- Close batch: cash receipts = 3000 + 10000 + 500 (receipt 3 voided, receipt 2 is mobile money)
+-- Close batch: cash receipts = 3000 + 10000 + 500 (receipt 3 voided, receipt 2 was paid at the bank)
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
 SELECT close_collection_batch('00000000-0000-0000-0000-0000000000b1', 13500, '00000000-0000-0000-0000-0000000000a2');
 
@@ -4039,6 +4039,24 @@ SELECT count(*) AS given_up FROM claim_notification(:'out55');                  
 SET LOCAL ROLE tester;
 SET LOCAL app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
 SELECT state, last_error FROM v_receipt_messages WHERE id = :'out55';                                         -- failed, Eski 500 ...
+ROLLBACK;
+RESET ROLE;
+\echo '=== part 56: mobile money into a mobile money account, a bank payment into a bank account'
+BEGIN;
+SET LOCAL ROLE tester;
+SET LOCAL app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+SET LOCAL app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT may_receive_into('00000000-0000-0000-0000-0000000000d6', 'mobile_money') IS NULL AS mobile_money_into_the_till,
+       may_receive_into('00000000-0000-0000-0000-0000000000d3', 'mobile_money') AS mobile_money_into_the_bank,
+       may_receive_into('00000000-0000-0000-0000-0000000000d3', 'bank_transfer') IS NULL AS a_transfer_into_the_bank,
+       may_receive_into('00000000-0000-0000-0000-0000000000d3', 'cheque') IS NULL AS a_cheque_too,
+       may_receive_into('00000000-0000-0000-0000-0000000000d6', 'bank_transfer') AS a_transfer_into_the_till;   -- t, A gift paid by mobile money ..., t, t, A gift paid through the bank ...
+SAVEPOINT s56;
+\set ON_ERROR_STOP 0
+INSERT INTO receipts (church_id, money_account_id, payer_type, payer_name, total_amount, payment_method, payment_reference)
+VALUES (current_church_id(), '00000000-0000-0000-0000-0000000000d3', 'anonymous', 'Plate', 100, 'mobile_money', 'P56-1');   -- must ERROR
+ROLLBACK TO s56;
+\set ON_ERROR_STOP 1
 ROLLBACK;
 RESET ROLE;
 \echo '=== smoke test finished'
