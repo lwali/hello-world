@@ -22,6 +22,7 @@ abstract class Report
         'departments' => DepartmentTotals::class,
         'detailed-collections' => DetailedCollections::class,
         'balances' => Balances::class,
+        'my-collection' => MyCollection::class,
     ];
 
     /** Every permission named here is needed (the database asks for the same). */
@@ -29,6 +30,9 @@ abstract class Report
 
     /** False for a report of one day (current balances). */
     public const RANGE = true;
+
+    /** True for a report that opens on today instead of the current month (the teller's own day). */
+    public const DAILY = false;
 
     public static function find(string $key): ?self
     {

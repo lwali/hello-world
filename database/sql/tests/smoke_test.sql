@@ -4125,4 +4125,38 @@ ROLLBACK TO s56;
 \set ON_ERROR_STOP 1
 ROLLBACK;
 RESET ROLE;
+\echo '=== part 58: the teller''s own daily collection'
+BEGIN;
+SET LOCAL ROLE tester;
+SET LOCAL app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
+DO $$
+DECLARE
+    u record;
+    v_lines numeric;
+    v_receipts numeric;
+    v_checked int := 0;
+BEGIN
+    -- everyone who ever issued a receipt gets exactly their own, by the date received
+    FOR u IN SELECT DISTINCT issued_by FROM receipts WHERE church_id = current_church_id() AND issued_by IS NOT NULL LOOP
+        PERFORM set_config('app.current_user_id', u.issued_by::text, true);
+        CONTINUE WHEN NOT has_permission('receipts.create');
+        SELECT coalesce(sum(amount), 0) INTO v_lines FROM teller_collection_lines('2026-06-01', '2027-05-31');
+        SELECT coalesce(sum(total_amount), 0) INTO v_receipts FROM receipts
+         WHERE church_id = current_church_id() AND issued_by = u.issued_by AND status <> 'draft'
+           AND receipt_date BETWEEN '2026-06-01' AND '2027-05-31';
+        IF v_lines <> v_receipts THEN
+            RAISE EXCEPTION 'part 58: the daily collection of % is %, the receipts are %', u.issued_by, v_lines, v_receipts;
+        END IF;
+        v_checked := v_checked + 1;
+    END LOOP;
+    IF v_checked = 0 THEN RAISE EXCEPTION 'part 58: no teller to check'; END IF;
+END $$;
+SET LOCAL app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SAVEPOINT s58;
+\set ON_ERROR_STOP 0
+SELECT count(*) FROM teller_collection_lines('2026-12-01', '2026-12-31');                                     -- the Administrator issues no receipts: must ERROR
+ROLLBACK TO s58;
+\set ON_ERROR_STOP 1
+ROLLBACK;
+RESET ROLE;
 \echo '=== smoke test finished'

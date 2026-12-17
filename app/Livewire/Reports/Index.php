@@ -3,6 +3,7 @@
 namespace App\Livewire\Reports;
 
 use App\Livewire\Concerns\StaffScreen;
+use App\Reports\MyCollection;
 use App\Reports\Report;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -20,7 +21,7 @@ class Index extends Component
 {
     use StaffScreen;
 
-    public const PERMISSION = 'ledger.view|receipts.print';
+    public const PERMISSION = 'ledger.view|receipts.print|receipts.create';
 
     public function render()
     {
@@ -29,6 +30,9 @@ class Index extends Component
             'stewardship' => 5, 'departments' => 6, 'detailed-collections' => 7, 'balances' => 9];
 
         foreach (Report::ALL as $key => $class) {
+            if (! isset($number[$key])) {
+                continue;       // listed below, without a number
+            }
             $report = new $class;
             $mayOpen = collect($class::PERMISSIONS)->every(fn ($code) => $this->allowed($code));
             if ($mayOpen) {
@@ -52,6 +56,7 @@ class Index extends Component
 
         return view('livewire.reports.index', [
             'reports' => $reports,
+            'mine' => $this->allowed('receipts.create') ? new MyCollection : null,
             'canSeePeople' => $this->allowed('receipts.view') && $this->allowed('members.view'),
             'canSeeCampaigns' => $this->allowed('ledger.view|pledges.manage'),
             'canSeeBudgets' => $this->allowed('budgets.manage|budgets.approve|ledger.view'),

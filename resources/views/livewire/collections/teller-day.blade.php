@@ -47,7 +47,11 @@
                     @endforeach
                 </tbody>
             </table>
-            <p class="mt-2 text-sm"><a class="link" href="{{ route('receipts.index', ['from' => $date, 'to' => $date, 'teller' => $own ? auth()->id() : $teller]) }}">{{ __('See the day\'s receipts') }}</a></p>
+            <p class="mt-2 text-sm"><a class="link" href="{{ route('receipts.index', ['from' => $date, 'to' => $date, 'teller' => $own ? auth()->id() : $teller]) }}">{{ __('See the day\'s receipts') }}</a>
+                @if ($own && auth()->user()->can('receipts.create'))
+                    · <a class="link" href="{{ route('reports.show', ['report' => 'my-collection', 'from' => $date, 'to' => $date]) }}" data-test="my-collection">{{ __('My daily collection') }}</a>
+                @endif
+            </p>
         </div>
     @endif
 

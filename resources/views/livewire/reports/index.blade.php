@@ -14,6 +14,13 @@
                         <td class="text-slate-600">{{ $entry['about'] }}</td>
                     </tr>
                 @endforeach
+                @if ($mine)
+                    <tr data-test="report-mine">
+                        <td class="w-8 text-slate-500"></td>
+                        <td class="whitespace-nowrap"><a class="link font-medium" href="{{ route('reports.show', 'my-collection') }}">{{ $mine->title() }}</a></td>
+                        <td class="text-slate-600">{{ $mine->about() }}</td>
+                    </tr>
+                @endif
                 @if ($canSeePeople)
                     <tr data-test="report-10">
                         <td class="w-8 text-slate-500">10</td>
