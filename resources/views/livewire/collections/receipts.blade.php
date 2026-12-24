@@ -31,7 +31,9 @@
         </div>
 
         <div class="mt-4 overflow-x-auto">
-            <table class="tbl">
+            {{-- one line a receipt: the columns keep their width and what does not fit is cut short, with the whole of it shown on hover --}}
+            <table class="tbl min-w-[58rem] table-fixed text-[0.8125rem] [&_td]:truncate [&_td]:px-2 [&_th]:truncate [&_th]:px-2">
+                <colgroup><col class="w-[7.75rem]"><col class="w-[5.75rem]"><col class="w-[10.5rem]"><col><col class="w-[10rem]"><col class="w-[7rem]"><col class="w-[5.25rem]"><col class="w-[5.25rem]"></colgroup>
                 <thead>
                     <tr><th>{{ __('Number') }}</th><th>{{ __('Date') }}</th><th>{{ __('Giver') }}</th><th>{{ __('For') }}</th><th>{{ __('Paid by') }}</th><th class="text-right">{{ __('Amount') }} ({{ $currency }})</th><th>{{ __('Status') }}</th><th>{{ __('Teller') }}</th></tr>
                 </thead>
@@ -39,15 +41,14 @@
                     @forelse ($receipts as $receipt)
                         <tr wire:key="r-{{ $receipt->id }}" class="{{ $receipt->status === 'voided' ? 'text-slate-400' : '' }}">
                             <td><a class="link" href="{{ route('receipts.show', $receipt->id) }}">{{ $receipt->receipt_number }}</a></td>
-                            <td class="whitespace-nowrap">{{ Labels::date($receipt->receipt_date) }}
-                                <div class="text-xs text-slate-500">{{ __('Sabbath :date', ['date' => Labels::day($receipt->report_date, 'j M')]) }}</div></td>
-                            <td>{{ Labels::giver($receipt) }}</td>
-                            <td>{{ $receipt->lines }}</td>
-                            <td>{{ Labels::of('PAYMENT_METHOD', $receipt->payment_method) }}
-                                <div class="text-xs text-slate-500">{{ $receipt->payment_reference ?: $receipt->account_name }}</div></td>
+                            <td title="{{ Labels::date($receipt->receipt_date) }} · {{ __('Sabbath :date', ['date' => Labels::day($receipt->report_date, 'j M')]) }}">{{ Labels::day($receipt->receipt_date) }}</td>
+                            <td title="{{ Labels::giver($receipt) }}">{{ Labels::giver($receipt) }}</td>
+                            <td title="{{ $receipt->lines }}">{{ $receipt->lines }}</td>
+                            <td title="{{ Labels::of('PAYMENT_METHOD', $receipt->payment_method) }} · {{ $receipt->payment_reference ?: $receipt->account_name }}">{{ Labels::of('PAYMENT_METHOD', $receipt->payment_method) }}
+                                <span class="text-xs text-slate-500">· {{ $receipt->payment_reference ?: $receipt->account_name }}</span></td>
                             <td class="text-right tabular-nums {{ $receipt->status === 'voided' ? 'line-through' : '' }}">{{ Labels::money($receipt->total_amount) }}</td>
-                            <td><span class="{{ ['issued' => 'badge-green', 'void_requested' => 'badge-amber', 'voided' => 'badge-red'][$receipt->status] ?? 'badge' }}">{{ Labels::of('RECEIPT_STATUS', $receipt->status) }}</span></td>
-                            <td>{{ $receipt->teller_name }}</td>
+                            <td title="{{ Labels::of('RECEIPT_STATUS', $receipt->status) }}"><span class="max-w-full truncate align-middle {{ ['issued' => 'badge-green', 'void_requested' => 'badge-amber', 'voided' => 'badge-red'][$receipt->status] ?? 'badge' }}">{{ Labels::of('RECEIPT_STATUS', $receipt->status) }}</span></td>
+                            <td title="{{ $receipt->teller_name }}">{{ $receipt->teller_name }}</td>
                         </tr>
                     @empty
                         <tr><td colspan="8" class="text-slate-600">{{ __('No receipts for this choice.') }}</td></tr>

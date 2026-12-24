@@ -48,9 +48,9 @@
                     <li class="py-2" wire:key="r-{{ $receipt['receipt_number'] }}">
                         <details>
                             <summary class="flex cursor-pointer list-none items-center justify-between gap-3">
-                                <span>{{ $receipt['receipt_number'] }}@if ($receipt['void_pending']) *@endif
-                                    <span class="block text-xs text-slate-500">{{ Labels::date($receipt['receipt_date']) }} · {{ Labels::of('PAYMENT_METHOD', $receipt['payment_method']) }}@if ($receipt['payment_reference']) · {{ $receipt['payment_reference'] }}@endif</span></span>
-                                <span class="tabular-nums font-medium">{{ Labels::money($receipt['total']) }}</span>
+                                <span class="min-w-0 truncate">{{ $receipt['receipt_number'] }}@if ($receipt['void_pending']) *@endif
+                                    <span class="text-xs text-slate-500">· {{ Labels::date($receipt['receipt_date']) }} · {{ Labels::of('PAYMENT_METHOD', $receipt['payment_method']) }}@if ($receipt['payment_reference']) · {{ $receipt['payment_reference'] }}@endif</span></span>
+                                <span class="shrink-0 whitespace-nowrap tabular-nums font-medium">{{ Labels::money($receipt['total']) }}</span>
                             </summary>
                             <ul class="mt-2 rounded bg-slate-50 px-3 py-2">
                                 @foreach ($receipt['lines'] as $line)

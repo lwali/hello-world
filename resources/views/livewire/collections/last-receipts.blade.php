@@ -37,9 +37,9 @@
                             @if ($r->status !== 'issued') <span class="badge-amber no-underline">{{ __(Labels::RECEIPT_STATUS[$r->status] ?? $r->status) }}</span> @endif
                         </td>
                         <td class="whitespace-nowrap">{{ Labels::date($r->receipt_date) }}</td>
-                        <td class="max-w-48 truncate">{{ $r->first_name ? Labels::name($r) : ($r->payer_name ?: __('No name (loose offering)')) }}</td>
+                        <td class="max-w-48 truncate whitespace-nowrap">{{ $r->first_name ? Labels::name($r) : ($r->payer_name ?: __('No name (loose offering)')) }}</td>
                         <td class="max-w-xs truncate text-slate-600" title="{{ $r->lines }}">{{ $r->lines }}</td>
-                        <td class="text-right font-semibold tabular-nums">{{ Labels::money($r->total_amount) }}</td>
+                        <td class="whitespace-nowrap text-right font-semibold tabular-nums">{{ Labels::money($r->total_amount) }}</td>
                     </tr>
                 @endforeach
             </tbody>
