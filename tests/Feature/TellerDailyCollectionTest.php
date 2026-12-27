@@ -4,7 +4,9 @@ namespace Tests\Feature;
 
 use App\Database\DatabaseFunction;
 use App\Exceptions\DatabaseRefusal;
+use App\Reports\MyCollection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Tests\Support\IssuesReceipts;
 use Tests\TestCase;
 
@@ -103,6 +105,46 @@ class TellerDailyCollectionTest extends TestCase
         $pdf = $this->signedIn('teller1')->get("/reports/my-collection/download/pdf?from={$today}&to={$today}")->assertOk()
             ->assertHeader('content-type', 'application/pdf');
         $this->assertStringStartsWith('%PDF', file_get_contents($pdf->baseResponse->getFile()->getPathname()));
+    }
+
+    public function test_a_receipt_of_several_givings_is_one_row_with_its_total(): void
+    {
+        $today = $this->today();
+        $receipt = $this->issueReceipt('teller1', self::GRACE, 12500, 'TITHE');
+
+        // a second receipt, of two givings: 41,234 tithe and 2,345 for the building (amounts no other test leaves in the day)
+        $second = (string) Str::uuid();
+        $this->asUser('teller1', function () use ($receipt, $second) {
+            $db = DB::connection('staff');
+            $db->insert(
+                "insert into receipts (id, church_id, receipt_date, batch_id, money_account_id, payer_type, person_id, total_amount)
+                 select ?, church_id, receipt_date, batch_id, money_account_id, 'person', person_id, 43579 from receipts where id = ?",
+                [$second, $receipt]
+            );
+            foreach ([[1, 41234, 'TITHE'], [2, 2345, 'BUILDING']] as [$no, $amount, $code]) {
+                $db->insert(
+                    'insert into receipt_lines (church_id, receipt_id, line_no, category_id, amount)
+                     select current_church_id(), ?, ?, id, ? from giving_categories where code = ?',
+                    [$second, $no, $amount, $code]
+                );
+            }
+            DatabaseFunction::call('post_receipt', [$second]);
+        });
+        $number = $this->owner()->table('receipts')->where('id', $second)->value('receipt_number');
+
+        $document = $this->asUser('teller1', fn () => (new MyCollection)->document(DB::connection('staff'), $today, $today));
+        $table = collect($document->tables)->firstWhere('heading', 'Receipts');
+        $this->assertNotContains('Giving', array_column($table->columns, 'label'));
+
+        // one row for the receipt, holding its whole amount; the givings stay in "By giving"
+        $rows = collect($table->rows)->where('cells.0', $number);
+        $this->assertCount(1, $rows);
+        $this->assertEqualsWithDelta(43579, (float) $rows->first()['cells'][4], 0.001);
+        $total = collect($table->rows)->firstWhere('style', 'total');
+        $this->assertEqualsWithDelta(array_sum(array_column($this->lines('teller1', $today, $today), 'amount')), (float) $total['cells'][4], 0.001);
+
+        $this->signedIn('teller1')->get('/reports/my-collection')->assertOk()
+            ->assertSee('43,579.00')->assertDontSee('41,234.00');
     }
 
     public function test_the_report_is_in_swahili_for_a_teller_who_works_in_swahili(): void
