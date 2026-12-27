@@ -108,7 +108,7 @@ class TellerDay extends Component
         $amount = trim($this->handAmount) === '' ? null : (float) str_replace(',', '', $this->handAmount);
 
         if ($this->step('request_cash_handover', [$this->handTo, $amount, $this->handFrom],
-            __('The hand-over was asked for. The Treasurer or the Assistant Treasurer approves it when they have the cash.')) !== null) {
+            __('The hand-over was asked for. The Treasurer or an Elder approves it when they have the cash.')) !== null) {
             $this->reset('handAmount');
         }
     }

@@ -109,7 +109,7 @@ class StatementReconciliationTest extends TestCase
 
             return DatabaseFunction::value('request_cash_handover', [$safe]);
         });
-        $this->asUser('assistant', fn () => DatabaseFunction::call('approve_money_transfer', [$handover]));
+        $this->asUser('treasurer', fn () => DatabaseFunction::call('approve_money_transfer', [$handover]));
 
         $deposit = $this->asUser('assistant', fn () => DatabaseFunction::value('request_money_transfer', ['bank_deposit', $safe, $bank, $amount, $slip]));
         $this->asUser('treasurer', fn () => DatabaseFunction::call('approve_money_transfer', [$deposit]));

@@ -96,7 +96,7 @@ class Phase4bFloatsFundMovesTest extends TestCase
 
             return DatabaseFunction::value('request_cash_handover', [$safe]);
         });
-        $this->asUser('assistant', fn () => DatabaseFunction::call('approve_money_transfer', [$handover]));
+        $this->asUser('treasurer', fn () => DatabaseFunction::call('approve_money_transfer', [$handover]));
     }
 
     /** An expense request for the local budget, asked for by the Assistant Treasurer and approved by the Treasurer. */
@@ -185,12 +185,13 @@ class Phase4bFloatsFundMovesTest extends TestCase
         $this->assertSame('pending_approval', $float->status);
         $this->assertSame('30000.00', $float->amount);
 
-        // nobody approves a float they asked for; a refusal needs a reason; the Assistant Treasurer approves
+        // nobody approves a float they asked for; a refusal needs a reason; the Assistant Treasurer approves none (part 59), an Elder does
         $this->onScreen('treasurer', fn () => Livewire::test(Banking\Floats::class)
             ->assertSee('P4b youth week')->assertSee('withdraw')
             ->call('approve', $float->id)->assertHasErrors('database')->assertSee('someone other than the requester'));
         $this->refused('admin', 'approve_money_transfer', [$float->id], 'transfers.approve');
-        $this->onScreen('assistant', fn () => Livewire::test(Banking\Floats::class)
+        $this->refused('assistant', 'approve_money_transfer', [$float->id], 'transfers.approve');
+        $this->onScreen('pastor', fn () => Livewire::test(Banking\Floats::class)
             ->call('show', 'refuse', $float->id)->call('refuse', $float->id)->assertHasErrors('database')
             ->call('approve', $float->id)->assertHasNoErrors()->assertSee('Approved and posted as'));
 
@@ -328,7 +329,7 @@ class Phase4bFloatsFundMovesTest extends TestCase
         // a refusal needs a reason and is kept with who refused; the one who asked withdraws instead
         $ask = fn (string $why) => $this->asUser('assistant', fn () => DatabaseFunction::value('request_fund_transfer', [$safe, $local, $building, 700, $why]));
         $second = $ask('P4b not voted');
-        $this->refused('assistant', 'reject_fund_transfer', [$second, 'My own'], 'withdraw it instead');
+        $this->refused('assistant', 'reject_fund_transfer', [$second, 'My own'], 'You do not have permission to reject moving money between funds');
         $this->onScreen('treasurer', fn () => Livewire::test(Banking\FundMoves::class)
             ->call('show', 'refuse', $second)->call('refuse', $second)->assertHasErrors('database')
             ->set('reason', 'Needs a board vote')->call('refuse', $second)->assertHasNoErrors());

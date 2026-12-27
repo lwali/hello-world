@@ -61,9 +61,9 @@
                                 <button type="submit" class="btn-light">{{ __('Refuse the void') }}</button>
                             </form>
                         @elseif ($askedByMe)
-                            <p class="hint">{{ __('You asked for this void, so a different person has to decide it: the Treasurer, the Assistant Treasurer or an Elder.') }}</p>
+                            <p class="hint">{{ __('You asked for this void, so a different person has to decide it: the Treasurer or an Elder.') }}</p>
                         @else
-                            <p class="hint">{{ __('Waiting for the Treasurer, the Assistant Treasurer or an Elder to decide.') }}</p>
+                            <p class="hint">{{ __('Waiting for the Treasurer or an Elder to decide.') }}</p>
                         @endif
                     @elseif ($receipt->status === 'voided')
                         <p class="text-sm">{{ __('Voided by :name on :date, asked for by :asker:', ['name' => $receipt->voided_by_name, 'date' => Labels::time($receipt->voided_at, $tz, 'j M Y'), 'asker' => $receipt->void_requested_by_name]) }} <strong>{{ $receipt->void_reason }}</strong></p>

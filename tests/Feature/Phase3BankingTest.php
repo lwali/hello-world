@@ -81,7 +81,7 @@ class Phase3BankingTest extends TestCase
 
             return DatabaseFunction::value('request_cash_handover', [$safe]);
         });
-        $this->asUser('assistant', fn () => DatabaseFunction::call('approve_money_transfer', [$handover]));
+        $this->asUser('treasurer', fn () => DatabaseFunction::call('approve_money_transfer', [$handover]));
 
         return $batch;
     }
@@ -90,7 +90,7 @@ class Phase3BankingTest extends TestCase
     {
         $this->bank();
 
-        // the Assistant Treasurer asks and approves; the Treasurer too
+        // the Assistant Treasurer asks; the Treasurer asks and approves
         $this->signedIn('assistant')->get('/transfers')->assertOk()->assertSee('Ask for a transfer')->assertSee('Main safe')->assertSee('P3 CRDB current');
         // on paper the statement carries the church's name: the top bar is not printed
         $this->get('/statements')->assertOk()->assertSee('Held at the start')->assertSee('data-test="print-church">Mikocheni SDA (demo)</p>', false);
@@ -139,10 +139,10 @@ class Phase3BankingTest extends TestCase
             ->set('fromId', $safe)->set('toId', $bank)->set('amount', (string) $safeHeld)
             ->call('ask')->assertHasErrors('database')->assertSee('already waiting to leave it'));
 
-        // nobody approves their own request; the Administrator and a teller cannot, even by naming the step
+        // the Assistant Treasurer, who asked, approves nothing (part 59); the Administrator and a teller cannot either, even by naming the step
         $this->onScreen('assistant', fn () => Livewire::test(Banking\Transfers::class)
             ->assertSee('Add the slip number')
-            ->call('approve', $deposit->id)->assertHasErrors('database')->assertSee('someone other than the requester'));
+            ->call('approve', $deposit->id)->assertHasErrors('database'));
         foreach (['admin', 'teller1'] as $user) {
             try {
                 $this->asUser($user, fn () => DatabaseFunction::call('approve_money_transfer', [$deposit->id]));
@@ -185,6 +185,8 @@ class Phase3BankingTest extends TestCase
         $this->onScreen('treasurer', fn () => Livewire::test(Banking\Transfers::class)
             ->call('approveReversal', $request)->assertHasErrors('database'));
         $this->onScreen('assistant', fn () => Livewire::test(Banking\Transfers::class)
+            ->call('approveReversal', $request)->assertHasErrors('database')->assertSee('transfers.approve'));
+        $this->onScreen('pastor', fn () => Livewire::test(Banking\Transfers::class)
             ->assertSee('Banked into the wrong account')
             ->call('approveReversal', $request)->assertHasNoErrors()->assertSee('The transfer was reversed'));
 
@@ -261,7 +263,7 @@ class Phase3BankingTest extends TestCase
             ->call('ask')->assertHasNoErrors());
 
         $withdrawal = $this->latestTransfer('bank_withdrawal');
-        $this->onScreen('assistant', fn () => Livewire::test(Banking\Transfers::class)
+        $this->onScreen('pastor', fn () => Livewire::test(Banking\Transfers::class)
             ->assertSee('Withdrawal from the bank')->assertSee('CHQ 000281')
             ->call('approve', $withdrawal->id)->assertHasNoErrors());
 

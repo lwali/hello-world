@@ -43,7 +43,7 @@ return [
     ['group' => 'Bank and funds', 'label' => 'Fund balances', 'permission' => 'ledger.view', 'route' => 'funds'],
     ['group' => 'Bank and funds', 'label' => 'Moves between funds', 'permission' => 'funds.transfer.request|funds.transfer.approve', 'route' => 'fund-moves'],
 
-    ['group' => 'Books and budgets', 'label' => 'Budgets', 'permission' => 'budgets.manage|budgets.approve|ledger.view', 'route' => 'budgets.index', 'active' => 'budgets.*'],
+    ['group' => 'Books and budgets', 'label' => 'Budgets', 'permission' => 'budgets.manage|budgets.approve|budgets.view', 'route' => 'budgets.index', 'active' => 'budgets.*'],
     ['group' => 'Books and budgets', 'label' => 'Fixed assets', 'permission' => 'assets.view|assets.manage', 'route' => 'assets.index', 'active' => 'assets.*'],
     ['group' => 'Books and budgets', 'label' => 'Month close', 'permission' => 'ledger.close_period', 'route' => 'month-close'],
     ['group' => 'Books and budgets', 'label' => 'Opening balances', 'permission' => 'opening_balances.enter|opening_balances.sign_off', 'route' => 'opening-balances'],
@@ -67,7 +67,7 @@ return [
     ['group' => 'Setup', 'label' => 'Users and roles', 'permission' => 'users.manage', 'route' => 'users.index', 'active' => ['users.*', 'roles.*']],
     ['group' => 'Setup', 'label' => 'Money accounts', 'permission' => 'settings.manage', 'route' => 'money-accounts.index'],
     ['group' => 'Setup', 'label' => 'Giving setup', 'permission' => 'giving.setup|giving.view', 'route' => 'giving-setup'],
-    ['group' => 'Setup', 'label' => 'Chart of accounts', 'permission' => 'accounts.manage|ledger.view', 'route' => 'ledger-accounts'],
+    ['group' => 'Setup', 'label' => 'Chart of accounts', 'permission' => 'accounts.manage|accounts.view', 'route' => 'ledger-accounts'],
     ['group' => 'Setup', 'label' => 'Subscription and invoices', 'permission' => 'billing.view', 'route' => 'billing'],
 
     ['group' => 'Platform', 'label' => 'Churches and subscriptions', 'platform' => true, 'route' => 'platform.churches', 'active' => 'platform.churches*'],

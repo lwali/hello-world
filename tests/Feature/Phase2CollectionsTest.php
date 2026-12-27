@@ -358,8 +358,12 @@ class Phase2CollectionsTest extends TestCase
         $this->assertSame($this->userId('pastor'), $voided->voided_by);
         $this->assertNotNull($voided->void_entry_id);
 
-        // the Assistant Treasurer refuses the other, with a reason
+        // the Assistant Treasurer decides no void (part 59); the Treasurer refuses the other, with a reason
         $this->onScreen('assistant', fn () => Livewire::test(Collections\Receipt::class, ['receipt' => $kept])
+            ->assertDontSee('Approve the void')->assertSee('Waiting for the Treasurer or an Elder to decide.')
+            ->set('rejectReason', 'Not mine to decide')->call('rejectVoid')->assertHasErrors('database'));
+        $this->assertSame('void_requested', $this->receipt($kept)->status);
+        $this->onScreen('treasurer', fn () => Livewire::test(Collections\Receipt::class, ['receipt' => $kept])
             ->call('rejectVoid')->assertHasErrors('rejectReason')
             ->set('rejectReason', 'The giver is right')->call('rejectVoid')->assertHasNoErrors());
 
@@ -482,9 +486,12 @@ class Phase2CollectionsTest extends TestCase
         $this->assertSame($handover->id, $closure->money_transfer_id);
         $this->assertSame('queued', $this->owner()->table('notification_outbox')->where('receipt_id', $receipt)->value('status'));
 
-        // the teller cannot receive their own hand-over; the Assistant Treasurer does
+        // the teller cannot receive their own hand-over, nor the Assistant Treasurer (part 59); the Treasurer does
         $this->signedIn('teller1')->get('/approvals')->assertForbidden();
         $this->onScreen('assistant', fn () => Livewire::test(Collections\Approvals::class)
+            ->call('approveHandover', $handover->id)->assertHasErrors('database'));
+        $this->assertSame('pending_approval', $this->owner()->table('money_transfers')->where('id', $handover->id)->value('status'));
+        $this->onScreen('treasurer', fn () => Livewire::test(Collections\Approvals::class)
             ->assertSee('Tatu Teller')->assertSee(number_format($held, 2))
             ->call('approveHandover', $handover->id)->assertHasNoErrors()->assertSee('received and posted'));
 

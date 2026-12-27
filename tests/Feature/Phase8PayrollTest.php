@@ -199,7 +199,7 @@ class Phase8PayrollTest extends TestCase
 
             return DatabaseFunction::value('request_cash_handover', [$safe]);
         });
-        $this->asUser('assistant', fn () => DatabaseFunction::call('approve_money_transfer', [$handover]));
+        $this->asUser('treasurer', fn () => DatabaseFunction::call('approve_money_transfer', [$handover]));
 
         $voucher = $this->asUser('assistant', fn () => DatabaseFunction::value('prepare_payment_voucher', [
             $safe, 'cash', json_encode([['expense_request_id' => $request->id, 'amount' => 406000]]),

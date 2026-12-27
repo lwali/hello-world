@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Database\DatabaseFunction;
+use App\Exceptions\DatabaseRefusal;
 use App\Livewire\Auth\ChooseChurch;
 use App\Tenancy\ChurchStatus;
 use Database\Seeders\DatabaseSeeder as Demo;
@@ -98,6 +100,43 @@ class ChurchAndFrameTest extends TestCase
 
         $this->signedIn('platform')->get('/')->assertOk()
             ->assertSeeInOrder(['Platform', 'Churches and subscriptions', 'Server check']);
+    }
+
+    public function test_the_assistant_treasurer_has_no_members_books_or_setup_and_approves_nothing(): void
+    {
+        // part 59: the menu keeps the desk, paying out, the bank and the reports
+        $home = $this->signedIn('assistant')->get('/')->assertOk();
+        foreach (['Collections', 'Payments', 'Bank and funds', 'Reports'] as $group) {
+            $home->assertSee('data-group="'.$group.'"', false);
+        }
+        foreach (['Members', 'Books and budgets', 'Setup'] as $group) {
+            $home->assertDontSee('data-group="'.$group.'"', false);
+        }
+        $home->assertSee('Issue a receipt')->assertSee('Payment vouchers')->assertSee('Treasurer report')->assertSee('Fund balances')
+            ->assertDontSee('Remittance');
+
+        // the screens behind those headings are closed too, not only left off the menu
+        foreach (['/people', '/households', '/groups', '/member-transfers', '/budgets', '/budgets/goals', '/assets',
+            '/month-close', '/opening-balances', '/settings/accounts', '/settings/giving', '/settings', '/users'] as $path) {
+            $this->get($path)->assertForbidden();
+        }
+        foreach (['/receipts', '/expenses', '/payments', '/transfers', '/funds', '/reports', '/reports/treasurer', '/approvals'] as $path) {
+            $this->get($path)->assertOk();
+        }
+
+        // the others who read the books still open the budgets and the chart of accounts
+        foreach (['treasurer', 'pastor', 'admin'] as $user) {
+            $this->signedIn($user)->get('/budgets')->assertOk();
+            $this->get('/settings/accounts')->assertOk();
+        }
+
+        // and the database refuses a budget to the Assistant Treasurer, whatever the screen shows
+        try {
+            $this->asUser('assistant', fn () => DatabaseFunction::value('conference_goals_report', [null]));
+            $this->fail('The Assistant Treasurer read the conference goals');
+        } catch (DatabaseRefusal $e) {
+            $this->assertStringContainsString('budgets.view', $e->getMessage());
+        }
     }
 
     public function test_the_gate_asks_the_database(): void

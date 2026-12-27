@@ -72,7 +72,7 @@ class Phase4PayingOutTest extends TestCase
 
             return DatabaseFunction::value('request_cash_handover', [$safe]);
         });
-        $this->asUser('assistant', fn () => DatabaseFunction::call('approve_money_transfer', [$handover]));
+        $this->asUser('treasurer', fn () => DatabaseFunction::call('approve_money_transfer', [$handover]));
     }
 
     /** Ask for an expense on the screen; returns the request as the database holds it. */
@@ -122,10 +122,10 @@ class Phase4PayingOutTest extends TestCase
 
     public function test_screens_open_by_permission(): void
     {
-        // the Assistant Treasurer asks for expenses and prepares vouchers; reads what is owed but does not remit
+        // the Assistant Treasurer asks for expenses and prepares vouchers; the remittance is the Treasurer's
         $this->signedIn('assistant')->get('/expenses')->assertOk()->assertSee('Ask for an expense');
         $this->get('/payments')->assertOk()->assertSee('Prepare a voucher');
-        $this->get('/remittance')->assertOk()->assertSee('What is owed to the conference')->assertDontSee('Prepare a remittance');
+        $this->get('/remittance')->assertForbidden();
         $this->get('/payees')->assertOk()->assertSee('Add a payee')->assertDontSee('Add a category');
         $this->get('/funds')->assertOk()->assertSee('Held for the conference');
 
@@ -278,8 +278,8 @@ class Phase4PayingOutTest extends TestCase
             ->set('reason', 'The bus was not hired')->call('askVoid')->assertHasNoErrors()->assertSee('A void is waiting for approval'));
         $void = $this->owner()->table('void_requests')->where('payment_id', $voucher->id)->where('status', 'pending')->value('id');
         $this->onScreen('assistant', fn () => Livewire::test(Payments\Vouchers::class)
-            ->assertSee('Voids waiting for approval')->assertSee('The bus was not hired')
-            ->call('approveVoid', $void)->assertHasErrors('database')->assertSee('someone other than the person who asked'));
+            ->call('approveVoid', $void)->assertHasErrors('database'));
+        $this->refused('assistant', 'approve_void_request', [$void], 'payments.approve');
         $this->refused('admin', 'approve_void_request', [$void], 'payments.approve');
         $this->onScreen('treasurer', fn () => Livewire::test(Payments\Vouchers::class)
             ->call('approveVoid', $void)->assertHasNoErrors()->assertSee('The void was approved'));
@@ -382,7 +382,7 @@ class Phase4PayingOutTest extends TestCase
         $this->assertSame('paid', $this->payment($voucher->id)->status);
         $this->assertSame($owed - 20000, $this->owed('TITHE'));
         $this->assertSame($safeHeld - 20000, $this->holds($safe));
-        $this->signedIn('assistant')->get('/remittance')->assertOk()
+        $this->signedIn('pastor')->get('/remittance')->assertOk()
             ->assertSee($this->payment($voucher->id)->voucher_number)->assertSee(number_format($owed - 20000, 2));
     }
 
