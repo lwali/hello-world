@@ -141,10 +141,38 @@ class TellerDailyCollectionTest extends TestCase
         $this->assertCount(1, $rows);
         $this->assertEqualsWithDelta(43579, (float) $rows->first()['cells'][4], 0.001);
         $total = collect($table->rows)->firstWhere('style', 'total');
-        $this->assertEqualsWithDelta(array_sum(array_column($this->lines('teller1', $today, $today), 'amount')), (float) $total['cells'][4], 0.001);
+        $this->assertEqualsWithDelta((float) collect($this->lines('teller1', $today, $today))->where('status', '<>', 'voided')->sum('amount'), (float) $total['cells'][4], 0.001);
 
         $this->signedIn('teller1')->get('/reports/my-collection')->assertOk()
             ->assertSee('43,579.00')->assertDontSee('41,234.00');
+    }
+
+    public function test_a_voided_receipt_is_left_out_of_the_report(): void
+    {
+        $today = $this->today();
+        $stands = $this->issueReceipt('teller1', self::GRACE, 51234, 'TITHE');
+        $voided = $this->issueReceipt('teller1', self::GRACE, 67891, 'TITHE');
+        $this->asUser('teller1', fn () => DatabaseFunction::call('request_receipt_void', [$voided, 'wrong amount']));
+        $this->asUser('treasurer', fn () => DatabaseFunction::call('approve_receipt_void', [$voided]));
+        $numbers = $this->owner()->table('receipts')->whereIn('id', [$stands, $voided])->pluck('receipt_number', 'id');
+
+        $document = $this->asUser('teller1', fn () => (new MyCollection)->document(DB::connection('staff'), $today, $today));
+        $standing = (float) $this->owner()->table('receipts')->where('issued_by', $this->userId('teller1'))
+            ->where('receipt_date', $today)->whereNotIn('status', ['draft', 'voided'])->sum('total_amount');
+        foreach ($document->tables as $table) {
+            // no Issued, Voided and Standing: one amount, of the receipts that stand
+            $labels = array_column($table->columns, 'label');
+            $this->assertEmpty(array_intersect(['Voided', 'Standing'], $labels));
+            $total = collect($table->rows)->firstWhere('style', 'total');
+            $this->assertContainsEquals($standing, array_map(fn ($cell) => is_numeric($cell) ? (float) $cell : $cell, $total['cells']));
+        }
+        $listed = array_column(array_column(collect($document->tables)->firstWhere('heading', 'Receipts')->rows, 'cells'), 0);
+        $this->assertContains($numbers[$stands], $listed);
+        $this->assertNotContains($numbers[$voided], $listed);
+
+        $this->signedIn('teller1')->get('/reports/my-collection')->assertOk()
+            ->assertSee('51,234.00')->assertDontSee('67,891.00')->assertDontSee($numbers[$voided])
+            ->assertSee('Voided receipts are left out of this report.');
     }
 
     public function test_the_report_is_in_swahili_for_a_teller_who_works_in_swahili(): void

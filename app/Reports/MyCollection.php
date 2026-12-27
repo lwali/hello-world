@@ -39,44 +39,42 @@ class MyCollection extends Report
             $document->line(__('Teller: :name', ['name' => $teller]));
         }
 
+        // a voided receipt is not in this report at all: it is the list of what stands
+        $lines = array_values(array_filter($lines, fn ($line) => $line->status !== 'voided'));
+
         $methods = [];
         $givings = [];
         $receipts = [];
         foreach ($lines as $line) {
             $amount = (float) $line->amount;
-            $voided = $line->status === 'voided' ? $amount : 0.0;
 
-            $methods[$line->payment_method] ??= ['receipts' => [], 'issued' => 0.0, 'voided' => 0.0];
+            $methods[$line->payment_method] ??= ['receipts' => [], 'amount' => 0.0];
             $methods[$line->payment_method]['receipts'][$line->receipt_id] = true;
-            $methods[$line->payment_method]['issued'] += $amount;
-            $methods[$line->payment_method]['voided'] += $voided;
+            $methods[$line->payment_method]['amount'] += $amount;
 
-            $givings[$line->category_code] ??= ['name' => Labels::local($line->category, $line->category_local), 'issued' => 0.0, 'voided' => 0.0];
-            $givings[$line->category_code]['issued'] += $amount;
-            $givings[$line->category_code]['voided'] += $voided;
+            $givings[$line->category_code] ??= ['name' => Labels::local($line->category, $line->category_local), 'amount' => 0.0];
+            $givings[$line->category_code]['amount'] += $amount;
 
             $receipts[$line->receipt_id] = true;
         }
-        $issued = array_sum(array_column($methods, 'issued'));
-        $voided = array_sum(array_column($methods, 'voided'));
+        $issued = array_sum(array_column($methods, 'amount'));
         $money = ' ('.$document->currency.')';
 
         // cash first, then the others in the order the desk offers them
         $table = $document->table(__('How it was paid'))
-            ->column(__('Paid by'))->column(__('Receipts'), Table::NUMBER)
-            ->column(__('Issued').$money, Table::MONEY)->column(__('Voided'), Table::MONEY)->column(__('Standing'), Table::MONEY);
+            ->column(__('Paid by'))->column(__('Receipts'), Table::NUMBER)->column(__('Amount').$money, Table::MONEY);
         foreach (array_intersect(array_keys(Labels::PAYMENT_METHOD), array_keys($methods)) as $method) {
             $m = $methods[$method];
-            $table->row([Labels::of('PAYMENT_METHOD', $method), count($m['receipts']), $m['issued'], $m['voided'] ?: null, $m['issued'] - $m['voided']]);
+            $table->row([Labels::of('PAYMENT_METHOD', $method), count($m['receipts']), $m['amount']]);
         }
-        $table->total([__('Total'), count($receipts), $issued, $voided ?: null, $issued - $voided]);
+        $table->total([__('Total'), count($receipts), $issued]);
 
         $table = $document->table(__('By giving'))
-            ->column(__('Giving'))->column(__('Issued').$money, Table::MONEY)->column(__('Voided'), Table::MONEY)->column(__('Standing'), Table::MONEY);
+            ->column(__('Giving'))->column(__('Amount').$money, Table::MONEY);
         foreach ($givings as $g) {
-            $table->row([$g['name'], $g['issued'], $g['voided'] ?: null, $g['issued'] - $g['voided']]);
+            $table->row([$g['name'], $g['amount']]);
         }
-        $table->total([__('Total'), $issued, $voided ?: null, $issued - $voided]);
+        $table->total([__('Total'), $issued]);
 
         // one row a receipt with its whole amount, to tick against the envelopes and the cash
         $totals = [];
@@ -98,9 +96,7 @@ class MyCollection extends Report
         $table->total([__('Total'), '', '', trans_choice(':count receipt|:count receipts', count($receipts), ['count' => count($receipts)]), $issued, '', '', '', '']);
 
         $document->note(__('This report goes by the date received and holds only the receipts you issued yourself. The church\'s reports go by Sabbath.'));
-        if ($voided > 0) {
-            $document->note(__('A voided receipt stays in the list, marked; its amount is in "Issued" and in "Voided".'));
-        }
+        $document->note(__('Voided receipts are left out of this report.'));
 
         return $document;
     }
