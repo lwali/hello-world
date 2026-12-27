@@ -72,3 +72,27 @@
     .menu-item { @apply block rounded border-l-[3px] border-transparent px-3 py-1.5 text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-950; }
     .menu-item-on { @apply border-teal-700 bg-teal-50 font-semibold text-teal-900 hover:bg-teal-50; }
 }
+
+/*
+    Paper. A screen printed from the browser (an account statement, a fund
+    statement, a report) is a sheet of A4: white, no shadows, and a table
+    that fits the width of the page instead of being cut off where the
+    screen would have scrolled sideways. The headings of a table come again
+    on every page and a row is never split over two pages. Not in a layer,
+    so that it wins over the classes of a screen.
+*/
+@media print {
+    @page { size: A4; margin: 12mm 10mm; }
+
+    html, body { background: #fff !important; }
+    body > div { max-width: none; padding: 0; }
+    .card { overflow: visible !important; box-shadow: none !important; }
+
+    .tbl { font-size: 8.5pt; line-height: 1.3; }
+    .tbl th, .tbl td { padding: 3pt 4pt; }
+    .tbl th { font-size: 7pt; letter-spacing: 0; background: #f1f5f9; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .tbl td.tabular-nums, .tbl th.text-right { white-space: nowrap; }
+    .tbl thead { display: table-header-group; }
+    .tbl tr { break-inside: avoid; }
+    .tbl a { color: inherit; text-decoration: none; font-weight: inherit; }
+}

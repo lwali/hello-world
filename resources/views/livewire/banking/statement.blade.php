@@ -1,8 +1,10 @@
 @use('App\Support\Labels')
 <div>
     <div class="mb-4">
+        {{-- on paper the statement says whose it is; the screen has the church's name in the top bar --}}
+        <p class="hidden text-sm font-semibold print:block" data-test="print-church">{{ $churchName }}</p>
         <h1 class="h1">{{ __('Account statements') }}</h1>
-        <p class="hint">{{ __('Every movement of a drawer, safe, bank or mobile money account, oldest first, with what the account held after it.') }}</p>
+        <p class="hint print:hidden">{{ __('Every movement of a drawer, safe, bank or mobile money account, oldest first, with what the account held after it.') }}</p>
     </div>
 
     @if (! $accounts)
@@ -15,7 +17,7 @@
             <button type="button" class="btn-light" onclick="window.print()">{{ __('Print') }}</button>
         </div>
 
-        <div class="card overflow-x-auto">
+        <div class="card overflow-x-auto print:border-0 print:p-0">
             <h2 class="h2">{{ $detail->name }} <span class="text-sm font-normal text-slate-500">{{ Labels::of('MONEY_ACCOUNT_KIND', $detail->kind) }}@if ($detail->institution_name), {{ $detail->institution_name }}@endif @if ($detail->account_number) {{ $detail->account_number }}@endif</span></h2>
             <p class="hint">{{ __(':from to :to', ['from' => Labels::date($from), 'to' => Labels::date($to)]) }}</p>
             <table class="tbl mt-2">

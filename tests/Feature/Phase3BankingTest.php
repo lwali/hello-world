@@ -92,7 +92,8 @@ class Phase3BankingTest extends TestCase
 
         // the Assistant Treasurer asks and approves; the Treasurer too
         $this->signedIn('assistant')->get('/transfers')->assertOk()->assertSee('Ask for a transfer')->assertSee('Main safe')->assertSee('P3 CRDB current');
-        $this->get('/statements')->assertOk()->assertSee('Held at the start');
+        // on paper the statement carries the church's name: the top bar is not printed
+        $this->get('/statements')->assertOk()->assertSee('Held at the start')->assertSee('data-test="print-church">Mikocheni SDA (demo)</p>', false);
         $this->signedIn('treasurer')->get('/transfers')->assertOk()->assertSee('Ask for a transfer');
 
         // an Elder is a second person: approves, and does not ask (part 28)
