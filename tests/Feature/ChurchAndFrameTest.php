@@ -113,7 +113,7 @@ class ChurchAndFrameTest extends TestCase
             $home->assertDontSee('data-group="'.$group.'"', false);
         }
         $home->assertSee('Issue a receipt')->assertSee('Payment vouchers')->assertSee('Treasurer report')->assertSee('Fund balances')
-            ->assertDontSee('Remittance');
+            ->assertSee('Remittance');
 
         // the screens behind those headings are closed too, not only left off the menu
         foreach (['/people', '/households', '/groups', '/member-transfers', '/budgets', '/budgets/goals', '/assets',

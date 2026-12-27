@@ -40,10 +40,18 @@ INSERT INTO church_users (church_id, user_id) VALUES
  ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-0000000000a2'),
  ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-0000000000a3');
 -- The Administrator role has no posting rights (part 26). In this small church, church admin C is
--- also its Assistant Treasurer and an elder; the elder is the second person on approvals (part 59).
+-- also its Assistant Treasurer and an elder.
 INSERT INTO church_user_roles (church_id, user_id, role_id)
 SELECT church_id, '00000000-0000-0000-0000-0000000000a3', id FROM roles
  WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND name IN ('Administrator', 'Assistant Treasurer', 'Pastor / Elder');
+-- By default every money approval is the Treasurer's alone (parts 59 and 60). This church has ticked the
+-- four approvals for its Pastor / Elder role again, as a church may under Users and roles, so that this
+-- test has a second approver for what its Treasurer asks for. The other church keeps the defaults,
+-- and they are checked at the end.
+INSERT INTO role_permissions (church_id, role_id, permission_code)
+SELECT r.church_id, r.id, x.code FROM roles r
+ CROSS JOIN (VALUES ('receipts.void.approve'), ('payments.approve'), ('transfers.approve'), ('funds.transfer.approve')) AS x(code)
+ WHERE r.church_id = '00000000-0000-0000-0000-00000000aaaa' AND r.name = 'Pastor / Elder';
 INSERT INTO church_user_roles (church_id, user_id, role_id)
 SELECT church_id, '00000000-0000-0000-0000-0000000000a1', id FROM roles
  WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND name = 'Treasurer';
@@ -4167,4 +4175,37 @@ ROLLBACK TO s58;
 \set ON_ERROR_STOP 1
 ROLLBACK;
 RESET ROLE;
+
+\echo '=== parts 59-60: every money approval is the Treasurer''s alone, in a church that keeps the defaults'
+DO $$
+DECLARE v_church uuid := '00000000-0000-0000-0000-00000000bbbb'; v text;
+BEGIN
+    -- only the Treasurer holds the four approvals
+    SELECT string_agg(DISTINCT r.name, ', ' ORDER BY r.name) INTO v
+      FROM role_permissions rp JOIN roles r ON r.id = rp.role_id
+     WHERE rp.church_id = v_church
+       AND rp.permission_code IN ('receipts.void.approve', 'payments.approve', 'transfers.approve', 'funds.transfer.approve');
+    IF v IS DISTINCT FROM 'Treasurer' THEN RAISE EXCEPTION 'parts 59-60: money is approved by %', v; END IF;
+
+    -- the Assistant Treasurer: no approval of any kind, no members, assets, budgets or chart; prepares the remittance
+    SELECT string_agg(rp.permission_code, ', ' ORDER BY rp.permission_code) INTO v
+      FROM role_permissions rp JOIN roles r ON r.id = rp.role_id
+     WHERE rp.church_id = v_church AND r.name = 'Assistant Treasurer'
+       AND (rp.permission_code LIKE '%approve' OR rp.permission_code IN ('members.view', 'assets.view', 'budgets.view', 'accounts.view'));
+    IF v IS NOT NULL THEN RAISE EXCEPTION 'part 59: the Assistant Treasurer still holds %', v; END IF;
+    IF NOT EXISTS (SELECT 1 FROM role_permissions rp JOIN roles r ON r.id = rp.role_id
+                    WHERE rp.church_id = v_church AND r.name = 'Assistant Treasurer' AND rp.permission_code = 'remittances.manage') THEN
+        RAISE EXCEPTION 'part 60: the Assistant Treasurer cannot prepare a remittance, so nobody could approve one';
+    END IF;
+
+    -- the Elder keeps what moves no money; those who read the books read budgets and the chart
+    SELECT string_agg(rp.permission_code, ', ' ORDER BY rp.permission_code) INTO v
+      FROM role_permissions rp JOIN roles r ON r.id = rp.role_id
+     WHERE rp.church_id = v_church AND r.name = 'Pastor / Elder' AND rp.permission_code LIKE '%approve';
+    IF v IS DISTINCT FROM 'budgets.approve, expenses.approve, payroll.approve' THEN RAISE EXCEPTION 'part 60: the Elder approves %', v; END IF;
+    SELECT string_agg(r.name, ', ' ORDER BY r.name) INTO v
+      FROM role_permissions rp JOIN roles r ON r.id = rp.role_id
+     WHERE rp.church_id = v_church AND rp.permission_code = 'budgets.view';
+    IF v IS DISTINCT FROM 'Administrator, Auditor, Pastor / Elder, Treasurer' THEN RAISE EXCEPTION 'part 59: budgets are read by %', v; END IF;
+END $$;
 \echo '=== smoke test finished'

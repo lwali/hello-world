@@ -126,8 +126,8 @@ class Phase2CollectionsTest extends TestCase
         $this->get('/sabbaths')->assertForbidden();
         $this->get('/settings/messages')->assertOk()->assertSee('Built-in');
 
-        // an Elder is a second person on voids and, from part 28, on hand-overs and transfers; nothing more at the desk
-        $this->signedIn('pastor')->get('/approvals')->assertOk()->assertSee('Receipt voids to decide')->assertSee('Cash hand-overs to receive');
+        // an Elder decides no void and receives no hand-over (part 60), and has nothing at the desk
+        $this->signedIn('pastor')->get('/approvals')->assertForbidden();
         $this->get('/receipts/new')->assertForbidden();
 
         $this->signedIn('clerk')->get('/receipts')->assertForbidden();
@@ -346,21 +346,23 @@ class Phase2CollectionsTest extends TestCase
         });
         $this->assertSame('void_requested', $this->receipt($wrong)->status);
 
-        // the list tells the second person, and an Elder approves
-        $this->signedIn('pastor')->get('/receipts')->assertOk()->assertSee('waiting for a second person to decide a void');
+        // an Elder decides no void (part 60): the list tells the Treasurer, who approves
+        $this->onScreen('pastor', fn () => Livewire::test(Collections\Receipt::class, ['receipt' => $wrong])
+            ->assertDontSee('Approve the void')->call('approveVoid')->assertHasErrors('database'));
+        $this->signedIn('treasurer')->get('/receipts')->assertOk()->assertSee('waiting for a second person to decide a void');
         $this->get('/approvals')->assertOk()->assertSee($this->receipt($wrong)->receipt_number)->assertSee('Typed 9,000 instead of 900');
 
-        $this->onScreen('pastor', fn () => Livewire::test(Collections\Receipt::class, ['receipt' => $wrong])
+        $this->onScreen('treasurer', fn () => Livewire::test(Collections\Receipt::class, ['receipt' => $wrong])
             ->assertSee('Approve the void')->call('approveVoid')->assertHasNoErrors()->assertSee('Voided'));
 
         $voided = $this->receipt($wrong);
         $this->assertSame('voided', $voided->status);
-        $this->assertSame($this->userId('pastor'), $voided->voided_by);
+        $this->assertSame($this->userId('treasurer'), $voided->voided_by);
         $this->assertNotNull($voided->void_entry_id);
 
         // the Assistant Treasurer decides no void (part 59); the Treasurer refuses the other, with a reason
         $this->onScreen('assistant', fn () => Livewire::test(Collections\Receipt::class, ['receipt' => $kept])
-            ->assertDontSee('Approve the void')->assertSee('Waiting for the Treasurer or an Elder to decide.')
+            ->assertDontSee('Approve the void')->assertSee('Waiting for the Treasurer to decide.')
             ->set('rejectReason', 'Not mine to decide')->call('rejectVoid')->assertHasErrors('database'));
         $this->assertSame('void_requested', $this->receipt($kept)->status);
         $this->onScreen('treasurer', fn () => Livewire::test(Collections\Receipt::class, ['receipt' => $kept])

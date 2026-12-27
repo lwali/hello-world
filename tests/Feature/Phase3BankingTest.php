@@ -96,8 +96,8 @@ class Phase3BankingTest extends TestCase
         $this->get('/statements')->assertOk()->assertSee('Held at the start')->assertSee('data-test="print-church">Mikocheni SDA (demo)</p>', false);
         $this->signedIn('treasurer')->get('/transfers')->assertOk()->assertSee('Ask for a transfer');
 
-        // an Elder is a second person: approves, and does not ask (part 28)
-        $this->signedIn('pastor')->get('/transfers')->assertOk()->assertSee('Waiting for approval')->assertDontSee('Ask for a transfer');
+        // an Elder neither asks nor approves (part 60), and still reads the statements
+        $this->signedIn('pastor')->get('/transfers')->assertForbidden();
         $this->get('/statements')->assertOk();
 
         // the Administrator has no posting rights (part 26): reads the statements only
@@ -152,19 +152,27 @@ class Phase3BankingTest extends TestCase
             }
         }
 
-        // the Elder cannot approve before the slip number is there; the one who asked adds it
-        $this->onScreen('pastor', fn () => Livewire::test(Banking\Transfers::class)
+        // the Elder approves no transfer (part 60)
+        try {
+            $this->asUser('pastor', fn () => DatabaseFunction::call('approve_money_transfer', [$deposit->id]));
+            $this->fail('The Elder approved a transfer');
+        } catch (DatabaseRefusal $e) {
+            $this->assertStringContainsString('transfers.approve', $e->getMessage());
+        }
+
+        // the Treasurer cannot approve before the slip number is there; the one who asked adds it
+        $this->onScreen('treasurer', fn () => Livewire::test(Banking\Transfers::class)
             ->assertSee('Asha Assistant')->assertSee('40,000.00')
             ->call('approve', $deposit->id)->assertHasErrors('database')->assertSee('needs its reference'));
         $this->onScreen('assistant', fn () => Livewire::test(Banking\Transfers::class)
             ->call('show', 'slip', $deposit->id)->set('reason', 'DEP 4401')
             ->call('saveSlip', $deposit->id)->assertHasNoErrors());
-        $this->onScreen('pastor', fn () => Livewire::test(Banking\Transfers::class)
+        $this->onScreen('treasurer', fn () => Livewire::test(Banking\Transfers::class)
             ->call('approve', $deposit->id)->assertHasNoErrors()->assertSee('approved and posted as'));
 
         $deposit = $this->transfer($deposit->id);
         $this->assertSame('posted', $deposit->status);
-        $this->assertSame($this->userId('pastor'), $deposit->approved_by);
+        $this->assertSame($this->userId('treasurer'), $deposit->approved_by);
         $this->assertNotNull($deposit->transfer_number);
         $this->assertSame('deposited', $this->owner()->table('collection_batches')->where('id', $batch)->value('status'));
         $this->assertSame($safeHeld - 40000, $this->holds($safe));
@@ -175,18 +183,16 @@ class Phase3BankingTest extends TestCase
             ->assertSee($deposit->transfer_number)->assertSee('DEP 4401')->assertSee('From Main safe')->assertSee('Deposit to the bank')
             ->assertSee(number_format($bankHeld + 40000, 2));
 
-        // the Treasurer asks to reverse it, with a reason; someone else approves; the batch is free again
-        $this->onScreen('treasurer', fn () => Livewire::test(Banking\Transfers::class)
+        // the Assistant Treasurer asks to reverse it, with a reason; the Treasurer approves; the batch is free again
+        $this->onScreen('assistant', fn () => Livewire::test(Banking\Transfers::class)
             ->call('show', 'reverse', $deposit->id)
             ->call('askReversal', $deposit->id)->assertHasErrors('database')
             ->set('reason', 'Banked into the wrong account')->call('askReversal', $deposit->id)->assertHasNoErrors()
             ->assertSee('Reversals waiting for approval'));
         $request = $this->owner()->table('void_requests')->where('document_id', $deposit->id)->where('status', 'pending')->value('id');
-        $this->onScreen('treasurer', fn () => Livewire::test(Banking\Transfers::class)
-            ->call('approveReversal', $request)->assertHasErrors('database'));
         $this->onScreen('assistant', fn () => Livewire::test(Banking\Transfers::class)
             ->call('approveReversal', $request)->assertHasErrors('database')->assertSee('transfers.approve'));
-        $this->onScreen('pastor', fn () => Livewire::test(Banking\Transfers::class)
+        $this->onScreen('treasurer', fn () => Livewire::test(Banking\Transfers::class)
             ->assertSee('Banked into the wrong account')
             ->call('approveReversal', $request)->assertHasNoErrors()->assertSee('The transfer was reversed'));
 
@@ -255,7 +261,7 @@ class Phase3BankingTest extends TestCase
         $bankHeld = $this->holds($bank);
 
         // on the screen a withdrawal offers the bank to leave and the safe to arrive; the database holds it to that
-        $this->onScreen('treasurer', fn () => Livewire::test(Banking\Transfers::class)
+        $this->onScreen('assistant', fn () => Livewire::test(Banking\Transfers::class)
             ->set('kind', 'bank_withdrawal')
             ->set('fromId', $safe)->set('toId', $bank)->set('amount', '2000')->set('reference', 'CHQ 000281')
             ->call('ask')->assertHasErrors('database')->assertSee('A withdrawal goes from a bank')
@@ -263,7 +269,7 @@ class Phase3BankingTest extends TestCase
             ->call('ask')->assertHasNoErrors());
 
         $withdrawal = $this->latestTransfer('bank_withdrawal');
-        $this->onScreen('pastor', fn () => Livewire::test(Banking\Transfers::class)
+        $this->onScreen('treasurer', fn () => Livewire::test(Banking\Transfers::class)
             ->assertSee('Withdrawal from the bank')->assertSee('CHQ 000281')
             ->call('approve', $withdrawal->id)->assertHasNoErrors());
 
@@ -281,14 +287,14 @@ class Phase3BankingTest extends TestCase
             ->set('handTo', $safe)->call('handOver')->assertHasNoErrors());
         $handover = $this->latestTransfer('teller_close');
 
-        // the Elder is now a second person on hand-overs too; a refusal needs a reason
-        $this->onScreen('pastor', fn () => Livewire::test(Collections\Approvals::class)
+        // the Treasurer receives hand-overs; a refusal needs a reason
+        $this->onScreen('treasurer', fn () => Livewire::test(Collections\Approvals::class)
             ->assertSee('Cash hand-overs to receive')
             ->call('startRefusal', $handover->id)
             ->call('refuseHandover')->assertHasErrors('database')->assertSee('Say why')
             ->set('refuseReason', 'The cash was 500 short')->call('refuseHandover')->assertHasNoErrors()->assertSee('refused'));
         $handover = $this->transfer($handover->id);
-        $this->assertSame(['rejected', 'The cash was 500 short', $this->userId('pastor')], [$handover->status, $handover->decision_note, $handover->decided_by]);
+        $this->assertSame(['rejected', 'The cash was 500 short', $this->userId('treasurer')], [$handover->status, $handover->decision_note, $handover->decided_by]);
 
         // the teller asks again and withdraws it
         $this->onScreen('teller1', fn () => Livewire::test(Collections\TellerDay::class)

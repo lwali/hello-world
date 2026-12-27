@@ -142,9 +142,9 @@ class Phase4bFloatsFundMovesTest extends TestCase
             $this->get('/')->assertOk()->assertSee(route('floats'))->assertSee(route('fund-moves'));
         }
 
-        // an Elder is a second person on both: approves, and does not ask
-        $this->signedIn('pastor')->get('/floats')->assertOk()->assertSee('Floats with money left')->assertDontSee('Give a float');
-        $this->get('/fund-moves')->assertOk()->assertSee('Waiting for approval')->assertDontSee('Ask to move money');
+        // an Elder neither asks nor approves either of them (part 60)
+        $this->signedIn('pastor')->get('/floats')->assertForbidden();
+        $this->get('/fund-moves')->assertForbidden();
 
         // the Administrator has no posting rights (part 26); tellers and the Clerk have no business here
         foreach (['admin', 'teller1', 'clerk'] as $user) {
@@ -174,7 +174,7 @@ class Phase4bFloatsFundMovesTest extends TestCase
         $this->refused('treasurer', 'request_float', [$safe, $this->spareBox(), 1000], 'person in charge');
         $this->refused('treasurer', 'request_float', [$box, $box, 1000], 'given from a safe');
         $this->refused('teller1', 'request_float', [$safe, $box, 1000], 'transfers.create');
-        $this->onScreen('treasurer', fn () => Livewire::test(Banking\Floats::class)
+        $this->onScreen('assistant', fn () => Livewire::test(Banking\Floats::class)
             ->call('give')->assertHasErrors(['fromId', 'payerId', 'amount'])
             ->set('fromId', $safe)->set('payerId', $box)->set('amount', (string) ($own + 1))
             ->call('give')->assertHasErrors('database')->assertSee('own money')
@@ -185,13 +185,13 @@ class Phase4bFloatsFundMovesTest extends TestCase
         $this->assertSame('pending_approval', $float->status);
         $this->assertSame('30000.00', $float->amount);
 
-        // nobody approves a float they asked for; a refusal needs a reason; the Assistant Treasurer approves none (part 59), an Elder does
-        $this->onScreen('treasurer', fn () => Livewire::test(Banking\Floats::class)
+        // the Assistant Treasurer who asked approves nothing (part 59), nor does an Elder (part 60); a refusal needs a reason; the Treasurer approves
+        $this->onScreen('assistant', fn () => Livewire::test(Banking\Floats::class)
             ->assertSee('P4b youth week')->assertSee('withdraw')
-            ->call('approve', $float->id)->assertHasErrors('database')->assertSee('someone other than the requester'));
+            ->call('approve', $float->id)->assertHasErrors('database'));
         $this->refused('admin', 'approve_money_transfer', [$float->id], 'transfers.approve');
-        $this->refused('assistant', 'approve_money_transfer', [$float->id], 'transfers.approve');
-        $this->onScreen('pastor', fn () => Livewire::test(Banking\Floats::class)
+        $this->refused('pastor', 'approve_money_transfer', [$float->id], 'transfers.approve');
+        $this->onScreen('treasurer', fn () => Livewire::test(Banking\Floats::class)
             ->call('show', 'refuse', $float->id)->call('refuse', $float->id)->assertHasErrors('database')
             ->call('approve', $float->id)->assertHasNoErrors()->assertSee('Approved and posted as'));
 
@@ -291,8 +291,8 @@ class Phase4bFloatsFundMovesTest extends TestCase
         $this->refused('treasurer', 'request_fund_transfer', [$safe, $local, $building, $inSafe + 1, 'Too much'], 'Fund LOCAL h');
         $this->refused('pastor', 'request_fund_transfer', [$safe, $local, $building, 100, 'An elder asks'], 'permission');
 
-        // the Treasurer asks: the form checks what is typed, and offers the account that holds the fund
-        $this->onScreen('treasurer', fn () => Livewire::test(Banking\FundMoves::class)
+        // the Assistant Treasurer asks: the form checks what is typed, and offers the account that holds the fund
+        $this->onScreen('assistant', fn () => Livewire::test(Banking\FundMoves::class)
             ->assertDontSee('Tithe (')
             ->call('ask')->assertHasErrors(['fromFund', 'toFund', 'accountId', 'amount', 'why'])
             ->set('fromFund', $local)->assertSee('of this fund')
@@ -308,17 +308,18 @@ class Phase4bFloatsFundMovesTest extends TestCase
         // what is already waiting to leave the fund in that account counts
         $this->refused('assistant', 'request_fund_transfer', [$safe, $local, $building, $inSafe - 4999, 'Too much with the first'], 'already waiting to be moved');
 
-        // nobody approves their own; the Administrator cannot; an Elder approves
-        $this->onScreen('treasurer', fn () => Livewire::test(Banking\FundMoves::class)
+        // the one who asked cannot approve; nor the Administrator, nor an Elder (part 60); the Treasurer approves
+        $this->onScreen('assistant', fn () => Livewire::test(Banking\FundMoves::class)
             ->assertSee('P4b pews')->assertSee('Board minute Board 2026/31')
-            ->call('approve', $move->id)->assertHasErrors('database')->assertSee('someone other than the requester'));
+            ->call('approve', $move->id)->assertHasErrors('database'));
         $this->refused('admin', 'approve_fund_transfer', [$move->id], 'permission');
-        $this->onScreen('pastor', fn () => Livewire::test(Banking\FundMoves::class)
+        $this->refused('pastor', 'approve_fund_transfer', [$move->id], 'permission');
+        $this->onScreen('treasurer', fn () => Livewire::test(Banking\FundMoves::class)
             ->call('approve', $move->id)->assertHasNoErrors()->assertSee('was approved and posted as'));
 
         $posted = $this->owner()->table('v_fund_transfers')->where('id', $move->id)->first();
         $this->assertSame('posted', $posted->status);
-        $this->assertSame('Paulo Pastor', $posted->approved_by_name);
+        $this->assertSame('Tumaini Treasurer', $posted->approved_by_name);
         $this->assertNotNull($posted->transfer_number);
         $this->assertSame($localHeld - 5000, $this->fundHolds('LOCAL'));
         $this->assertSame($buildingHeld + 5000, $this->fundHolds('BUILDING'));

@@ -122,10 +122,10 @@ class Phase4PayingOutTest extends TestCase
 
     public function test_screens_open_by_permission(): void
     {
-        // the Assistant Treasurer asks for expenses and prepares vouchers; the remittance is the Treasurer's
+        // the Assistant Treasurer asks for expenses and prepares vouchers and the remittance (part 60), for the Treasurer to approve
         $this->signedIn('assistant')->get('/expenses')->assertOk()->assertSee('Ask for an expense');
         $this->get('/payments')->assertOk()->assertSee('Prepare a voucher');
-        $this->get('/remittance')->assertForbidden();
+        $this->get('/remittance')->assertOk()->assertSee('Prepare a remittance');
         $this->get('/payees')->assertOk()->assertSee('Add a payee')->assertDontSee('Add a category');
         $this->get('/funds')->assertOk()->assertSee('Held for the conference');
 
@@ -135,10 +135,10 @@ class Phase4PayingOutTest extends TestCase
         $this->get('/remittance')->assertOk()->assertSee('Prepare a remittance');
         $this->get('/payees')->assertOk()->assertSee('Add a payee')->assertSee('Add a category');
 
-        // an Elder asks, approves requests and vouchers, and prepares no voucher
+        // an Elder asks for expenses and approves requests; vouchers and the remittance are not the Elder's (part 60)
         $this->signedIn('pastor')->get('/expenses')->assertOk()->assertSee('Ask for an expense');
-        $this->get('/payments')->assertOk()->assertSee('Waiting for approval')->assertDontSee('Prepare a voucher');
-        $this->get('/remittance')->assertOk()->assertDontSee('Prepare a remittance');
+        $this->get('/payments')->assertForbidden();
+        $this->get('/remittance')->assertForbidden();
         $this->get('/payees')->assertForbidden();
 
         // the Administrator has no posting rights (part 26): sets up the expense categories and reads the balances
@@ -236,11 +236,12 @@ class Phase4PayingOutTest extends TestCase
             ->call('approve', $voucher->id)->assertHasErrors('database')->assertSee('someone other than the person who prepared it'));
         $this->refused('admin', 'approve_payment', [$voucher->id], 'payments.approve');
         $this->refused('teller1', 'approve_payment', [$voucher->id], 'payments.approve');
+        $this->refused('pastor', 'approve_payment', [$voucher->id], 'payments.approve');
         $this->refused('teller1', 'pay_payment_voucher', [$voucher->id], 'must be approved');
 
-        // an Elder sends it back with a reason; the one who prepared it sends it again
-        $this->onScreen('pastor', fn () => Livewire::test(Payments\Vouchers::class)
-            ->assertSee('Asha Assistant')->assertDontSee('Prepare a voucher')
+        // the Treasurer sends it back with a reason; the one who prepared it sends it again
+        $this->onScreen('treasurer', fn () => Livewire::test(Payments\Vouchers::class)
+            ->assertSee('Asha Assistant')
             ->call('show', 'back', $voucher->id)
             ->call('sendBack', $voucher->id)->assertHasErrors('database')
             ->set('reason', 'Attach the quotation')->call('sendBack', $voucher->id)->assertHasNoErrors());
@@ -290,20 +291,21 @@ class Phase4PayingOutTest extends TestCase
         $this->assertSame($safeHeld - 30000, $this->holds($safe));
 
         // the whole voucher is voided the same way; a refusal needs a reason and leaves the payment standing
-        $askAll = fn (string $why) => $this->onScreen('treasurer', fn () => Livewire::test(Payments\Voucher::class, ['payment' => $voucher->id])
+        $askAll = fn (string $why) => $this->onScreen('assistant', fn () => Livewire::test(Payments\Voucher::class, ['payment' => $voucher->id])
             ->call('show', 'all')->set('reason', $why)->call('askVoid')->assertHasNoErrors());
         $pending = fn () => $this->owner()->table('void_requests')->where('payment_id', $voucher->id)->where('status', 'pending')->value('id');
 
         $askAll('Paid twice');
         $void = $pending();
-        $this->onScreen('pastor', fn () => Livewire::test(Payments\Vouchers::class)
+        $this->refused('pastor', 'approve_void_request', [$void], 'payments.approve');
+        $this->onScreen('treasurer', fn () => Livewire::test(Payments\Vouchers::class)
             ->call('show', 'refuse-void', $voucher->id)
             ->call('refuseVoid', $void)->assertHasErrors('database')
             ->set('reason', 'It was paid once')->call('refuseVoid', $void)->assertHasNoErrors());
         $this->assertSame('paid', $this->payment($voucher->id)->status);
 
         $askAll('The camp was called off');
-        $this->onScreen('pastor', fn () => Livewire::test(Payments\Vouchers::class)
+        $this->onScreen('treasurer', fn () => Livewire::test(Payments\Vouchers::class)
             ->call('approveVoid', $pending())->assertHasNoErrors());
 
         $this->assertSame('voided', $this->payment($voucher->id)->status);
@@ -345,7 +347,7 @@ class Phase4PayingOutTest extends TestCase
         $this->assertGreaterThanOrEqual(50000, $owed);
 
         // the screen offers all that is owed; more than that is refused at once
-        $this->onScreen('treasurer', fn () => Livewire::test(Payments\Remittance::class)
+        $this->onScreen('assistant', fn () => Livewire::test(Payments\Remittance::class)
             ->assertSet("amounts.{$tithe}", number_format($owed, 2, '.', ''))
             ->call('prepare')->assertHasErrors('accountId')
             ->set('accountId', $safe)->set('amounts', [$tithe => (string) ($owed + 1)])
@@ -366,15 +368,16 @@ class Phase4PayingOutTest extends TestCase
 
         // what is on a remittance not yet paid counts against the next one
         $this->refused('treasurer', 'prepare_remittance', [$safe, 'cash', '2026-12-01', '2026-12-05', json_encode([['fund_id' => $tithe, 'amount' => $owed]])], 'already on a remittance that is not yet paid');
-        // only the Treasurer prepares one (remittances.manage); only a conference fund is remitted
-        $this->refused('assistant', 'prepare_remittance', [$safe, 'cash', '2026-12-01', '2026-12-05', json_encode([['fund_id' => $tithe, 'amount' => 1]])], 'remittances.manage');
+        // an Elder prepares none (remittances.manage); only a conference fund is remitted
+        $this->refused('pastor', 'prepare_remittance', [$safe, 'cash', '2026-12-01', '2026-12-05', json_encode([['fund_id' => $tithe, 'amount' => 1]])], 'remittances.manage');
         $this->refused('treasurer', 'prepare_remittance', [$safe, 'cash', '2026-12-01', '2026-12-05', json_encode([['fund_id' => $this->fund('LOCAL'), 'amount' => 1]])], 'Only a conference fund');
 
-        // the Treasurer cannot approve their own; an Elder does; then it is paid
-        $this->onScreen('treasurer', fn () => Livewire::test(Payments\Vouchers::class)
+        // the Assistant Treasurer who prepared it cannot approve it, nor an Elder (part 60); the Treasurer does; then it is paid
+        $this->onScreen('assistant', fn () => Livewire::test(Payments\Vouchers::class)
             ->assertSee('Remittance')->assertSee('Demo Conference')
-            ->call('approve', $voucher->id)->assertHasErrors('database')->assertSee('someone other than the person who prepared it'));
-        $this->onScreen('pastor', fn () => Livewire::test(Payments\Vouchers::class)
+            ->call('approve', $voucher->id)->assertHasErrors('database'));
+        $this->refused('pastor', 'approve_payment', [$voucher->id], 'payments.approve');
+        $this->onScreen('treasurer', fn () => Livewire::test(Payments\Vouchers::class)
             ->call('approve', $voucher->id)->assertHasNoErrors());
         $this->onScreen('treasurer', fn () => Livewire::test(Payments\Vouchers::class)
             ->call('pay', $voucher->id)->assertHasNoErrors()->assertSee('was paid and posted'));
@@ -382,7 +385,7 @@ class Phase4PayingOutTest extends TestCase
         $this->assertSame('paid', $this->payment($voucher->id)->status);
         $this->assertSame($owed - 20000, $this->owed('TITHE'));
         $this->assertSame($safeHeld - 20000, $this->holds($safe));
-        $this->signedIn('pastor')->get('/remittance')->assertOk()
+        $this->signedIn('assistant')->get('/remittance')->assertOk()
             ->assertSee($this->payment($voucher->id)->voucher_number)->assertSee(number_format($owed - 20000, 2));
     }
 
