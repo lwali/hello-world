@@ -81,6 +81,7 @@ class Statement extends Component
             'closing' => $has ? $db->scalar('select money_account_balance_on(?, ?::date)', [$this->account, $this->to]) : 0,
             'lines' => $has ? $db->select('select * from money_account_statement(?, ?, ?)', [$this->account, $this->from, $this->to]) : [],
             'currency' => $this->currency(),
+            'churchName' => (string) $db->table('churches')->where('id', $this->churchId())->value('name'),
         ]);
     }
 }
