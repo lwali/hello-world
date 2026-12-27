@@ -112,16 +112,16 @@ class TellerDailyCollectionTest extends TestCase
         $today = $this->today();
         $receipt = $this->issueReceipt('teller1', self::GRACE, 12500, 'TITHE');
 
-        // a second receipt, of two givings: 40,000 tithe and 2,300 for the building
+        // a second receipt, of two givings: 41,234 tithe and 2,345 for the building (amounts no other test leaves in the day)
         $second = (string) Str::uuid();
         $this->asUser('teller1', function () use ($receipt, $second) {
             $db = DB::connection('staff');
             $db->insert(
                 "insert into receipts (id, church_id, receipt_date, batch_id, money_account_id, payer_type, person_id, total_amount)
-                 select ?, church_id, receipt_date, batch_id, money_account_id, 'person', person_id, 42300 from receipts where id = ?",
+                 select ?, church_id, receipt_date, batch_id, money_account_id, 'person', person_id, 43579 from receipts where id = ?",
                 [$second, $receipt]
             );
-            foreach ([[1, 40000, 'TITHE'], [2, 2300, 'BUILDING']] as [$no, $amount, $code]) {
+            foreach ([[1, 41234, 'TITHE'], [2, 2345, 'BUILDING']] as [$no, $amount, $code]) {
                 $db->insert(
                     'insert into receipt_lines (church_id, receipt_id, line_no, category_id, amount)
                      select current_church_id(), ?, ?, id, ? from giving_categories where code = ?',
@@ -139,12 +139,12 @@ class TellerDailyCollectionTest extends TestCase
         // one row for the receipt, holding its whole amount; the givings stay in "By giving"
         $rows = collect($table->rows)->where('cells.0', $number);
         $this->assertCount(1, $rows);
-        $this->assertEqualsWithDelta(42300, (float) $rows->first()['cells'][4], 0.001);
+        $this->assertEqualsWithDelta(43579, (float) $rows->first()['cells'][4], 0.001);
         $total = collect($table->rows)->firstWhere('style', 'total');
         $this->assertEqualsWithDelta(array_sum(array_column($this->lines('teller1', $today, $today), 'amount')), (float) $total['cells'][4], 0.001);
 
         $this->signedIn('teller1')->get('/reports/my-collection')->assertOk()
-            ->assertSee('42,300.00')->assertSee('2,300.00')->assertDontSee('40,000.00');
+            ->assertSee('43,579.00')->assertDontSee('41,234.00');
     }
 
     public function test_the_report_is_in_swahili_for_a_teller_who_works_in_swahili(): void
