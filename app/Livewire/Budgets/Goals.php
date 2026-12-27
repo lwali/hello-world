@@ -25,7 +25,7 @@ class Goals extends Component
 {
     use StaffScreen;
 
-    public const PERMISSION = 'budgets.manage|budgets.approve|ledger.view';
+    public const PERMISSION = 'budgets.manage|budgets.approve|budgets.view';
 
     #[Url]
     public string $year = '';

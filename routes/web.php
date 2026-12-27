@@ -223,7 +223,7 @@ Route::middleware('auth')->group(function () {
         // The conference's goals for tithe and offerings, kept beside the budget (part 37).
         Route::get('/budgets/goals', Budgets\Goals::class)->name('budgets.goals');
         Route::get('/budgets/goals/download/{format}', function (Request $request, string $format) {
-            abort_unless($request->user()->can('budgets.manage') || $request->user()->can('budgets.approve') || $request->user()->can('ledger.view'), 403);
+            abort_unless($request->user()->can('budgets.manage') || $request->user()->can('budgets.approve') || $request->user()->can('budgets.view'), 403);
             $asked = $request->validate(['year' => 'required|uuid', 'asOf' => 'nullable|date_format:Y-m-d']);
             $db = DB::connection('staff');
             abort_unless($db->table('fiscal_years')->where('id', $asked['year'])->exists(), 404);
@@ -238,7 +238,7 @@ Route::middleware('auth')->group(function () {
         })->name('budgets.goals.download');
         Route::get('/budgets/{budget}', Budgets\Show::class)->name('budgets.show');
         Route::get('/budgets/{budget}/download/{format}', function (Request $request, string $budget, string $format) {
-            abort_unless($request->user()->can('budgets.manage') || $request->user()->can('budgets.approve') || $request->user()->can('ledger.view'), 403);
+            abort_unless($request->user()->can('budgets.manage') || $request->user()->can('budgets.approve') || $request->user()->can('budgets.view'), 403);
             $asked = $request->validate(['asOf' => 'nullable|date_format:Y-m-d']);
             $db = DB::connection('staff');
             abort_unless(Str::isUuid($budget) && $db->table('budgets')->where('id', $budget)->exists(), 404);

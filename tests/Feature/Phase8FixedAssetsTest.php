@@ -44,9 +44,11 @@ class Phase8FixedAssetsTest extends TestCase
     {
         $id = $this->enter('Pulpit '.Str::random(5));
 
-        // the Treasurer keeps it; the Assistant, the Pastor and the Administrator read it
+        // the Treasurer keeps it; the Pastor and the Administrator read it; the Assistant Treasurer does not (part 59)
         $this->signedIn('treasurer')->get('/assets')->assertOk()->assertSee('Fixed assets')->assertSee('Add an asset');
-        foreach (['assistant', 'pastor', 'admin'] as $user) {
+        $this->signedIn('assistant')->get('/assets')->assertForbidden();
+        $this->signedIn('assistant')->get("/assets/{$id}")->assertForbidden();
+        foreach (['pastor', 'admin'] as $user) {
             $this->signedIn($user)->get('/assets')->assertOk()->assertSee('Fixed assets')->assertDontSee('Add an asset');
             $this->signedIn($user)->get('/assets/new')->assertForbidden();
             $this->signedIn($user)->get("/assets/{$id}")->assertOk()->assertDontSee('Record a check');
@@ -69,10 +71,10 @@ class Phase8FixedAssetsTest extends TestCase
             }
         }
 
-        // reading is not keeping: the database refuses the Assistant's write, whatever the screen shows
+        // reading is not keeping: the database refuses the Pastor's write, whatever the screen shows
         try {
-            $this->asUser('assistant', fn () => DB::connection('staff')->table('fixed_assets')->where('id', $id)->update(['name' => 'Changed by hand']));
-            $this->fail('The Assistant changed an asset');
+            $this->asUser('pastor', fn () => DB::connection('staff')->table('fixed_assets')->where('id', $id)->update(['name' => 'Changed by hand']));
+            $this->fail('The Pastor changed an asset');
         } catch (\Throwable $e) {
             $this->assertStringContainsString('You do not have permission to add or change a fixed asset', $e->getMessage());
         }
@@ -112,7 +114,7 @@ class Phase8FixedAssetsTest extends TestCase
         $this->onScreen('treasurer', fn () => Livewire::test(Assets\Form::class, ['asset' => $asset->id])
             ->assertSet('f.name', $name)->assertSet('quantity', '200')->assertSet('cost', '2400000')
             ->set('years', '4')->call('save')->assertHasNoErrors()->assertRedirect());
-        $this->signedIn('assistant')->get("/assets/{$asset->id}")->assertSee('4 years')->assertSee('1,200,000.00');
+        $this->signedIn('pastor')->get("/assets/{$asset->id}")->assertSee('4 years')->assertSee('1,200,000.00');
         $this->onScreen('treasurer', fn () => Livewire::test(Assets\Form::class)
             ->set('f.name', 'Second with the same tag')->set('f.tag_number', $asset->tag_number)
             ->call('save')->assertHasErrors('f.tag_number'));
@@ -240,10 +242,10 @@ class Phase8FixedAssetsTest extends TestCase
             ->assertSee('The asset category was saved.')->assertSee($category));
         $this->assertSame(60, $this->owner()->table('asset_categories')->where('name', $category)->value('useful_life_months'));
 
-        // the Assistant reads the categories and changes none
-        $this->onScreen('assistant', fn () => Livewire::test(Assets\Index::class)
+        // the Pastor reads the categories and changes none
+        $this->onScreen('pastor', fn () => Livewire::test(Assets\Index::class)
             ->call('toggleCategories')->assertDontSee('Add a category')
-            ->call('openCategory', 'new')->set('categoryName', 'By the Assistant')->call('saveCategory')
+            ->call('openCategory', 'new')->set('categoryName', 'By the Pastor')->call('saveCategory')
             ->assertHasErrors('database')->assertSee('You do not have permission to add or change an asset category'));
 
         $name = 'Camp tent '.Str::random(5);

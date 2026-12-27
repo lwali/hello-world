@@ -293,18 +293,32 @@ class ChurchSetupScreensTest extends TestCase
             }
         });
 
-        // the Assistant Treasurer and the Elder are the second person on approvals in the Administrator's place
+        // The Assistant Treasurer is below the Treasurer (part 59): asks and prepares, the remittance too (part 60),
+        // supervises tellers, and approves nothing
         $this->asUser('assistant', function () {
-            foreach (['receipts.void.approve', 'payments.approve', 'funds.transfer.approve', 'tellers.supervise'] as $gained) {
-                $this->assertTrue($this->user('assistant')->can($gained), $gained);
+            foreach (['receipts.create', 'receipts.void.request', 'payments.create', 'transfers.create', 'funds.transfer.request',
+                'expenses.request', 'remittances.manage', 'tellers.supervise', 'ledger.view', 'payroll.manage'] as $kept) {
+                $this->assertTrue($this->user('assistant')->can($kept), $kept);
             }
-            $this->assertFalse($this->user('assistant')->can('settings.manage'));
+            foreach (['receipts.void.approve', 'payments.approve', 'transfers.approve', 'funds.transfer.approve', 'expenses.approve',
+                'budgets.approve', 'payroll.approve', 'members.view', 'assets.view', 'budgets.view', 'accounts.view', 'settings.manage'] as $gone) {
+                $this->assertFalse($this->user('assistant')->can($gone), $gone);
+            }
         });
         $this->asUser('pastor', function () {
-            foreach (['receipts.void.approve', 'payments.approve', 'funds.transfer.approve', 'expenses.approve'] as $held) {
+            // the Elder approves no money (part 60): expense requests, budgets and the payroll only
+            foreach (['expenses.approve', 'budgets.approve', 'payroll.approve', 'ledger.view', 'members.view'] as $held) {
                 $this->assertTrue($this->user('pastor')->can($held), $held);
             }
-            $this->assertFalse($this->user('pastor')->can('receipts.create'));
+            foreach (['receipts.void.approve', 'payments.approve', 'transfers.approve', 'funds.transfer.approve', 'receipts.create'] as $gone) {
+                $this->assertFalse($this->user('pastor')->can($gone), $gone);
+            }
+        });
+        // so every money approval is the Treasurer's alone
+        $this->asUser('treasurer', function () {
+            foreach (['receipts.void.approve', 'payments.approve', 'transfers.approve', 'funds.transfer.approve'] as $held) {
+                $this->assertTrue($this->user('treasurer')->can($held), $held);
+            }
         });
 
         $this->signedIn('admin')->get('/')->assertOk()

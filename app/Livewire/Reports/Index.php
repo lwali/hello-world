@@ -59,7 +59,7 @@ class Index extends Component
             'mine' => $this->allowed('receipts.create') ? new MyCollection : null,
             'canSeePeople' => $this->allowed('receipts.view') && $this->allowed('members.view'),
             'canSeeCampaigns' => $this->allowed('ledger.view|pledges.manage'),
-            'canSeeBudgets' => $this->allowed('budgets.manage|budgets.approve|ledger.view'),
+            'canSeeBudgets' => $this->allowed('budgets.manage|budgets.approve|budgets.view'),
         ]);
     }
 }

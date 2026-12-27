@@ -12,7 +12,7 @@ use Livewire\Component;
 /**
  * The church's chart of accounts (part 48): the accounts its books are kept
  * on. A new church starts with the usual ones; whoever holds 'accounts.manage'
- * adds and changes its own, and 'ledger.view' reads the list. The database
+ * adds and changes its own, and 'accounts.view' reads the list. The database
  * decides what may change: an account keeps its type, and one that is used or
  * has a balance stays in use.
  */
@@ -22,7 +22,7 @@ class Accounts extends Component
 {
     use StaffScreen;
 
-    public const PERMISSION = 'accounts.manage|ledger.view';
+    public const PERMISSION = 'accounts.manage|accounts.view';
 
     private const CHANGE = 'accounts.manage';
 

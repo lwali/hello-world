@@ -40,10 +40,18 @@ INSERT INTO church_users (church_id, user_id) VALUES
  ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-0000000000a2'),
  ('00000000-0000-0000-0000-00000000aaaa', '00000000-0000-0000-0000-0000000000a3');
 -- The Administrator role has no posting rights (part 26). In this small church, church admin C is
--- also its Assistant Treasurer and an elder, the two roles that are the second person on approvals.
+-- also its Assistant Treasurer and an elder.
 INSERT INTO church_user_roles (church_id, user_id, role_id)
 SELECT church_id, '00000000-0000-0000-0000-0000000000a3', id FROM roles
  WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND name IN ('Administrator', 'Assistant Treasurer', 'Pastor / Elder');
+-- By default every money approval is the Treasurer's alone (parts 59 and 60). This church has ticked the
+-- four approvals for its Pastor / Elder role again, as a church may under Users and roles, so that this
+-- test has a second approver for what its Treasurer asks for. The other church keeps the defaults,
+-- and they are checked at the end.
+INSERT INTO role_permissions (church_id, role_id, permission_code)
+SELECT r.church_id, r.id, x.code FROM roles r
+ CROSS JOIN (VALUES ('receipts.void.approve'), ('payments.approve'), ('transfers.approve'), ('funds.transfer.approve')) AS x(code)
+ WHERE r.church_id = '00000000-0000-0000-0000-00000000aaaa' AND r.name = 'Pastor / Elder';
 INSERT INTO church_user_roles (church_id, user_id, role_id)
 SELECT church_id, '00000000-0000-0000-0000-0000000000a1', id FROM roles
  WHERE church_id = '00000000-0000-0000-0000-00000000aaaa' AND name = 'Treasurer';
@@ -1899,9 +1907,11 @@ SELECT kind, amount = :teller2_drawer AS whole_drawer, status FROM money_transfe
 SELECT approve_money_transfer(:'handover');                                            -- the teller who asked: must ERROR
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000b9';
 SELECT approve_money_transfer(:'handover');                                            -- another teller: must ERROR
-\set ON_ERROR_STOP 1
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000b8';
-SELECT approve_money_transfer(:'handover') IS NOT NULL AS approved_by_assistant_treasurer;
+SELECT approve_money_transfer(:'handover');                                            -- the Assistant Treasurer approves nothing (part 59): must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT approve_money_transfer(:'handover') IS NOT NULL AS approved_by_treasurer;
 
 \echo '--- decision 2: the day close carries the cash count; a difference needs a note and is recorded'
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
@@ -1922,9 +1932,11 @@ SELECT approve_void_request(:'vr_mt');                                          
 UPDATE money_transfers SET status = 'reversed' WHERE id = :'handover';                 -- direct write: must ERROR
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
 SELECT approve_void_request(:'vr_mt');                                                 -- teller: must ERROR
-\set ON_ERROR_STOP 1
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000b8';
-SELECT approve_void_request(:'vr_mt') IS NOT NULL AS reversed_by_assistant_treasurer;
+SELECT approve_void_request(:'vr_mt');                                                 -- the Assistant Treasurer: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';                     -- church admin C, as an elder
+SELECT approve_void_request(:'vr_mt') IS NOT NULL AS reversed_by_elder;
 SELECT status, reversal_entry_id IS NOT NULL AS has_reversal,
        money_account_balance('00000000-0000-0000-0000-0000000000d5') = :teller2_drawer AS cash_back_in_drawer
 FROM money_transfers WHERE id = :'handover';                                           -- reversed, t, t
@@ -2238,7 +2250,7 @@ INSERT INTO money_transfers (id, church_id, kind, from_money_account_id, to_mone
  ('00000000-0000-0000-0000-000000008d02', current_church_id(), 'bank_deposit', '00000000-0000-0000-0000-0000000000d5', '00000000-0000-0000-0000-0000000000d3', 600,  'Banking the midweek meeting');
 SELECT link_batches_to_deposit('00000000-0000-0000-0000-000000008d01', ARRAY['00000000-0000-0000-0000-0000000000b9'::uuid]) AS linked_1,
        link_batches_to_deposit('00000000-0000-0000-0000-000000008d02', ARRAY['00000000-0000-0000-0000-0000000070b2'::uuid]) AS linked_2;
-SET app.current_user_id = '00000000-0000-0000-0000-0000000000b8';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';                     -- church admin C, as an elder
 \set ON_ERROR_STOP 0
 SELECT approve_money_transfer('00000000-0000-0000-0000-000000008d01');                  -- a bank deposit without its slip number: must ERROR
 \set ON_ERROR_STOP 1
@@ -2247,7 +2259,7 @@ UPDATE money_transfers SET reference = 'DEP 44-01' WHERE id = '00000000-0000-000
 \set ON_ERROR_STOP 0
 UPDATE money_transfers SET reference = 'dep4401' WHERE id = '00000000-0000-0000-0000-000000008d02';   -- the same slip twice: must ERROR
 \set ON_ERROR_STOP 1
-SET app.current_user_id = '00000000-0000-0000-0000-0000000000b8';
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
 SELECT approve_money_transfer('00000000-0000-0000-0000-000000008d01') IS NOT NULL AS deposit_approved;
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
 UPDATE money_transfers SET status = 'cancelled' WHERE id = '00000000-0000-0000-0000-000000008d02';   -- the second deposit is not made after all
@@ -2626,11 +2638,15 @@ SELECT status, decided_by_name, decision_note FROM v_money_transfers WHERE id IN
 SELECT action, comment FROM approval_actions WHERE document_type = 'money_transfer' AND document_id = :'dep2';   -- rejected, with the reason
 SELECT money_account_waiting_out('00000000-0000-0000-0000-000000001207') AS nothing_waiting;   -- 0
 
--- the Treasurer withdraws 3,000 from the bank to the main safe; the Assistant Treasurer approves
+-- the Treasurer withdraws 3,000 from the bank to the main safe; the elder approves (the Assistant Treasurer cannot: part 59)
 SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a1';
 SELECT request_money_transfer('bank_withdrawal', '00000000-0000-0000-0000-0000000000d3', '00000000-0000-0000-0000-0000000000d2',
                               3000, 'CHQ 000281', 'Cash for the week') AS wd \gset
 SET app.current_user_id   = '00000000-0000-0000-0000-0000000000b8';
+\set ON_ERROR_STOP 0
+SELECT approve_money_transfer(:'wd');                                   -- the Assistant Treasurer: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id   = '00000000-0000-0000-0000-0000000000a2';
 SELECT approve_money_transfer(:'wd') IS NOT NULL AS withdrawn;          -- t
 
 -- the first deposit was a mistake: the Treasurer asks to reverse it and the elder approves; its batch is free again
@@ -4159,4 +4175,37 @@ ROLLBACK TO s58;
 \set ON_ERROR_STOP 1
 ROLLBACK;
 RESET ROLE;
+
+\echo '=== parts 59-60: every money approval is the Treasurer''s alone, in a church that keeps the defaults'
+DO $$
+DECLARE v_church uuid := '00000000-0000-0000-0000-00000000bbbb'; v text;
+BEGIN
+    -- only the Treasurer holds the four approvals
+    SELECT string_agg(DISTINCT r.name, ', ' ORDER BY r.name) INTO v
+      FROM role_permissions rp JOIN roles r ON r.id = rp.role_id
+     WHERE rp.church_id = v_church
+       AND rp.permission_code IN ('receipts.void.approve', 'payments.approve', 'transfers.approve', 'funds.transfer.approve');
+    IF v IS DISTINCT FROM 'Treasurer' THEN RAISE EXCEPTION 'parts 59-60: money is approved by %', v; END IF;
+
+    -- the Assistant Treasurer: no approval of any kind, no members, assets, budgets or chart; prepares the remittance
+    SELECT string_agg(rp.permission_code, ', ' ORDER BY rp.permission_code) INTO v
+      FROM role_permissions rp JOIN roles r ON r.id = rp.role_id
+     WHERE rp.church_id = v_church AND r.name = 'Assistant Treasurer'
+       AND (rp.permission_code LIKE '%approve' OR rp.permission_code IN ('members.view', 'assets.view', 'budgets.view', 'accounts.view'));
+    IF v IS NOT NULL THEN RAISE EXCEPTION 'part 59: the Assistant Treasurer still holds %', v; END IF;
+    IF NOT EXISTS (SELECT 1 FROM role_permissions rp JOIN roles r ON r.id = rp.role_id
+                    WHERE rp.church_id = v_church AND r.name = 'Assistant Treasurer' AND rp.permission_code = 'remittances.manage') THEN
+        RAISE EXCEPTION 'part 60: the Assistant Treasurer cannot prepare a remittance, so nobody could approve one';
+    END IF;
+
+    -- the Elder keeps what moves no money; those who read the books read budgets and the chart
+    SELECT string_agg(rp.permission_code, ', ' ORDER BY rp.permission_code) INTO v
+      FROM role_permissions rp JOIN roles r ON r.id = rp.role_id
+     WHERE rp.church_id = v_church AND r.name = 'Pastor / Elder' AND rp.permission_code LIKE '%approve';
+    IF v IS DISTINCT FROM 'budgets.approve, expenses.approve, payroll.approve' THEN RAISE EXCEPTION 'part 60: the Elder approves %', v; END IF;
+    SELECT string_agg(r.name, ', ' ORDER BY r.name) INTO v
+      FROM role_permissions rp JOIN roles r ON r.id = rp.role_id
+     WHERE rp.church_id = v_church AND rp.permission_code = 'budgets.view';
+    IF v IS DISTINCT FROM 'Administrator, Auditor, Pastor / Elder, Treasurer' THEN RAISE EXCEPTION 'part 59: budgets are read by %', v; END IF;
+END $$;
 \echo '=== smoke test finished'
