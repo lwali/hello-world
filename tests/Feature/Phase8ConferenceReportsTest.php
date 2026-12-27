@@ -211,6 +211,9 @@ class Phase8ConferenceReportsTest extends TestCase
 
         foreach (['giving' => ['Tithe and offerings by church', 'own funds'], 'remittances' => ['Remittances by church', 'Owed at the end'],
             'goals' => ['Goals by church', 'Goal to date'], 'membership' => ['Membership by church', 'People who returned tithe']] as $key => [$title, $inside]) {
+            // the goals are read as at one day, and a church has them for a fiscal year it has opened:
+            // in the last days of a year the end of the period is already in the next one
+            $query = '?org='.Demo::CONFERENCE."&from={$from}&to=".($key === 'goals' ? date('Y-m-d') : $to);
             $this->asConference()->get("/conference/{$key}{$query}")->assertOk()
                 ->assertSee($title)->assertSee($inside)->assertSee('Demo Conference')->assertSee('Mikocheni SDA (demo)')
                 ->assertDontSee('Grace Mushi')->assertDontSee('Building fund');

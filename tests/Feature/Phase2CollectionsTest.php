@@ -559,8 +559,11 @@ class Phase2CollectionsTest extends TestCase
 
     public function test_a_receipt_is_not_dated_on_an_earlier_day_the_teller_has_closed(): void
     {
-        $yesterday = date('Y-m-d', strtotime($this->today().' -1 day'));
-        $dayBefore = date('Y-m-d', strtotime($this->today().' -2 days'));
+        // on a Sunday "yesterday" is the Sabbath the Treasurer closes in a later test, with the teller's
+        // day of it still open, so the earlier day closed here is then the Friday
+        $back = date('N', strtotime($this->today())) === '7' ? 2 : 1;
+        $yesterday = date('Y-m-d', strtotime($this->today()." -{$back} days"));
+        $dayBefore = date('Y-m-d', strtotime($yesterday.' -1 day'));
         if ($this->owner()->scalar('select sabbath_is_closed(?, ?::date)', [Demo::CHURCH_A, $dayBefore])) {
             $this->markTestSkipped('The last two days are in a closed Sabbath\'s week in this test database.');
         }
@@ -634,12 +637,17 @@ class Phase2CollectionsTest extends TestCase
             ->call('show', $sabbath)->assertSee("teller's day")->assertSee('In the way of closing')
             ->call('close', $sabbath)->assertHasErrors('database')->assertSee('is not closed'));
 
-        // the supervisor closes that day for the teller (the cash is counted as the ledger has it)
-        $this->onScreen('treasurer', fn () => Livewire::test(Collections\TellerDay::class)
-            ->set('teller', $this->userId('teller1'))->set('date', $sabbath)
-            ->assertSee("Tatu Teller's day")
-            ->set('counted', number_format($this->drawerBalance(), 2, '.', ''))
-            ->call('close')->assertHasNoErrors());
+        // the supervisor closes that day for the teller (the cash is counted as the ledger has it), and before it
+        // any earlier day of that week another test left open: which days those are depends on the day of the run
+        $open = $this->asUser('treasurer', fn () => DB::connection('staff')->select('select * from open_teller_days(?)', [$sabbath]));
+        $days = collect($open)->where('teller_user_id', $this->userId('teller1'))->pluck('business_date')->push($sabbath)->unique()->sort();
+        foreach ($days as $day) {
+            $this->onScreen('treasurer', fn () => Livewire::test(Collections\TellerDay::class)
+                ->set('teller', $this->userId('teller1'))->set('date', $day)
+                ->assertSee("Tatu Teller's day")
+                ->set('counted', number_format($this->drawerBalance(), 2, '.', ''))
+                ->call('close')->assertHasNoErrors());
+        }
 
         $this->onScreen('treasurer', fn () => Livewire::test(Collections\Sabbaths::class)
             ->call('show', $sabbath)->assertDontSee('In the way of closing')
