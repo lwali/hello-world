@@ -5,7 +5,7 @@
         <h1 class="h1">{{ __('Message wording') }}</h1>
         <p class="hint">{{ __('What givers, parents and guardians are sent when a receipt is issued. The built-in wording is used until the church writes its own.') }}
             {{ __('A change is used for messages written from now on; a message already held or sent keeps its text.') }}</p>
-        <p class="hint mt-1">{{ $sendMode === 'immediate' ? __('Messages go out as soon as a receipt is issued.') : __('Messages go out when the teller closes the day.') }} {{ __('That is chosen under Church settings.') }}</p>
+        <p class="hint mt-1">{{ $sendMode === 'immediate' ? __('Messages go out as soon as a receipt is issued.') : __('Messages go out when the teller\'s Sabbath close is approved.') }} {{ __('That is chosen under Church settings.') }}</p>
     </div>
 
     <x-notice :notice="$notice" />

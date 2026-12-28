@@ -162,6 +162,22 @@ return [
     'The cash counted cannot be less than 0' => 'Taslimu iliyohesabiwa haiwezi kuwa chini ya 0',
     'The cash counted (%) differs from the cash expected (%) by %; add a note explaining the difference' => 'Taslimu iliyohesabiwa (%1) inatofautiana na inayotarajiwa (%2) kwa %3; andika maelezo ya tofauti hiyo',
 
+    // ---- the teller's Sabbath close (part 61) --------------------------------------------------------
+    'Only a supervisor can start another teller\'s Sabbath close' => 'Ni msimamizi wa wapokeaji tu anayeweza kuanzisha kufunga Sabato kwa mpokeaji mwingine',
+    'The Sabbath close for % already waits for approval' => 'Kufunga Sabato ya % tayari kunasubiri idhini',
+    'There are no receipts to close' => 'Hakuna risiti za kufunga',
+    'Sabbath % is already closed for this teller; the next close is for Sabbath % and can be started from %' => 'Sabato ya %1 imeshafungwa kwa mpokeaji huyu; kufunga kunakofuata ni kwa Sabato ya %2 na kunaweza kuanzishwa kuanzia %3',
+    'This teller took cash for Sabbath % but has no cash drawer in their name; make them the custodian of their drawer before the Sabbath close' => 'Mpokeaji huyu alipokea taslimu kwa Sabato ya % lakini hana droo ya fedha yenye jina lake; mfanye mhusika wa droo yake kabla ya kufunga Sabato',
+    'Count the cash in the drawer and enter the amount to start the Sabbath close' => 'Hesabu taslimu kwenye droo na uandike kiasi ili kuanza kufunga Sabato',
+    'This Sabbath close does not wait for approval' => 'Kufunga Sabato huku hakusubiri idhini',
+    'Nobody approves a Sabbath close that is their own or that they started' => 'Hakuna anayeidhinisha kufunga Sabato kulio kwake au alikokuanzisha mwenyewe',
+    'Give a reason for sending the Sabbath close back' => 'Eleza sababu ya kurudisha kufunga Sabato',
+    'A teller\'s Sabbath close is started, approved and sent back by its own steps' => 'Kufunga Sabato kwa mpokeaji huanzishwa, huidhinishwa na hurudishwa kwa hatua zake zenyewe',
+    'Your Sabbath close for % waits for approval; you can record again once the Treasurer or the Assistant Treasurer has approved it' => 'Kufunga kwako Sabato ya % kunasubiri idhini; utaweza kurekodi tena Mhazini au Mhazini Msaidizi akishaidhinisha',
+    'Sabbath % has passed and your collections are not closed; do your Sabbath close and have it approved before you record again' => 'Sabato ya % imepita na makusanyo yako hayajafungwa; fanya kufunga Sabato kwako na kuidhinishwe kabla ya kurekodi tena',
+    'A receipt cannot be dated %: you have already closed Sabbath %. Date it today' => 'Risiti haiwezi kuwekwa tarehe %1: umeshafunga Sabato ya %2. Iwekee tarehe ya leo',
+    'The Sabbath close of % is not done and approved (% receipts reported on Sabbath %); finish it before closing Sabbath %' => 'Kufunga Sabato kwa %1 hakujafanyika na kuidhinishwa (risiti %2 zilizoripotiwa Sabato ya %3); kumalize kabla ya kufunga Sabato ya %4',
+
     // ---- the Sabbath close -------------------------------------------------------------------------
     'A Sabbath closure cannot be deleted; reopen it instead' => 'Kufungwa kwa Sabato hakufutwi; badala yake ifungue tena',
     'You do not have permission to close or reopen a Sabbath\'s report' => 'Huna ruhusa ya kufunga wala kufungua tena taarifa ya Sabato',
@@ -407,6 +423,8 @@ return [
 
     // ---- What a permission lets you do: the action in "You do not have permission to % (%)" ----------------------
     'approve a receipt void' => 'kuidhinisha kufutwa kwa risiti',
+    'approve a teller\'s Sabbath close' => 'kuidhinisha kufunga Sabato kwa mpokeaji',
+    'send back a teller\'s Sabbath close' => 'kurudisha kufunga Sabato kwa mpokeaji',
     'approve a transfer between money accounts' => 'kuidhinisha uhamisho kati ya akaunti za fedha',
     'ask for a receipt void' => 'kuomba risiti ifutwe',
     'change another user\'s login' => 'kubadilisha akaunti ya mtumiaji mwingine',

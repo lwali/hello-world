@@ -200,7 +200,7 @@ class Desk extends Component
     /**
      * A receipt is not dated on or before a closed Sabbath, nor on an earlier day this
      * teller has already closed (part 57). The database refuses it too; this says why
-     * beside the date. Returns false, with the reason shown, when the day is closed.
+     * beside the date. Returns false, with the reason shown, when the date is in a closed week.
      */
     protected function dateIsOpen(): bool
     {
@@ -478,7 +478,9 @@ class Desk extends Component
             'currency' => $this->currency(),
             'total' => $this->total(),
             'canChooseSabbath' => $this->allowed('receipts.report_date'),
-            'comingSabbath' => $db->scalar('select default_report_date(current_church_id(), ?::date)', [
+            // why this person may not record now (their Sabbath close waits, or a Sabbath passed without one)
+            'blocked' => ($why = $db->scalar('select teller_block_reason()')) === null ? null : Language::refusal($why),
+            'comingSabbath' => $db->scalar('select receipt_report_date(current_church_id(), ?::date)', [
                 preg_match('/^\d{4}-\d{2}-\d{2}$/', $this->receiptDate) && strtotime($this->receiptDate) ? $this->receiptDate : $this->today(),
             ]),
             'canPrint' => $this->allowed('receipts.print'),

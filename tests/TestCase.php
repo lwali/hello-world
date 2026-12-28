@@ -3,6 +3,7 @@
 namespace Tests;
 
 use App\Auth\Permissions;
+use App\Database\DatabaseFunction;
 use App\Models\User;
 use App\Tenancy\ChurchContext;
 use Closure;
@@ -42,6 +43,14 @@ abstract class TestCase extends BaseTestCase
         // (the demo church is a Swahili one; LanguageTest sets a user or the church to Swahili).
         $this->owner()->update('update users set failed_login_count = 0, locked_until = null, must_change_password = false, is_active = true, language = ?, password_hash = ? ', ['en', self::demoHash()]);
         $this->owner()->delete('delete from user_tokens');
+
+        // A teller closes a Sabbath once (part 61), and what they record after it goes to the next one. So that
+        // each test starts in a week nobody has closed, the closes earlier tests made are moved ten years back.
+        foreach ($this->owner()->table('teller_day_closures')->whereRaw("business_date > current_date - 1000 and status <> 'pending_approval'")->pluck('id') as $id) {
+            $this->owner()->update(
+                "update teller_day_closures set business_date = (select least(min(business_date), date '2016-01-02') - 7 from teller_day_closures) where id = ?", [$id]
+            );
+        }
     }
 
     protected function tearDown(): void
@@ -100,6 +109,32 @@ abstract class TestCase extends BaseTestCase
         } finally {
             app(Permissions::class)->forget();
         }
+    }
+
+    /**
+     * A teller's Sabbath close through the database's own steps (part 61): started by the teller with
+     * the cash counted as the ledger has it, approved by the Assistant Treasurer (left waiting when
+     * no approver is given). Returns the close, or null when the teller has nothing to close.
+     */
+    protected function closeSabbathOf(string $teller, ?string $approver = 'assistant', string $church = Demo::CHURCH_A): ?string
+    {
+        $close = $this->asUser($teller, function () {
+            $db = DB::connection('staff');
+            if ($db->scalar('select teller_open_sabbath()') === null) {
+                return null;
+            }
+
+            return DatabaseFunction::value('close_teller_sabbath', ['p_counted_cash' => $db->scalar(
+                "select coalesce(sum(money_account_balance(id)), 0) from money_accounts
+                  where kind = 'cash_drawer' and custodian_user_id = current_app_user_id()"
+            )]);
+        }, $church);
+
+        if ($close !== null && $approver !== null) {
+            $this->asUser($approver, fn () => DatabaseFunction::call('approve_teller_close', [$close]), $church);
+        }
+
+        return $close;
     }
 
     /** Sign in for HTTP tests, already inside a church. */

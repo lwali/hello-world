@@ -13,6 +13,27 @@ RETURNS date LANGUAGE sql STABLE AS $$
                     (SELECT (now() AT TIME ZONE c.timezone)::date FROM churches c WHERE c.id = p_church_id),
                     current_date)
 $$;
+-- A teller's Sabbath close (part 61) takes two people: the teller starts it and the Treasurer or the
+-- Assistant Treasurer approves it. Where the test only needs a close done, this does both steps:
+-- the current user starts the close, church admin C (Assistant Treasurer) approves it, or the
+-- Treasurer when C is the teller. Returns the messages released, as the approval does.
+CREATE FUNCTION smoke_close(p_counted_cash numeric DEFAULT NULL, p_difference_note text DEFAULT NULL,
+                            p_money_transfer_id uuid DEFAULT NULL) RETURNS int
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_me text := current_setting('app.current_user_id');
+    v_id uuid;
+    v_n  int;
+BEGIN
+    v_id := close_teller_sabbath(p_money_transfer_id => p_money_transfer_id, p_counted_cash => p_counted_cash,
+                                 p_difference_note => p_difference_note);
+    PERFORM set_config('app.current_user_id',
+                       CASE WHEN v_me = '00000000-0000-0000-0000-0000000000a3'
+                            THEN '00000000-0000-0000-0000-0000000000a1' ELSE '00000000-0000-0000-0000-0000000000a3' END, false);
+    v_n := approve_teller_close(v_id);
+    PERFORM set_config('app.current_user_id', v_me, false);
+    RETURN v_n;
+END $$;
 -- ---------- platform setup (superuser) ----------
 INSERT INTO organizations (id, level, name, short_name) VALUES
  ('00000000-0000-0000-0000-0000000000c1', 'conference', 'South-East Conference', 'SEC');
@@ -197,20 +218,51 @@ SELECT release_held_notifications('00000000-0000-0000-0000-000000000f03');   -- 
 \set ON_ERROR_STOP 1
 SELECT release_held_notifications('00000000-0000-0000-0000-000000000f05') AS released_one;   -- expect 1
 
-\echo '--- teller closes the day: held messages are released'
+\echo '--- teller closes the Sabbath (part 61): the close waits for approval, and approving it releases the held messages'
 \set ON_ERROR_STOP 0
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a2';
-SELECT close_teller_day('2026-11-28', '00000000-0000-0000-0000-0000000000a1');   -- elder is not a supervisor: must ERROR
+SELECT close_teller_sabbath('00000000-0000-0000-0000-0000000000a1');             -- elder is not a supervisor: must ERROR
 \set ON_ERROR_STOP 1
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT teller_open_sabbath() AS sabbath_to_close, teller_block_reason() AS blocked;   -- 2026-11-28, and not blocked: these were all recorded this week
 \set ON_ERROR_STOP 0
-SELECT close_teller_day('2026-11-28');                                           -- cash in the drawer but no count: must ERROR
-SELECT close_teller_day('2026-11-28', p_counted_cash => 13000);                  -- 500 short and no note: must ERROR
+SELECT close_teller_sabbath();                                                   -- cash in the drawer but no count: must ERROR
+SELECT close_teller_sabbath(p_counted_cash => 13000);                            -- 500 short and no note: must ERROR
+INSERT INTO teller_day_closures (church_id, teller_user_id, business_date, status)
+VALUES (current_church_id(), current_app_user_id(), '2026-11-28', 'approved');   -- not through its step: must ERROR
 \set ON_ERROR_STOP 1
-SELECT close_teller_day('2026-11-28', p_counted_cash => 13500) AS released;      -- expect 3 (receipt 5 already out)
--- expect counted 13500, expected 13500, difference 0
-SELECT business_date, times_closed, receipts_count, receipts_total, notifications_released,
+SELECT close_teller_sabbath(p_counted_cash => 13500) AS closure_a1 \gset
+-- expect pending_approval, counted 13500, expected 13500, difference 0, nothing released yet
+SELECT business_date, status, times_closed, receipts_count, receipts_total, notifications_released,
        counted_cash, expected_cash, cash_difference FROM teller_day_closures;
+SELECT state, sabbath, receipts_count, blocked_reason FROM teller_sabbath_position();   -- pending_approval, 2026-11-28
+\set ON_ERROR_STOP 0
+INSERT INTO receipts (church_id, receipt_date, money_account_id, payer_type, total_amount)
+VALUES (current_church_id(), church_today(), '00000000-0000-0000-0000-0000000000d1', 'anonymous', 100);   -- the close waits for approval: must ERROR
+SELECT close_teller_sabbath(p_counted_cash => 13500);                            -- already waiting: must ERROR
+SELECT approve_teller_close(:'closure_a1');                                      -- their own close: must ERROR
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a2';
+SELECT approve_teller_close(:'closure_a1');                                      -- the elder may not approve a close: must ERROR
+\set ON_ERROR_STOP 1
+-- sent back with a reason: the receipts are open again; started again and approved by the Assistant Treasurer
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+\set ON_ERROR_STOP 0
+SELECT reject_teller_close(:'closure_a1', ' ');                                  -- no reason: must ERROR
+\set ON_ERROR_STOP 1
+SELECT reject_teller_close(:'closure_a1', 'Count it again with the deacon');
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT state, sabbath, receipts_count FROM teller_sabbath_position();            -- open again, 2026-11-28
+SELECT close_teller_sabbath(p_counted_cash => 13500) = :'closure_a1' AS same_close_started_again;
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_teller_close(:'closure_a1') AS released;                          -- expect 3 (receipt 5 already out)
+\set ON_ERROR_STOP 0
+SELECT approve_teller_close(:'closure_a1');                                      -- not waiting any more: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
+SELECT business_date, status, times_closed, receipts_count, receipts_total, notifications_released,
+       counted_cash, expected_cash, cash_difference FROM teller_day_closures;
+-- what this teller records from now on is reported on the following Sabbath
+SELECT receipt_report_date(current_church_id(), '2026-11-28') AS after_the_close;     -- 2026-12-05
 SELECT r.notes, o.recipient_address, o.status, o.payload->>'lines' AS lines
 FROM notification_outbox o JOIN receipts r ON r.id = o.receipt_id ORDER BY r.receipt_number, o.recipient_address;
 
@@ -482,7 +534,7 @@ SELECT church_access() AS b_access, (SELECT count(*) FROM people) AS b_people_re
 INSERT INTO people (church_id, first_name, last_name) VALUES (current_church_id(), 'Neema', 'Juma');   -- locked: must ERROR
 UPDATE people SET last_name = 'X' RETURNING id;                                  -- locked: no row is updated (RLS hides it from UPDATE)
 SELECT create_fiscal_year('2026-01-01');                                         -- locked: must ERROR
-SELECT close_teller_day(current_date);                                           -- locked: must ERROR
+SELECT close_teller_sabbath();                                                   -- locked: must ERROR
 \set ON_ERROR_STOP 1
 \echo '--- platform admins are never locked out'
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
@@ -598,21 +650,46 @@ SELECT receipt_number, description, money_in, money_out, balance_before, balance
 FROM v_money_account_statement WHERE money_account_id = '00000000-0000-0000-0000-0000000000d5'
 ORDER BY entry_date, posted_at;
 \echo '--- the teller before closing: collected 8,000 (cash 3,000, M-Pesa 5,000), drawer holds 3,000'
-SELECT receipts_count, collected, cash_collected, non_cash_collected, since_last_close_count, drawer_balance, last_closed_at
-FROM teller_closing_position('2026-12-05');
-SELECT money_account_name, payment_method, receipts_count, collected FROM v_teller_day_totals
-WHERE teller_user_id = current_app_user_id() ORDER BY money_account_name;
+SELECT state, sabbath, receipts_count, collected, cash_collected, non_cash_collected, drawer_balance, pending_closure_id
+FROM teller_sabbath_position();                                                   -- open, 2026-12-05
+SELECT money_account_name, payment_method, receipts_count, collected FROM teller_sabbath_totals();
 \set ON_ERROR_STOP 0
-SELECT * FROM teller_closing_position('2026-11-28', '00000000-0000-0000-0000-0000000000a1');   -- someone else's: must ERROR
-SELECT create_receipt_print_run('2026-12-05', '2026-12-05');                     -- day not closed yet: must ERROR (nothing to print)
+SELECT * FROM teller_sabbath_position('00000000-0000-0000-0000-0000000000a1');   -- someone else's: must ERROR
+SELECT * FROM teller_sabbath_totals('00000000-0000-0000-0000-0000000000a1');     -- the same: must ERROR
+SELECT create_receipt_print_run('2026-12-05', '2026-12-05');                     -- Sabbath not closed yet: must ERROR (nothing to print)
 \set ON_ERROR_STOP 1
 
-\echo '--- the teller closes the day; the closure keeps cash and non-cash apart'
-SELECT close_teller_day('2026-12-05', p_counted_cash => 3000) AS released;       -- counted what the drawer should hold
+\echo '--- part 61: the Sabbath passed with receipts not closed, so the teller records nothing until the close is approved'
+-- the test plays it by moving the time these receipts were issued back to last week
+SELECT current_user AS smoke_role \gset
+RESET ROLE;
+SET session_replication_role = replica;
+UPDATE receipts SET issued_at = issued_at - interval '8 days' WHERE issued_by = '00000000-0000-0000-0000-0000000000a5';
+SET session_replication_role = DEFAULT;
+SET ROLE :"smoke_role";
+SELECT state, blocked_reason LIKE 'Sabbath % has passed and your collections are not closed;%' AS says_why FROM teller_sabbath_position();   -- overdue, t
+\set ON_ERROR_STOP 0
+INSERT INTO receipts (church_id, receipt_date, money_account_id, payer_type, total_amount)
+VALUES (current_church_id(), church_today(), '00000000-0000-0000-0000-0000000000d5', 'anonymous', 100);   -- past the Sabbath, not closed: must ERROR
+\set ON_ERROR_STOP 1
+SELECT close_teller_sabbath(p_counted_cash => 3000) AS closure_late \gset
+SELECT teller_block_reason() LIKE 'Your Sabbath close for % waits for approval;%' AS still_blocked_until_approved;   -- t
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT reject_teller_close(:'closure_late', 'Shown to the wrong person');
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
+SELECT teller_block_reason() LIKE 'Sabbath % has passed%' AS blocked_again_when_sent_back;                 -- t
+\echo '--- the teller closes the Sabbath; the closure keeps cash and non-cash apart'
+SELECT smoke_close(3000) AS released;                                            -- counted what the drawer should hold
+SELECT teller_block_reason() IS NULL AS records_again_once_approved;             -- t
+RESET ROLE;
+SET session_replication_role = replica;
+UPDATE receipts SET issued_at = issued_at + interval '8 days' WHERE issued_by = '00000000-0000-0000-0000-0000000000a5';
+SET session_replication_role = DEFAULT;
+SET ROLE :"smoke_role";
 SELECT id AS closure_t2 FROM teller_day_closures WHERE teller_user_id = current_app_user_id() \gset
-SELECT receipts_count, receipts_total, cash_total, non_cash_total FROM teller_day_closures WHERE id = :'closure_t2';
--- R11: Grace gives again after the close (500 cash): it is not in the closed window.
--- Still the same day, so the closed day takes it (part 57); on a later day it would be refused.
+SELECT business_date, status, receipts_count, receipts_total, cash_total, non_cash_total FROM teller_day_closures WHERE id = :'closure_t2';
+-- R11: Grace gives again after the close (500 cash): it is not in the close, and it is reported on
+-- the following Sabbath. Still the same day, so it may be dated today (parts 57 and 61).
 SELECT current_user AS smoke_role \gset
 RESET ROLE;
 ALTER FUNCTION receipt_date_refusal(date, uuid) SET smoke.today = '2026-12-05';
@@ -625,20 +702,21 @@ SELECT post_receipt('00000000-0000-0000-0000-000000000f11') AS r11;
 RESET ROLE;
 ALTER FUNCTION receipt_date_refusal(date, uuid) RESET smoke.today;
 SET ROLE :"smoke_role";
-\echo '--- part 57: on a later day the teller cannot date a receipt on the day already closed'
-SELECT receipt_date_refusal('2026-12-05') AS refused_on_a_later_day;            -- A receipt cannot be dated 2026-12-05: you have already closed that day ...
+SELECT report_date AS r11_reported_on FROM receipts WHERE id = '00000000-0000-0000-0000-000000000f11';   -- 2026-12-12
+\echo '--- parts 57 and 61: on a later day the teller cannot date a receipt in the week already closed'
+SELECT receipt_date_refusal('2026-12-05') AS refused_on_a_later_day;            -- A receipt cannot be dated 2026-12-05: you have already closed Sabbath 2026-12-05 ...
 DO $$ BEGIN
-    IF receipt_date_refusal('2026-12-05') IS NULL OR receipt_date_refusal('2026-12-04') IS NOT NULL
-       OR receipt_date_refusal(church_today()) IS NOT NULL THEN
-        RAISE EXCEPTION 'part 57: a closed earlier day must be refused, and a day never closed and today allowed';
+    IF receipt_date_refusal('2026-12-05') IS NULL OR receipt_date_refusal('2026-12-04') IS NULL
+       OR receipt_date_refusal('2026-12-06') IS NOT NULL OR receipt_date_refusal(church_today()) IS NOT NULL THEN
+        RAISE EXCEPTION 'part 61: a day in a closed week must be refused, and a later day and today allowed';
     END IF;
 END $$;
 \set ON_ERROR_STOP 0
 INSERT INTO receipts (church_id, receipt_date, money_account_id, payer_type, person_id, total_amount)
-VALUES (current_church_id(), '2026-12-05', '00000000-0000-0000-0000-0000000000d5', 'person', '00000000-0000-0000-0000-000000000e01', 100);   -- closed day: must ERROR
+VALUES (current_church_id(), '2026-12-05', '00000000-0000-0000-0000-0000000000d5', 'person', '00000000-0000-0000-0000-000000000e01', 100);   -- closed Sabbath: must ERROR
 \set ON_ERROR_STOP 1
-SELECT receipts_count, collected, since_last_close_count, since_last_close_total, times_closed
-FROM teller_closing_position('2026-12-05');                                       -- 4 / 8,500 / 1 / 500 / 1
+SELECT state, sabbath, receipts_count, collected
+FROM teller_sabbath_position();                                                   -- open / 2026-12-12 / 1 / 500
 
 \echo '--- bulk print by the teller''s closure: everyone but John (opted out); R11 came after the close'
 SELECT create_receipt_print_run(p_closure_id => :'closure_t2', p_printer_name => 'Front desk thermal') AS run_1 \gset
@@ -765,7 +843,7 @@ SELECT code FROM v_my_giving_categories ORDER BY sort_order;                    
 \set ON_ERROR_STOP 0
 SELECT count(*) FROM receipts;                                                       -- must ERROR
 SELECT count(*) FROM people;                                                         -- must ERROR
-SELECT close_teller_day('2026-12-06');                                               -- staff function: must ERROR
+SELECT close_teller_sabbath();                                                       -- staff function: must ERROR
 SELECT post_receipt('00000000-0000-0000-0000-000000000f11');                         -- must ERROR
 \set ON_ERROR_STOP 1
 
@@ -838,8 +916,9 @@ SELECT r.receipt_number, r.status, r.payment_reference, r.total_amount, r.issued
        (SELECT count(*) FROM journal_lines jl WHERE jl.entry_id = r.journal_entry_id) AS journal_lines,
        (SELECT count(*) FROM notification_outbox o WHERE o.receipt_id = r.id AND o.status = 'held') AS held_messages
 FROM receipts r WHERE r.payment_reference_key = 'ZZ999';
-SELECT receipts_count, collected, cash_collected, non_cash_collected FROM teller_closing_position('2026-12-06');   -- 1 / 7,000 / 0 / 7,000
-SELECT close_teller_day('2026-12-06', p_counted_cash => 3500) AS released;                                  -- Grace's SMS goes out
+SELECT sabbath, receipts_count, collected, cash_collected, non_cash_collected FROM teller_sabbath_position();   -- 2026-12-12 / 2 / 7,500 / 500 / 7,000 (with R11)
+-- the teller's close for 12 December comes later; Grace's SMS is sent by hand meanwhile (part 6)
+SELECT release_held_notifications(r.id) AS released FROM receipts r WHERE r.payment_reference_key = 'ZZ999';
 SELECT reference, amount FROM v_statement_lines_without_receipt;                    -- none: ZZ999 is claimed now
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
 SELECT match_statement_references('00000000-0000-0000-0000-0000000000d6') AS matched;   -- 1
@@ -1191,8 +1270,12 @@ INSERT INTO collection_batches (id, church_id, batch_date, label, money_account_
 VALUES ('00000000-0000-0000-0000-0000000000b9', current_church_id(), '2026-12-05', 'Sabbath 5 Dec, afternoon', '00000000-0000-0000-0000-0000000000d5');
 SELECT current_user AS smoke_role \gset
 RESET ROLE;
-ALTER FUNCTION receipt_date_refusal(date, uuid) SET smoke.today = '2026-12-05';   -- the afternoon of the Sabbath the teller closed earlier
+ALTER FUNCTION receipt_date_refusal(date, uuid) SET smoke.today = '2026-12-05';   -- the afternoon of that Sabbath
 SET ROLE :"smoke_role";
+-- Teller Two has closed this Sabbath, so what they record now goes to 12 December (part 61);
+-- the Treasurer, who has not closed it yet, takes the afternoon plate into the teller's drawer.
+SELECT receipt_report_date(current_church_id(), '2026-12-05') AS teller_two_would_report_on;   -- 2026-12-12
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
 INSERT INTO receipts (id, church_id, receipt_date, batch_id, money_account_id, payer_type, payer_name, total_amount)
 VALUES ('00000000-0000-0000-0000-000000005a01', current_church_id(), '2026-12-05', '00000000-0000-0000-0000-0000000000b9',
         '00000000-0000-0000-0000-0000000000d5', 'anonymous', 'Afternoon plate', 3000);
@@ -1203,6 +1286,7 @@ RESET ROLE;
 ALTER FUNCTION receipt_date_refusal(date, uuid) RESET smoke.today;
 SET ROLE :"smoke_role";
 SELECT report_date FROM receipts WHERE id = '00000000-0000-0000-0000-000000005a01';   -- 2026-12-05
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
 \set ON_ERROR_STOP 0
 SELECT close_sabbath('2026-12-05');                                                   -- teller: must ERROR
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';                     -- treasurer
@@ -1211,15 +1295,19 @@ SELECT close_sabbath('2026-12-06');                                             
 SELECT close_sabbath(next_sabbath(church_today() + 1));                               -- has not come yet: must ERROR
 \set ON_ERROR_STOP 1
 SELECT close_collection_batch('00000000-0000-0000-0000-0000000000b9', 3000, '00000000-0000-0000-0000-0000000000a5');
-\echo '--- each close needs the one before (part 16): Teller Two has receipts since the last close of the day'
-SELECT batches_not_counted, teller_days_not_closed FROM v_sabbath_close_blockers WHERE report_date = '2026-12-05';   -- 0, 2
+\echo '--- each close needs the one before (parts 16 and 61): the Treasurer''s own receipts for this Sabbath are in no approved close'
+SELECT batches_not_counted, teller_days_not_closed FROM v_sabbath_close_blockers WHERE report_date = '2026-12-05';   -- 0, 1
+SELECT teller_name, business_date, receipts_not_closed FROM open_teller_days('2026-12-05');
 \set ON_ERROR_STOP 0
-SELECT close_sabbath('2026-12-05');                                                   -- a teller's day is open: must ERROR
+SELECT close_sabbath('2026-12-05');                                                   -- a Sabbath close is open: must ERROR
 \set ON_ERROR_STOP 1
-SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
-SELECT close_teller_day('2026-12-05', p_counted_cash => money_account_balance('00000000-0000-0000-0000-0000000000d5')) AS released;
+SELECT close_teller_sabbath(p_counted_cash => money_account_balance('00000000-0000-0000-0000-0000000000d1')) AS closure_a1b \gset
+\set ON_ERROR_STOP 0
+SELECT close_sabbath('2026-12-05');                                                   -- started but not approved: must ERROR
+\set ON_ERROR_STOP 1
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000a3';
+SELECT approve_teller_close(:'closure_a1b') AS released;
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
-SELECT close_teller_day('2026-12-05', p_counted_cash => money_account_balance('00000000-0000-0000-0000-0000000000d1')) AS released;
 SELECT teller_days_not_closed AS teller_days_left FROM v_sabbath_close_blockers WHERE report_date = '2026-12-05';   -- expect 0
 SELECT close_sabbath('2026-12-05', 'Counted and banked') AS closed_sabbath;
 \set ON_ERROR_STOP 0
@@ -1313,8 +1401,8 @@ SELECT r.receipt_date, r.report_date, e.report_date AS entry_report_date, r.repo
        u.username AS report_date_set_by
 FROM receipts r JOIN journal_entries e ON e.id = r.journal_entry_id JOIN users u ON u.id = r.report_date_set_by
 WHERE r.id = '00000000-0000-0000-0000-000000005a04';
--- the treasurer issued that receipt, so the treasurer's day of 7 Dec closes first (part 16)
-SELECT close_teller_day('2026-12-07', p_counted_cash => money_account_balance('00000000-0000-0000-0000-0000000000d1')) AS released;
+-- the treasurer issued that receipt, so the treasurer's own close comes first (parts 16 and 61)
+SELECT smoke_close(money_account_balance('00000000-0000-0000-0000-0000000000d1')) AS released;
 SELECT close_sabbath('2026-12-05') AS closed_again;
 SELECT report_date, status, times_closed, reopen_reason, notes FROM sabbath_closures;
 
@@ -1913,16 +2001,20 @@ SELECT approve_money_transfer(:'handover');                                     
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
 SELECT approve_money_transfer(:'handover') IS NOT NULL AS approved_by_treasurer;
 
-\echo '--- decision 2: the day close carries the cash count; a difference needs a note and is recorded'
+\echo '--- decision 2: the Sabbath close carries the cash count; a difference needs a note and is recorded'
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
 \set ON_ERROR_STOP 0
-SELECT close_teller_day(church_today(), p_money_transfer_id => :'handover');           -- took cash today, no count: must ERROR
-SELECT close_teller_day(church_today(), p_money_transfer_id => :'handover', p_counted_cash => 50);   -- 50 over, no note: must ERROR
+SELECT close_teller_sabbath(p_money_transfer_id => :'handover');                       -- took cash, no count: must ERROR
+SELECT close_teller_sabbath(p_money_transfer_id => :'handover', p_counted_cash => 50); -- 50 over, no note: must ERROR
 \set ON_ERROR_STOP 1
-SELECT close_teller_day(church_today(), p_money_transfer_id => :'handover', p_counted_cash => 50,
-                        p_difference_note => 'A 50 coin left in the drawer', p_denominations => '{"50": 1}') IS NOT NULL AS day_closed;
-SELECT counted_cash, expected_cash, cash_difference, difference_note, denominations, money_transfer_id = :'handover' AS handover_linked
-FROM teller_day_closures WHERE teller_user_id = current_app_user_id() AND business_date = church_today();   -- 50, 0, 50
+SELECT close_teller_sabbath(p_money_transfer_id => :'handover', p_counted_cash => 50,
+                            p_difference_note => 'A 50 coin left in the drawer', p_denominations => '{"50": 1}') AS closure_t2b \gset
+SELECT status, counted_cash, expected_cash, cash_difference, difference_note, denominations, money_transfer_id = :'handover' AS handover_linked
+FROM teller_day_closures WHERE id = :'closure_t2b';                                    -- pending_approval, 50, 0, 50
+-- the Assistant Treasurer approves no money (part 59) but does approve a teller's close (part 61)
+SET app.current_user_id = '00000000-0000-0000-0000-0000000000b8';
+SELECT approve_teller_close(:'closure_t2b', 'Counted with the teller') >= 0 AS approved_by_assistant_treasurer;
+SELECT c.status, u.username AS decided_by, c.decision_note FROM teller_day_closures c JOIN users u ON u.id = c.decided_by WHERE c.id = :'closure_t2b';
 
 \echo '--- decision 4: a transfer between money accounts is reversed by request and a second person'
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
@@ -2015,7 +2107,7 @@ SELECT reject_void_request(:'vr_lapse', 'Decide after renewal');
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
 SELECT close_collection_batch('00000000-0000-0000-0000-0000000070b2', 600, '00000000-0000-0000-0000-0000000000a5') IS NOT NULL AS batch_counted;
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
-SELECT close_teller_day(church_today(), p_counted_cash => money_account_balance('00000000-0000-0000-0000-0000000000d5')) > 0 AS held_messages_sent;
+SELECT smoke_close(money_account_balance('00000000-0000-0000-0000-0000000000d5')) > 0 AS held_messages_sent;
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a1';
 SELECT close_sabbath('2026-12-05') IS NOT NULL AS sabbath_closed_in_grace;
 \set ON_ERROR_STOP 0
@@ -2027,7 +2119,7 @@ SELECT set_lapse_grace_days(0);
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
 SELECT church_access() AS after_the_grace, (SELECT count(*) > 0 FROM receipts) AS can_still_read;   -- read_only, t
 \set ON_ERROR_STOP 0
-SELECT close_teller_day(church_today(), p_counted_cash => money_account_balance('00000000-0000-0000-0000-0000000000d5'));   -- read-only: must ERROR
+SELECT close_teller_sabbath(p_counted_cash => money_account_balance('00000000-0000-0000-0000-0000000000d5'));   -- read-only: must ERROR
 SELECT set_lapse_grace_days(14);                                                       -- not a platform admin: must ERROR
 \set ON_ERROR_STOP 1
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a4';
@@ -2111,12 +2203,12 @@ SELECT has_permission('tellers.supervise') AS treasurer_supervises, has_permissi
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000b9';   -- Teller Three, now also Head teller
 SELECT has_permission('tellers.supervise') AS head_teller_supervises, has_permission('receipts.void.approve') AS head_teller_approves_voids;   -- t, f
 SELECT receipts_count >= 0 AS sees_teller_two_position
-FROM teller_closing_position(church_today(), '00000000-0000-0000-0000-0000000000a5');
+FROM teller_sabbath_position('00000000-0000-0000-0000-0000000000a5');
 \set ON_ERROR_STOP 0
 SELECT approve_receipt_void('00000000-0000-0000-0000-000000007a01');                  -- supervises, but may not approve voids: must ERROR
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a2';   -- the elder, now Void approver
-SELECT * FROM teller_closing_position(church_today(), '00000000-0000-0000-0000-0000000000a5');   -- approves voids, but does not supervise: must ERROR
-SELECT close_teller_day(church_today(), '00000000-0000-0000-0000-0000000000a5', p_counted_cash => 0);   -- the same: must ERROR
+SELECT * FROM teller_sabbath_position('00000000-0000-0000-0000-0000000000a5');        -- approves voids, but does not supervise: must ERROR
+SELECT close_teller_sabbath('00000000-0000-0000-0000-0000000000a5', p_counted_cash => 0);   -- the same: must ERROR
 \set ON_ERROR_STOP 1
 
 \echo '--- finding 13: one rule for an active person, and a membership event sets the status'
@@ -3974,11 +4066,12 @@ SELECT has_permission('giving.view') AS treasurer_looks, has_permission('giving.
        (SELECT name FROM ledger_accounts WHERE id = :'account48') AS still_named;                             -- t, f, Youth camp income
 RESET ROLE;
 \echo '=== part 49: the collection batch is chosen by the reporting Sabbath and the drawer'
+-- (Teller Two has closed this week's Sabbath above, so their reporting Sabbath is the one after: part 61)
 SET ROLE tester;
 SET app.current_church_id = '00000000-0000-0000-0000-00000000aaaa';
 SET app.current_user_id = '00000000-0000-0000-0000-0000000000a5';
 BEGIN;
-SELECT batch_id IS NULL AS not_open_yet, label AS name49, report_date = default_report_date(current_church_id(), church_today()) AS coming_sabbath
+SELECT batch_id IS NULL AS not_open_yet, label AS name49, report_date = receipt_report_date(current_church_id(), church_today()) AS coming_sabbath
 FROM automatic_batch('00000000-0000-0000-0000-0000000000d5', 'cash');                                         -- t, SAB-<date> <drawer>, t
 SELECT open_automatic_batch('00000000-0000-0000-0000-0000000000d5', 'cash') AS batch49 \gset
 SELECT open_automatic_batch('00000000-0000-0000-0000-0000000000d5', 'cash') = :'batch49' AS same_batch_again; -- t
@@ -4187,12 +4280,13 @@ BEGIN
        AND rp.permission_code IN ('receipts.void.approve', 'payments.approve', 'transfers.approve', 'funds.transfer.approve');
     IF v IS DISTINCT FROM 'Treasurer' THEN RAISE EXCEPTION 'parts 59-60: money is approved by %', v; END IF;
 
-    -- the Assistant Treasurer: no approval of any kind, no members, assets, budgets or chart; prepares the remittance
+    -- the Assistant Treasurer: no approval of money, no members, assets, budgets or chart; prepares the remittance.
+    -- The one thing they approve is a teller's Sabbath close (part 61), which moves no money.
     SELECT string_agg(rp.permission_code, ', ' ORDER BY rp.permission_code) INTO v
       FROM role_permissions rp JOIN roles r ON r.id = rp.role_id
      WHERE rp.church_id = v_church AND r.name = 'Assistant Treasurer'
        AND (rp.permission_code LIKE '%approve' OR rp.permission_code IN ('members.view', 'assets.view', 'budgets.view', 'accounts.view'));
-    IF v IS NOT NULL THEN RAISE EXCEPTION 'part 59: the Assistant Treasurer still holds %', v; END IF;
+    IF v IS DISTINCT FROM 'teller_closes.approve' THEN RAISE EXCEPTION 'parts 59 and 61: the Assistant Treasurer holds %', v; END IF;
     IF NOT EXISTS (SELECT 1 FROM role_permissions rp JOIN roles r ON r.id = rp.role_id
                     WHERE rp.church_id = v_church AND r.name = 'Assistant Treasurer' AND rp.permission_code = 'remittances.manage') THEN
         RAISE EXCEPTION 'part 60: the Assistant Treasurer cannot prepare a remittance, so nobody could approve one';

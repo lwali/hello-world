@@ -9,7 +9,7 @@ use Livewire\Component;
 
 /**
  * What waits for a second person or a supervisor: cash hand-overs to receive,
- * receipt voids to decide, tellers' days not closed and batches not counted.
+ * receipt voids to decide, tellers' Sabbath closes to approve (part 61) and batches not counted.
  * Each part shows only to someone who holds its permission, and the database
  * checks it again: nobody approves what they asked for themselves.
  */
@@ -19,7 +19,7 @@ class Approvals extends Component
 {
     use StaffScreen;
 
-    public const PERMISSION = 'tellers.supervise|transfers.approve|receipts.void.approve';
+    public const PERMISSION = 'tellers.supervise|teller_closes.approve|transfers.approve|receipts.void.approve';
 
     public function approveHandover(string $transferId): void
     {
@@ -50,6 +50,38 @@ class Approvals extends Component
         }
     }
 
+    /** A teller's Sabbath close (part 61): approved by the Treasurer or the Assistant Treasurer, never by the teller. */
+    public function approveClose(string $closureId): void
+    {
+        $released = $this->step('approve_teller_close', [$closureId]);
+
+        if ($released !== null) {
+            $released = (int) $released;
+            $this->notice = __('The Sabbath close is approved; the teller can record again.').' '.($released === 0 ? __('No messages were waiting.')
+                : trans_choice(':count message was handed to the sender.|:count messages were handed to the sender.', $released));
+        }
+    }
+
+    /** The close being sent back, while its reason is typed. */
+    public ?string $sendingBack = null;
+
+    public string $sendBackReason = '';
+
+    public function startSendBack(string $closureId): void
+    {
+        $this->sendingBack = $this->sendingBack === $closureId ? null : $closureId;
+        $this->reset('sendBackReason');
+        $this->resetErrorBag();
+    }
+
+    public function sendBackClose(): void
+    {
+        if ($this->step('reject_teller_close', [$this->sendingBack, $this->sendBackReason],
+            __('The Sabbath close was sent back. The teller counts again and starts it anew.')) !== null) {
+            $this->reset('sendingBack', 'sendBackReason');
+        }
+    }
+
     public function render()
     {
         $db = $this->db();
@@ -61,6 +93,11 @@ class Approvals extends Component
             'supervises' => $supervises,
             'approvesHandovers' => $handovers,
             'decidesVoids' => $voids,
+            'approvesCloses' => $this->allowed('teller_closes.approve'),
+            'closes' => $this->allowed('teller_closes.approve') ? $db->table('teller_day_closures as c')
+                ->join('users as t', 't.id', '=', 'c.teller_user_id')->leftJoin('users as u', 'u.id', '=', 'c.closed_by')
+                ->where('c.status', 'pending_approval')->orderBy('c.closed_at')
+                ->get(['c.*', 't.full_name as teller_name', 'u.full_name as closed_by_name']) : collect(),
             'me' => $this->userId(),
             'handovers' => $handovers ? $db->table('money_transfers as t')
                 ->join('money_accounts as f', 'f.id', '=', 't.from_money_account_id')

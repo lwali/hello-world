@@ -24,9 +24,9 @@ return [
     ['group' => 'Collections', 'label' => 'Receipts', 'permission' => 'receipts.view', 'route' => 'receipts.index', 'active' => ['receipts.index', 'receipts.show']],
     ['group' => 'Collections', 'label' => 'Gifts sent by members', 'permission' => 'receipts.create', 'route' => 'member-gifts'],
     ['group' => 'Collections', 'label' => 'Collection batches', 'permission' => 'receipts.create|batches.close', 'route' => 'batches.index'],
-    ['group' => 'Collections', 'label' => 'Teller day close', 'permission' => 'receipts.create|tellers.supervise', 'route' => 'teller-day'],
+    ['group' => 'Collections', 'label' => 'Teller Sabbath close', 'permission' => 'receipts.create|tellers.supervise', 'route' => 'teller-day'],
     ['group' => 'Collections', 'label' => 'My daily collection', 'permission' => 'receipts.create', 'route' => 'my-collection'],
-    ['group' => 'Collections', 'label' => 'Tellers and approvals', 'permission' => 'tellers.supervise|transfers.approve|receipts.void.approve', 'route' => 'approvals'],
+    ['group' => 'Collections', 'label' => 'Tellers and approvals', 'permission' => 'tellers.supervise|teller_closes.approve|transfers.approve|receipts.void.approve', 'route' => 'approvals'],
     ['group' => 'Collections', 'label' => 'Sabbath close', 'permission' => 'sabbath.close', 'route' => 'sabbaths'],
     ['group' => 'Collections', 'label' => 'Pledges', 'permission' => 'pledges.manage|receipts.create', 'route' => 'pledges'],
 

@@ -53,7 +53,7 @@ class SwahiliTest extends TestCase
 
         // the frame, the menu and the screen are in Swahili; another user is not touched
         $this->signedIn('teller1')->get('/')->assertOk()
-            ->assertSee('Toa risiti')->assertSee('Kufunga siku ya mpokeaji')->assertSee('Toka')->assertSee('Karibu, Tatu Teller')
+            ->assertSee('Toa risiti')->assertSee('Kufunga Sabato kwa mpokeaji')->assertSee('Toka')->assertSee('Karibu, Tatu Teller')
             ->assertSee('Mpokeaji')                       // the role's name, which the database holds in English
             ->assertDontSee('Issue a receipt')->assertDontSee('Sign out');
         $this->signedIn('teller1')->get('/receipts/new')->assertOk()->assertSee('Tafuta mtoaji')->assertSee('Zaka');
