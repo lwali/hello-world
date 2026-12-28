@@ -329,6 +329,16 @@ class Phase7MemberAppTest extends TestCase
 
         // the queue: a clerk does not see it; the teller verifies it into the till
         $this->signedIn('clerk')->get('/member-gifts')->assertForbidden();
+
+        // while the teller's own Sabbath close waits for approval the member was not stopped from sending,
+        // but the teller checks no gift until the close is approved (part 61)
+        $this->issueReceipt('teller1');
+        $close = $this->closeSabbathOf('teller1', null);
+        $this->onScreen('teller1', fn () => Livewire::test(MemberApp\Gifts::class)
+            ->assertSee('waits for approval')->assertSee('Members can still send gifts')
+            ->call('verify', $gift->id)->set('accountId', $till)->call('confirm')->assertHasErrors('database'));
+        $this->assertSame('pending', $this->owner()->table('member_collections')->where('id', $gift->id)->value('status'));
+        $this->asUser('assistant', fn () => DB::connection('staff')->select('select approve_teller_close(?)', [$close]));
         $this->onScreen('teller1', function () use ($gift, $till) {
             Livewire::test(MemberApp\Gifts::class)
                 ->assertSee('Grace Mushi')->assertSee($gift->payment_reference)->assertSee('Not on a loaded statement yet')

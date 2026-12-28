@@ -2,11 +2,11 @@
 <div>
     <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
-            <h1 class="h1">{{ __('Teller day close') }}</h1>
-            <p class="hint">{{ $own ? __('Your day of :date.', ['date' => Labels::date($date)]) : __(':name\'s day of :date.', ['name' => $tellerName, 'date' => Labels::date($date)]) }} {{ __('Closing the day sends the receipt messages to givers and to parents of children who gave.') }}</p>
+            <h1 class="h1">{{ __('Teller Sabbath close') }}</h1>
+            <p class="hint">{{ $own ? __('Your close for Sabbath :date.', ['date' => Labels::date($position->sabbath)]) : __(':name\'s close for Sabbath :date.', ['name' => $tellerName, 'date' => Labels::date($position->sabbath)]) }}
+                {{ __('One close a week: the week ends on the Sabbath at midnight. The Treasurer or the Assistant Treasurer approves it, and the receipt messages go out then.') }}</p>
         </div>
         <div class="flex items-end gap-3">
-            <x-input label="Day" name="date" type="date" max="{{ $today }}" live />
             @if ($supervises && $tellers)
                 <x-input label="Teller" name="teller" :options="$tellers" empty="Myself" live />
             @endif
@@ -15,41 +15,44 @@
 
     <x-notice :notice="$notice" />
 
-    @foreach ($openDays->where('business_date', '<>', $date) as $open)
-        <p class="mb-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
-            {{ trans_choice('The day of :date is not closed yet (:count receipt).|The day of :date is not closed yet (:count receipts).', $open->receipts_not_closed, ['date' => Labels::date($open->business_date)]) }}
-            <button type="button" class="link" wire:click="$set('date', '{{ $open->business_date }}')">{{ __('Go to that day') }}</button>
-        </p>
-    @endforeach
+    @if ($position->state === 'pending_approval')
+        <p class="mb-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900" data-test="close-state">
+            {{ __('The close for Sabbath :date waits for approval by the Treasurer or the Assistant Treasurer. Nothing is recorded until it is approved.', ['date' => Labels::date($position->sabbath)]) }}</p>
+    @elseif ($blocked)
+        <p class="mb-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-800" data-test="close-state">{{ $blocked }}</p>
+    @endif
+    @if ($position->state !== 'pending_approval' && $closures->isNotEmpty() && $closures->first()->status === 'rejected')
+        <p class="mb-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900" data-test="sent-back">
+            {{ __('The close for Sabbath :date was sent back by :name: :reason', ['date' => Labels::date($closures->first()->business_date), 'name' => $closures->first()->decided_by_name, 'reason' => $closures->first()->decision_note]) }}</p>
+    @endif
 
     {{-- 1. the closing position --}}
     <div class="grid gap-4 md:grid-cols-4" data-test="position">
-        <div class="card"><p class="text-sm text-slate-500">{{ __('Receipts today') }}</p><p class="text-2xl font-semibold tabular-nums">{{ $position->receipts_count }}</p>
-            <p class="text-xs text-slate-500">{{ __(':count since the last close', ['count' => $position->since_last_close_count]) }}</p></div>
+        <div class="card"><p class="text-sm text-slate-500">{{ __('Receipts in this close') }}</p><p class="text-2xl font-semibold tabular-nums">{{ $position->receipts_count }}</p>
+            <p class="text-xs text-slate-500">{{ __('every receipt not in an approved close') }}</p></div>
         <div class="card"><p class="text-sm text-slate-500">{{ __('Collected') }} ({{ $currency }})</p><p class="text-2xl font-semibold tabular-nums">{{ Labels::money($position->collected) }}</p>
             <p class="text-xs text-slate-500">{{ __(':cash cash, :other not cash', ['cash' => Labels::money($position->cash_collected), 'other' => Labels::money($position->non_cash_collected)]) }}</p></div>
         <div class="card"><p class="text-sm text-slate-500">{{ __('Cash the drawer should hold') }}</p><p class="text-2xl font-semibold tabular-nums" data-test="expected">{{ Labels::money($expected) }}</p>
             <p class="text-xs text-slate-500">{{ $drawers ? implode(', ', array_map(fn ($d) => $d->name, $drawers)) : __('No cash drawer in this teller\'s name') }}</p></div>
         <div class="card"><p class="text-sm text-slate-500">{{ __('Messages held') }}</p><p class="text-2xl font-semibold tabular-nums">{{ $held }}</p>
-            <p class="text-xs text-slate-500">@if ($position->void_requested_count) {{ trans_choice(':count receipt waits for a void decision; its message stays held|:count receipts wait for a void decision; their messages stay held', $position->void_requested_count) }} @else {{ __('sent when the day is closed') }} @endif</p></div>
+            <p class="text-xs text-slate-500">@if ($position->void_requested_count) {{ trans_choice(':count receipt waits for a void decision; its message stays held|:count receipts wait for a void decision; their messages stay held', $position->void_requested_count) }} @else {{ __('sent when the close is approved') }} @endif</p></div>
     </div>
 
     @if ($byMethod->isNotEmpty())
         <div class="card mt-4 overflow-x-auto">
             <h2 class="h2">{{ __('What was collected') }}</h2>
             <table class="tbl mt-2">
-                <thead><tr><th>{{ __('Received into') }}</th><th>{{ __('Paid by') }}</th><th class="text-right">{{ __('Receipts') }}</th><th class="text-right">{{ __('Amount') }} ({{ $currency }})</th><th class="text-right">{{ __('Voided') }}</th></tr></thead>
+                <thead><tr><th>{{ __('Received into') }}</th><th>{{ __('Paid by') }}</th><th class="text-right">{{ __('Receipts') }}</th><th class="text-right">{{ __('Amount') }} ({{ $currency }})</th></tr></thead>
                 <tbody>
                     @foreach ($byMethod as $row)
                         <tr><td>{{ $row->money_account_name }}</td><td>{{ Labels::of('PAYMENT_METHOD', $row->payment_method) }}</td>
-                            <td class="text-right tabular-nums">{{ $row->receipts_count }}</td><td class="text-right tabular-nums">{{ Labels::money($row->collected) }}</td>
-                            <td class="text-right tabular-nums">{{ $row->voided_count ? $row->voided_count.' ('.Labels::money($row->voided_total).')' : '' }}</td></tr>
+                            <td class="text-right tabular-nums">{{ $row->receipts_count }}</td><td class="text-right tabular-nums">{{ Labels::money($row->collected) }}</td></tr>
                     @endforeach
                 </tbody>
             </table>
-            <p class="mt-2 text-sm"><a class="link" href="{{ route('receipts.index', ['from' => $date, 'to' => $date, 'teller' => $own ? auth()->id() : $teller]) }}">{{ __('See the day\'s receipts') }}</a>
+            <p class="mt-2 text-sm"><a class="link" href="{{ route('receipts.index', ['from' => $byMethod->min('first_date'), 'to' => $byMethod->max('last_date'), 'teller' => $own ? auth()->id() : $teller]) }}">{{ __('See these receipts') }}</a>
                 @if ($own && auth()->user()->can('receipts.create'))
-                    · <a class="link" href="{{ route('reports.show', ['report' => 'my-collection', 'from' => $date, 'to' => $date]) }}" data-test="my-collection">{{ __('My daily collection') }}</a>
+                    · <a class="link" href="{{ route('reports.show', ['report' => 'my-collection', 'from' => $byMethod->min('first_date'), 'to' => $byMethod->max('last_date')]) }}" data-test="my-collection">{{ __('My daily collection') }}</a>
                 @endif
             </p>
         </div>
@@ -86,30 +89,43 @@
             @endif
         </div>
 
-        {{-- 3. count and close --}}
-        <form wire:submit="close" class="card space-y-3" wire:confirm="{{ __('Close the day of :date and send the held messages?', ['date' => Labels::date($date)]) }}">
-            <h2 class="h2">{{ __('Count the drawer and close the day') }}</h2>
-            @if ($position->last_closed_at)
-                <p class="text-sm text-slate-700">{{ trans_choice('Closed once, last at :time.|Closed :count times, last at :time.', $position->times_closed, ['time' => Labels::time($position->last_closed_at, $tz, 'H:i')]) }}
-                    {{ __('Close again to send the messages of receipts issued since.') }}</p>
-            @endif
-            <div class="grid gap-3 md:grid-cols-2">
-                <x-input label="{{ __('Cash counted in the drawer now') }} ({{ $currency }})" name="counted" inputmode="decimal"
-                         hint="{{ __('The drawer should hold :amount', ['amount' => Labels::money($expected)]) }}" />
-                <x-input label="If it differs, why" name="differenceNote" />
-                <x-input label="Note (optional)" name="notes" class="md:col-span-2" />
+        {{-- 3. count and start the close --}}
+        @if ($position->state === 'pending_approval')
+            <div class="card space-y-2">
+                <h2 class="h2">{{ __('Count the drawer and start the Sabbath close') }}</h2>
+                <p class="text-sm text-slate-700">{{ __('The close is started. It is approved or sent back under Tellers and approvals.') }}</p>
             </div>
-            <button type="submit" class="btn">{{ __('Close the day') }}</button>
-        </form>
+        @elseif ($position->opens_on)
+            <div class="card space-y-2" data-test="opens-on">
+                <h2 class="h2">{{ __('Count the drawer and start the Sabbath close') }}</h2>
+                <p class="text-sm text-slate-700">{{ __('This week\'s Sabbath is closed already. These receipts are for Sabbath :sabbath, and that close can be started from :date.', ['sabbath' => Labels::date($position->sabbath), 'date' => Labels::date($position->opens_on)]) }}</p>
+            </div>
+        @elseif ($position->receipts_count === 0)
+            <div class="card space-y-2">
+                <h2 class="h2">{{ __('Count the drawer and start the Sabbath close') }}</h2>
+                <p class="text-sm text-slate-700">{{ __('There are no receipts to close.') }}</p>
+            </div>
+        @else
+            <form wire:submit="close" class="card space-y-3" wire:confirm="{{ __('Start the close for Sabbath :date? Nothing more is recorded until it is approved, and what is recorded after that goes to the following Sabbath.', ['date' => Labels::date($position->sabbath)]) }}">
+                <h2 class="h2">{{ __('Count the drawer and start the Sabbath close') }}</h2>
+                <div class="grid gap-3 md:grid-cols-2">
+                    <x-input label="{{ __('Cash counted in the drawer now') }} ({{ $currency }})" name="counted" inputmode="decimal"
+                             hint="{{ __('The drawer should hold :amount', ['amount' => Labels::money($expected)]) }}" />
+                    <x-input label="If it differs, why" name="differenceNote" />
+                    <x-input label="Note (optional)" name="notes" class="md:col-span-2" />
+                </div>
+                <button type="submit" class="btn">{{ __('Start the Sabbath close') }}</button>
+            </form>
+        @endif
     </div>
 
     <div class="card mt-4 overflow-x-auto">
-        <h2 class="h2">{{ __('Days closed') }}</h2>
+        <h2 class="h2">{{ __('Sabbath closes') }}</h2>
         @if ($printUrl)
             <p class="mt-2"><a class="btn" href="{{ $printUrl }}" target="_blank" rel="noopener">{{ __('Open the paper receipts to print') }}</a></p>
         @endif
         <table class="tbl mt-2">
-            <thead><tr><th>{{ __('Day') }}</th><th class="text-right">{{ __('Receipts') }}</th><th class="text-right">{{ __('Total') }} ({{ $currency }})</th><th class="text-right">{{ __('Cash expected') }}</th><th class="text-right">{{ __('Cash counted') }}</th><th class="text-right">{{ __('Difference') }}</th><th class="text-right">{{ __('Messages sent') }}</th><th>{{ __('Closed') }}</th><th></th></tr></thead>
+            <thead><tr><th>{{ __('Sabbath') }}</th><th class="text-right">{{ __('Receipts') }}</th><th class="text-right">{{ __('Total') }} ({{ $currency }})</th><th class="text-right">{{ __('Cash expected') }}</th><th class="text-right">{{ __('Cash counted') }}</th><th class="text-right">{{ __('Difference') }}</th><th class="text-right">{{ __('Messages sent') }}</th><th>{{ __('Started') }}</th><th>{{ __('Status') }}</th><th></th></tr></thead>
             <tbody>
                 @forelse ($closures as $closure)
                     <tr wire:key="cl-{{ $closure->id }}">
@@ -122,10 +138,12 @@
                             @if ($closure->difference_note) <div class="text-xs font-normal text-slate-500">{{ $closure->difference_note }}</div> @endif</td>
                         <td class="text-right tabular-nums">{{ $closure->notifications_released }}</td>
                         <td>{{ Labels::time($closure->closed_at, $tz) }} <span class="text-slate-500">{{ $closure->closed_by_name }}@if ($closure->times_closed > 1), {{ __(':count times', ['count' => $closure->times_closed]) }} @endif</span></td>
-                        <td class="text-right">@if ($canPrint && $closure->receipts_count > 0) <button type="button" class="link" wire:click="printDay('{{ $closure->id }}')">{{ __('Print the paper receipts') }}</button> @endif</td>
+                        <td><span class="{{ $closure->status === 'approved' ? 'badge-green' : ($closure->status === 'pending_approval' ? 'badge-amber' : 'badge') }}">{{ Labels::of('CLOSE_STATUS', $closure->status) }}</span>
+                            @if ($closure->decided_by_name) <div class="text-xs text-slate-500">{{ $closure->decided_by_name }}@if ($closure->decision_note): {{ $closure->decision_note }} @endif</div> @endif</td>
+                        <td class="text-right">@if ($canPrint && $closure->receipts_count > 0 && $closure->status === 'approved') <button type="button" class="link" wire:click="printDay('{{ $closure->id }}')">{{ __('Print the paper receipts') }}</button> @endif</td>
                     </tr>
                 @empty
-                    <tr><td colspan="9" class="text-slate-600">{{ __('No day has been closed yet.') }}</td></tr>
+                    <tr><td colspan="10" class="text-slate-600">{{ __('No Sabbath has been closed yet.') }}</td></tr>
                 @endforelse
             </tbody>
         </table>

@@ -3,6 +3,7 @@
 namespace App\Livewire\MemberApp;
 
 use App\Livewire\Concerns\StaffScreen;
+use App\Support\Language;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -144,6 +145,8 @@ class Gifts extends Component
         $open = $this->openId ? $db->table('v_member_collections')->where('collection_id', $this->openId)->first() : null;
 
         return view('livewire.member-app.gifts', [
+            // members send gifts at any time; whoever checks them records a receipt, so not while their own Sabbath close is open (part 61)
+            'blocked' => ($why = $db->scalar('select teller_block_reason()')) === null ? null : Language::refusal($why),
             'gifts' => $db->table('v_member_collections')
                 ->when($this->show === 'pending', fn ($q) => $q->where('status', 'pending')->orderBy('submitted_at'),
                     fn ($q) => $q->where('status', '<>', 'pending')->orderByDesc('reviewed_at')->limit(100))

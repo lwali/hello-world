@@ -36,13 +36,18 @@
         </div>
         <div class="flex gap-2">
             <a href="{{ route('receipts.create') }}" class="btn-light py-1" tabindex="-1">{{ __('Full receipt screen') }}</a>
-            <a href="{{ route('teller-day') }}" class="btn-light py-1" tabindex="-1">{{ __('Close my day') }}</a>
+            <a href="{{ route('teller-day') }}" class="btn-light py-1" tabindex="-1">{{ __('My Sabbath close') }}</a>
         </div>
     </div>
 
     <div class="[&>p]:mb-0">
         <x-notice :notice="$notice" />
     </div>
+
+    @if ($blocked)
+        <p class="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800" role="alert" data-test="blocked">{{ $blocked }}.
+            <a class="link" href="{{ route('teller-day') }}">{{ __('My Sabbath close') }}</a></p>
+    @endif
 
     @if ($fromMessage)
         <p class="rounded-md bg-amber-50 px-3 py-1.5 text-sm text-amber-900" data-test="from-message">{{ __('This receipt is recorded from what the member sent in the chat. When it is issued, the member is told there.') }}

@@ -13,7 +13,7 @@
                 </span>
                 @if ($last['held'] > 0)
                     <button type="button" class="btn-light px-2 py-0 text-xs" wire:click="sendNow" tabindex="-1"
-                            title="{{ trans_choice(':count message is held until you close your day.|:count messages are held until you close your day.', $last['held']) }}">{{ __('Send now') }}</button>
+                            title="{{ trans_choice(':count message is held until your Sabbath close is approved.|:count messages are held until your Sabbath close is approved.', $last['held']) }}">{{ __('Send now') }}</button>
                 @endif
                 @if ($last['print'] ?? null)
                     <a class="btn px-2 py-0 text-xs" href="{{ $last['print'] }}" target="_blank" rel="noopener" tabindex="-1">{{ __('Open the paper receipt') }}</a>

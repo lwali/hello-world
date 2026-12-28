@@ -12,7 +12,7 @@ use Livewire\Component;
 /**
  * The Sabbath reports: each Sabbath's receipts and totals, what still stands
  * in the way of closing it, and the close itself (close_sabbath). The closes
- * are one ladder: batches counted, tellers' days closed, then the Sabbath.
+ * are one ladder: batches counted, tellers' Sabbath closes approved, then the Sabbath.
  */
 #[Layout('layouts.app')]
 #[Title('Sabbath close')]

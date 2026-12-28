@@ -114,7 +114,7 @@
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h2 class="h2">{{ __('Messages') }}</h2>
             @if ($canSend && $messages->where('status', 'held')->isNotEmpty())
-                <button type="button" class="btn-light" wire:click="sendNow">{{ __('Send now, without waiting for the day close') }}</button>
+                <button type="button" class="btn-light" wire:click="sendNow">{{ __('Send now, without waiting for the Sabbath close') }}</button>
             @endif
         </div>
         @if ($messages->isEmpty())

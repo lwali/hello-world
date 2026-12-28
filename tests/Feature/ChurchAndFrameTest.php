@@ -59,9 +59,9 @@ class ChurchAndFrameTest extends TestCase
     {
         $this->signedIn('teller1')->get('/')->assertOk()
             ->assertSee('Issue a receipt')
-            ->assertSee('Teller day close')
+            ->assertSee('Teller Sabbath close')
             ->assertDontSee('Users and roles')
-            ->assertDontSee('Sabbath close')
+            ->assertDontSee('/sabbaths"', false)          // the Treasurer's close of the Sabbath report
             ->assertDontSee('Payment vouchers')
             ->assertDontSee('Churches and subscriptions');
 

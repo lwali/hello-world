@@ -135,6 +135,9 @@ class Labels
         'cancelled' => 'Withdrawn', 'reversed' => 'Voided',
     ];
 
+    /** A teller's Sabbath close (part 61). */
+    public const CLOSE_STATUS = ['pending_approval' => 'Waiting for approval', 'approved' => 'Approved', 'rejected' => 'Sent back'];
+
     public const TRANSFER_KIND = [
         'bank_deposit' => 'Deposit to the bank', 'bank_withdrawal' => 'Withdrawal from the bank',
         'teller_close' => 'Teller hand-over', 'float_issue' => 'Float to a payer', 'float_return' => 'Float returned',
@@ -198,13 +201,13 @@ class Labels
     ];
 
     public const MESSAGE_STATUS = [
-        'held' => 'Held until the day is closed', 'queued' => 'Waiting to be sent', 'sending' => 'Being sent', 'sent' => 'Sent',
+        'held' => 'Held until the Sabbath close is approved', 'queued' => 'Waiting to be sent', 'sending' => 'Being sent', 'sent' => 'Sent',
         'delivered' => 'Delivered', 'failed' => 'Failed', 'cancelled' => 'Cancelled',
     ];
 
     /** What became of a receipt message, as the list shows it (v_receipt_messages, part 55). */
     public const RECEIPT_MESSAGE_STATE = [
-        'held' => 'Held until the day is closed', 'waiting' => 'Waiting to be sent', 'sending' => 'Being sent', 'sent' => 'Sent, no delivery report yet',
+        'held' => 'Held until the Sabbath close is approved', 'waiting' => 'Waiting to be sent', 'sending' => 'Being sent', 'sent' => 'Sent, no delivery report yet',
         'delivered' => 'Delivered', 'not_delivered' => 'Not delivered', 'failed' => 'Failed', 'cancelled' => 'Cancelled',
     ];
 
@@ -235,7 +238,7 @@ class Labels
         'groups' => 'Group', 'group_memberships' => 'Group membership', 'membership_events' => 'Membership event',
         'parent_child' => 'Parent and child', 'marriages' => 'Marriage', 'member_logins' => 'Member app login',
         'receipts' => 'Receipt', 'receipt_lines' => 'Receipt line', 'collection_batches' => 'Collection batch',
-        'teller_day_closures' => 'Teller day close', 'sabbath_closures' => 'Sabbath close', 'void_requests' => 'Void request',
+        'teller_day_closures' => 'Teller Sabbath close', 'sabbath_closures' => 'Sabbath close', 'void_requests' => 'Void request',
         'pledges' => 'Pledge', 'pledge_campaigns' => 'Pledge campaign', 'receipt_print_runs' => 'Receipt print run',
         'money_transfers' => 'Transfer', 'fund_transfers' => 'Move between funds', 'money_accounts' => 'Money account',
         'statement_imports' => 'Statement loaded', 'statement_lines' => 'Statement line', 'statement_layouts' => 'Statement columns',

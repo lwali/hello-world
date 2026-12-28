@@ -7,6 +7,12 @@
 
     <x-notice :notice="$notice" />
 
+    @if ($blocked)
+        <p class="mb-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-800" role="alert" data-test="blocked">{{ $blocked }}.
+            {{ __('Members can still send gifts; you check them once your close is approved.') }}
+            <a class="link" href="{{ route('teller-day') }}">{{ __('My Sabbath close') }}</a></p>
+    @endif
+
     <div class="mb-3 flex gap-2 text-sm">
         <button type="button" class="{{ $show === 'pending' ? 'btn' : 'btn-light' }}" wire:click="$set('show', 'pending')">{{ __('Waiting') }} ({{ $waiting }})</button>
         <button type="button" class="{{ $show === 'done' ? 'btn' : 'btn-light' }}" wire:click="$set('show', 'done')">{{ __('Dealt with') }}</button>

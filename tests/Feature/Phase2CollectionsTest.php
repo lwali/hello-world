@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Database\DatabaseFunction;
+use App\Exceptions\DatabaseRefusal;
 use App\Livewire\Collections;
 use App\Livewire\Settings;
 use Database\Seeders\DatabaseSeeder as Demo;
@@ -46,12 +48,27 @@ class Phase2CollectionsTest extends TestCase
     }
 
     /** What the ledger says the teller's first drawer holds. */
-    private function drawerBalance(): float
+    private function drawerBalance(string $drawer = 'Cash drawer 1'): float
     {
         return (float) $this->owner()->scalar(
             "select coalesce(sum(l.debit - l.credit), 0) from journal_lines l join journal_entries e on e.id = l.entry_id and e.status = 'posted'
-              where l.money_account_id = ?", [$this->account('Cash drawer 1')]
+              where l.money_account_id = ?", [$this->account($drawer)]
         );
+    }
+
+    /** The Administrator gives the second teller a drawer of their own, if they have none yet. */
+    private function drawerOfTellerTwo(): string
+    {
+        $name = 'Drawer of teller2';
+        if ($this->owner()->table('money_accounts')->where('church_id', Demo::CHURCH_A)->where('custodian_user_id', $this->userId('teller2'))->doesntExist()) {
+            $this->asUser('admin', fn () => DB::connection('staff')->insert(
+                "insert into money_accounts (church_id, name, kind, ledger_account_id, custodian_user_id)
+                 select current_church_id(), ?, 'cash_drawer', id, ? from ledger_accounts where system_tag = 'cash'",
+                [$name, $this->userId('teller2')]
+            ));
+        }
+
+        return $this->owner()->table('money_accounts')->where('church_id', Demo::CHURCH_A)->where('custodian_user_id', $this->userId('teller2'))->value('name');
     }
 
     /** A teller issues a receipt at the desk, as on the screen. Returns its id. */
@@ -105,7 +122,7 @@ class Phase2CollectionsTest extends TestCase
         $this->signedIn('teller1')->get('/receipts/new')->assertOk()->assertSee('Issue the receipt')->assertSee('Cash drawer 1');
         $this->get('/receipts')->assertOk();
         $this->get('/batches')->assertOk()->assertSee('Open a batch');
-        $this->get('/teller-day')->assertOk()->assertSee('Count the drawer and close the day');
+        $this->get('/teller-day')->assertOk()->assertSee('Count the drawer and start the Sabbath close');
         $this->get('/pledges')->assertOk()->assertDontSee('Add a campaign');
         $this->get('/sabbaths')->assertForbidden();
         $this->get('/approvals')->assertForbidden();
@@ -455,7 +472,7 @@ class Phase2CollectionsTest extends TestCase
         $this->assertSame(1, $open());
     }
 
-    public function test_the_teller_hands_over_the_cash_and_closes_the_day_which_sends_the_messages(): void
+    public function test_the_teller_hands_over_the_cash_and_starts_the_sabbath_close_and_its_approval_sends_the_messages(): void
     {
         $this->auntIsTold();
         $receipt = $this->issue('teller1', [['COMBINED', '1500']], self::BARAKA);
@@ -466,7 +483,7 @@ class Phase2CollectionsTest extends TestCase
 
         // the closing position, and a hand-over of everything to the safe
         $this->onScreen('teller1', fn () => Livewire::test(Collections\TellerDay::class)
-            ->assertSee(number_format($held, 2))
+            ->assertSee(number_format($held, 2))->assertSee('Your close for Sabbath')
             ->call('close')->assertHasErrors('database')->assertSee('Count the cash')              // no count: refused
             ->set('counted', (string) ($held - 500))->call('close')->assertHasErrors('database')   // a difference needs a note
             ->call('handOver')->assertHasErrors('handTo')
@@ -477,16 +494,70 @@ class Phase2CollectionsTest extends TestCase
             ->where('requested_by', $this->userId('teller1'))->first();
         $this->assertSame(number_format($held, 2, '.', ''), $handover->amount);
 
-        // the day is closed with the cash counted; the held message goes to the sender
+        // the close is started with the cash counted; it waits for approval and the message stays held
         $this->onScreen('teller1', fn () => Livewire::test(Collections\TellerDay::class)
-            ->set('counted', number_format($held, 2))->call('close')->assertHasNoErrors()->assertSee('The day is closed'));
+            ->set('counted', number_format($held, 2))->call('close')->assertHasNoErrors()->assertSee('The Sabbath close was started')
+            ->assertSee('waits for approval by the Treasurer or the Assistant Treasurer')
+            ->assertDontSee('Start the Sabbath close'));
 
         $closure = $this->owner()->table('teller_day_closures')->where('teller_user_id', $this->userId('teller1'))
-            ->where('business_date', $this->today())->first();
+            ->where('status', 'pending_approval')->first();
+        $this->assertSame('6', date('N', strtotime($closure->business_date)));                    // a close is for a Sabbath
+        $this->assertSame($this->receipt($receipt)->report_date <= $closure->business_date, true);
         $this->assertSame(number_format($held, 2, '.', ''), $closure->counted_cash);
         $this->assertSame('0.00', $closure->cash_difference);
         $this->assertSame($handover->id, $closure->money_transfer_id);
+        $this->assertSame('held', $this->owner()->table('notification_outbox')->where('receipt_id', $receipt)->value('status'));
+
+        // until it is approved the teller records nothing: the desk says why, and the database refuses
+        $count = $this->owner()->table('receipts')->count();
+        $this->onScreen('teller1', function () {
+            Livewire::test(Collections\Desk::class)->assertSee('waits for approval; you can record again once')
+                ->call('pick', self::GRACE)->set('lines.0.category', $this->category('TITHE'))->set('lines.0.amount', '400')
+                ->call('issue')->assertHasErrors('database');
+            Livewire::test(Collections\QuickDesk::class)->assertSee('waits for approval; you can record again once')
+                ->call('pick', self::GRACE)->set('tithe', '400')->call('issue')->assertHasErrors('database');
+        });
+        $this->assertSame($count, $this->owner()->table('receipts')->count());
+
+        // the Treasurer or the Assistant Treasurer decides it, never the teller; sent back, it needs a reason
+        $this->signedIn('teller1')->get('/approvals')->assertForbidden();
+        try {
+            $this->asUser('teller1', fn () => DatabaseFunction::call('approve_teller_close', [$closure->id]));
+            $this->fail('A teller approved their own Sabbath close.');
+        } catch (DatabaseRefusal|QueryException $e) {
+            $this->assertStringContainsString('You do not have permission', $e->getMessage());
+        }
+        $this->onScreen('assistant', fn () => Livewire::test(Collections\Approvals::class)
+            ->assertSee('Sabbath closes to approve')->assertSee('Tatu Teller')->assertSee(number_format($held, 2))
+            ->call('startSendBack', $closure->id)
+            ->call('sendBackClose')->assertHasErrors('database')->assertSee('Give a reason')
+            ->set('sendBackReason', 'Count it again with the deacon')->call('sendBackClose')->assertHasNoErrors()->assertSee('sent back'));
+        $this->assertSame('rejected', $this->owner()->table('teller_day_closures')->where('id', $closure->id)->value('status'));
+
+        // the teller sees why, starts it again, and the Assistant Treasurer approves it: the held message goes to the sender
+        $this->onScreen('teller1', fn () => Livewire::test(Collections\TellerDay::class)
+            ->assertSee('Count it again with the deacon')
+            ->set('counted', number_format($held, 2))->call('close')->assertHasNoErrors());
+        $this->onScreen('assistant', fn () => Livewire::test(Collections\Approvals::class)
+            ->call('approveClose', $closure->id)->assertHasNoErrors()->assertSee('The Sabbath close is approved')
+            ->assertSee('1 message was handed to the sender')->assertSee('No Sabbath close is waiting'));
+
+        $closure = $this->owner()->table('teller_day_closures')->where('id', $closure->id)->first();
+        $this->assertSame(['approved', $this->userId('assistant'), 2], [$closure->status, $closure->decided_by, $closure->times_closed]);
         $this->assertSame('queued', $this->owner()->table('notification_outbox')->where('receipt_id', $receipt)->value('status'));
+
+        // the teller records again, and what they record now is reported on the following Sabbath
+        $this->signedIn('teller1')->get('/receipts/new')->assertOk()->assertDontSee('waits for approval');
+        $after = $this->receipt($this->issue('teller1', [['TITHE', '400']]));
+        $this->assertSame(date('Y-m-d', strtotime($closure->business_date.' +7 days')), $after->report_date);
+        $this->assertSame($this->today(), $after->receipt_date);
+        $this->onScreen('teller1', fn () => Livewire::test(Collections\TellerDay::class)
+            ->assertSee('Approved')->assertSee('Asha Assistant')
+            // one close for a Sabbath: the next one waits for its own week
+            ->assertSee('can be started from')->assertDontSee('Start the Sabbath close')
+            ->set('counted', number_format($this->drawerBalance(), 2, '.', ''))->call('close')->assertHasErrors('database')
+            ->assertSee('is already closed for this teller'));
 
         // the teller cannot receive their own hand-over, nor the Assistant Treasurer (part 59); the Treasurer does
         $this->signedIn('teller1')->get('/approvals')->assertForbidden();
@@ -498,9 +569,9 @@ class Phase2CollectionsTest extends TestCase
             ->call('approveHandover', $handover->id)->assertHasNoErrors()->assertSee('received and posted'));
 
         $this->assertSame('posted', $this->owner()->table('money_transfers')->where('id', $handover->id)->value('status'));
-        $this->assertSame(0.0, $this->drawerBalance());
+        $this->assertSame(400.0, $this->drawerBalance());      // what was received after the hand-over was asked for
 
-        // the day's paper receipts, in one run
+        // the paper receipts of the close, in one run
         $url = $this->onScreen('teller1', fn () => Livewire::test(Collections\TellerDay::class)
             ->call('printDay', $closure->id)->assertHasNoErrors()->get('printUrl'));
         $this->assertNotNull($url);
@@ -540,7 +611,7 @@ class Phase2CollectionsTest extends TestCase
         $receipt = $this->onScreen('teller1', function () {
             $desk = Livewire::test(Collections\Desk::class)->call('pick', self::BARAKA)
                 ->set('lines.0.category', $this->category('COMBINED'))->set('lines.0.amount', '700')
-                ->call('issue')->assertHasNoErrors()->assertSee('1 message is held until you close your day')
+                ->call('issue')->assertHasNoErrors()->assertSee('1 message is held until your Sabbath close is approved')
                 ->call('sendNow')->assertHasNoErrors()->assertSee('1 message was handed to the sender');
 
             return $desk->get('last')['id'];
@@ -566,25 +637,23 @@ class Phase2CollectionsTest extends TestCase
         $this->assertSame('queued', $copy->status);
     }
 
-    public function test_a_receipt_is_not_dated_on_an_earlier_day_the_teller_has_closed(): void
+    public function test_a_receipt_is_not_dated_on_an_earlier_day_of_a_week_the_teller_has_closed(): void
     {
-        // on a Sunday "yesterday" is the Sabbath the Treasurer closes in a later test, with the teller's
-        // day of it still open, so the earlier day closed here is then the Friday
-        $back = date('N', strtotime($this->today())) === '7' ? 2 : 1;
-        $yesterday = date('Y-m-d', strtotime($this->today()." -{$back} days"));
-        $dayBefore = date('Y-m-d', strtotime($yesterday.' -1 day'));
-        if ($this->owner()->scalar('select sabbath_is_closed(?, ?::date)', [Demo::CHURCH_A, $dayBefore])) {
-            $this->markTestSkipped('The last two days are in a closed Sabbath\'s week in this test database.');
+        $yesterday = date('Y-m-d', strtotime($this->today().' -1 day'));
+        if ($this->owner()->scalar('select sabbath_is_closed(?, ?::date)', [Demo::CHURCH_A, $yesterday])) {
+            $this->markTestSkipped('Yesterday is in a closed Sabbath\'s week in this test database.');
         }
 
-        // the teller closes yesterday (the cash is counted as the ledger has it)
-        $this->onScreen('teller1', fn () => Livewire::test(Collections\TellerDay::class)->set('date', $yesterday)
-            ->set('counted', number_format($this->drawerBalance(), 2, '.', ''))->call('close')->assertHasNoErrors());
+        // the teller closes their Sabbath and it is approved
+        $this->issue('teller1', [['TITHE', '600']]);
+        $close = $this->closeSabbathOf('teller1');
+        $sabbath = $this->owner()->table('teller_day_closures')->where('id', $close)->value('business_date');
+        $this->assertGreaterThanOrEqual($this->today(), $sabbath);
 
         $this->onScreen('teller1', function () use ($yesterday) {
             $before = $this->owner()->table('receipts')->count();
             Livewire::test(Collections\Desk::class)
-                ->set('receiptDate', $yesterday)->assertHasErrors('receiptDate')->assertSee('you have already closed that day')
+                ->set('receiptDate', $yesterday)->assertHasErrors('receiptDate')->assertSee('you have already closed Sabbath')
                 ->call('pick', self::GRACE)
                 ->set('lines.0.category', $this->category('TITHE'))->set('lines.0.amount', '400')
                 ->call('issue')->assertHasErrors('receiptDate');
@@ -606,22 +675,54 @@ class Phase2CollectionsTest extends TestCase
                  values (current_church_id(), ?, ?, 'person', ?, 400)",
                 [$yesterday, $this->account('Cash drawer 1'), self::GRACE]
             ));
-            $this->fail('A receipt was dated on a day the teller had closed.');
+            $this->fail('A receipt was dated in a week the teller had closed.');
         } catch (QueryException $e) {
-            $this->assertStringContainsString('you have already closed that day', $e->getMessage());
+            $this->assertStringContainsString('you have already closed Sabbath '.$sabbath, $e->getMessage());
         }
 
-        // a day the teller never closed is still open to them, and so is the same day to another teller
-        $this->assertSame($dayBefore, $this->receipt($this->issue('teller1', [['TITHE', '400']], self::GRACE, ['receiptDate' => $dayBefore]))->receipt_date);
-        $this->assertNull($this->asUser('teller2', fn () => DB::connection('staff')->scalar('select receipt_date_refusal(?::date)', [$yesterday])));
-
-        // today stays open after it is closed: the teller receives again and closes again
-        $this->onScreen('teller1', fn () => Livewire::test(Collections\TellerDay::class)
-            ->set('counted', number_format($this->drawerBalance(), 2, '.', ''))->call('close')->assertHasNoErrors());
-        $this->assertSame($this->today(), $this->receipt($this->issue('teller1', [['TITHE', '500']]))->receipt_date);
+        // today stays open after the close: the teller receives again, for the following Sabbath
+        $again = $this->receipt($this->issue('teller1', [['TITHE', '500']]));
+        $this->assertSame($this->today(), $again->receipt_date);
+        $this->assertSame(date('Y-m-d', strtotime($sabbath.' +7 days')), $again->report_date);
     }
 
-    public function test_the_treasurer_closes_a_sabbath_once_the_batches_and_the_tellers_days_are_closed(): void
+    public function test_a_teller_records_nothing_once_the_sabbath_has_passed_without_a_close(): void
+    {
+        $receipt = $this->issue('teller1', [['TITHE', '900']]);
+
+        // the Sabbath passes at midnight: played by moving the time the receipt was issued back to last week
+        $move = fn (string $by) => $this->owner()->transaction(function () use ($receipt, $by) {
+            $this->owner()->statement('alter table receipts disable trigger user');
+            $this->owner()->update("update receipts set issued_at = issued_at {$by} interval '7 days' where id = ?", [$receipt]);
+            $this->owner()->statement('alter table receipts enable trigger user');
+        });
+        $move('-');
+
+        $count = $this->owner()->table('receipts')->count();
+        $this->onScreen('teller1', function () {
+            Livewire::test(Collections\Desk::class)->assertSee('has passed and your collections are not closed')
+                ->call('pick', self::GRACE)->set('lines.0.category', $this->category('TITHE'))->set('lines.0.amount', '400')
+                ->call('issue')->assertHasErrors('database');
+            Livewire::test(Collections\TellerDay::class)->assertSee('has passed and your collections are not closed')
+                ->assertSee('Start the Sabbath close');
+        });
+        $this->assertSame($count, $this->owner()->table('receipts')->count());
+
+        // another teller is not held back by it
+        $this->assertNull($this->asUser('teller2', fn () => DB::connection('staff')->scalar('select teller_block_reason()')));
+
+        // starting the close is not enough; once it is approved the teller records again
+        $this->onScreen('teller1', fn () => Livewire::test(Collections\TellerDay::class)
+            ->set('counted', number_format($this->drawerBalance(), 2, '.', ''))->call('close')->assertHasNoErrors());
+        $this->signedIn('teller1')->get('/receipts/new')->assertOk()->assertSee('waits for approval');
+        $close = $this->owner()->table('teller_day_closures')->where('teller_user_id', $this->userId('teller1'))->where('status', 'pending_approval')->value('id');
+        $this->onScreen('treasurer', fn () => Livewire::test(Collections\Approvals::class)->call('approveClose', $close)->assertHasNoErrors());
+        $move('+');
+        $this->signedIn('teller1')->get('/receipts/new')->assertOk()->assertDontSee('your collections are not closed')->assertDontSee('waits for approval');
+        $this->issue('teller1', [['TITHE', '300']]);
+    }
+
+    public function test_the_treasurer_closes_a_sabbath_once_the_batches_are_counted_and_the_tellers_closes_approved(): void
     {
         // the latest Sabbath that has come; today's receipts belong to the coming one
         $sabbath = $this->owner()->scalar('select coalesce(last_closed_sabbath(?) + 7, last_sabbath_on_or_before(church_today(?)))', [Demo::CHURCH_A, Demo::CHURCH_A]);
@@ -633,7 +734,12 @@ class Phase2CollectionsTest extends TestCase
             $this->markTestSkipped('Today is the Sabbath being closed: the other tests\' receipts of today are in the way.');
         }
 
-        $receipt = $this->issue('teller1', [['TITHE', '2000']], self::GRACE, ['receiptDate' => $sabbath]);
+        // the second teller has closed nothing yet, so a receipt of theirs can still be dated that Sabbath
+        $drawer = $this->drawerOfTellerTwo();
+        if ($this->owner()->table('teller_day_closures')->where('teller_user_id', $this->userId('teller2'))->where('business_date', '>=', $sabbath)->exists()) {
+            $this->markTestSkipped('The second teller has already closed that Sabbath in this test database.');
+        }
+        $receipt = $this->issue('teller2', [['TITHE', '2000']], self::GRACE, ['receiptDate' => $sabbath]);
         $this->assertSame($sabbath, $this->receipt($receipt)->report_date);
 
         // its batch was opened by itself and is counted by two people first
@@ -641,22 +747,26 @@ class Phase2CollectionsTest extends TestCase
             ->call('close', $sabbath)->assertHasErrors('database')->assertSee('is not counted yet'));
         $this->countBatchOf($receipt);
 
-        // a teller's day is open: the Sabbath shows what is in the way and cannot be closed
+        // a teller's Sabbath close is not done: the Sabbath shows what is in the way and cannot be closed
         $this->onScreen('treasurer', fn () => Livewire::test(Collections\Sabbaths::class)
-            ->call('show', $sabbath)->assertSee("teller's day")->assertSee('In the way of closing')
-            ->call('close', $sabbath)->assertHasErrors('database')->assertSee('is not closed'));
+            ->call('show', $sabbath)->assertSee("Thomas Teller's close for Sabbath")->assertSee('In the way of closing')
+            ->call('close', $sabbath)->assertHasErrors('database')->assertSee('is not done and approved'));
 
-        // the supervisor closes that day for the teller (the cash is counted as the ledger has it), and before it
-        // any earlier day of that week another test left open: which days those are depends on the day of the run
-        $open = $this->asUser('treasurer', fn () => DB::connection('staff')->select('select * from open_teller_days(?)', [$sabbath]));
-        $days = collect($open)->where('teller_user_id', $this->userId('teller1'))->pluck('business_date')->push($sabbath)->unique()->sort();
-        foreach ($days as $day) {
-            $this->onScreen('treasurer', fn () => Livewire::test(Collections\TellerDay::class)
-                ->set('teller', $this->userId('teller1'))->set('date', $day)
-                ->assertSee("Tatu Teller's day")
-                ->set('counted', number_format($this->drawerBalance(), 2, '.', ''))
-                ->call('close')->assertHasNoErrors());
-        }
+        // the supervisor starts the close for the teller (the cash is counted as the ledger has it). Started is not
+        // approved: the Sabbath stays open, and the Treasurer who started it is not the one to approve it
+        $this->onScreen('treasurer', fn () => Livewire::test(Collections\TellerDay::class)
+            ->set('teller', $this->userId('teller2'))
+            ->assertSee("Thomas Teller's close for Sabbath")
+            ->set('counted', number_format($this->drawerBalance($drawer), 2, '.', ''))
+            ->call('close')->assertHasNoErrors());
+        $close = $this->owner()->table('teller_day_closures')->where('teller_user_id', $this->userId('teller2'))->where('status', 'pending_approval')->first();
+        $this->assertSame($sabbath, $close->business_date);
+        $this->onScreen('treasurer', function () use ($sabbath, $close) {
+            Livewire::test(Collections\Sabbaths::class)->call('close', $sabbath)->assertHasErrors('database');
+            Livewire::test(Collections\Approvals::class)->assertSee('started by Tumaini Treasurer')->assertSee('Yours; someone else approves it')
+                ->call('approveClose', $close->id)->assertHasErrors('database')->assertSee('Nobody approves a Sabbath close');
+        });
+        $this->onScreen('assistant', fn () => Livewire::test(Collections\Approvals::class)->call('approveClose', $close->id)->assertHasNoErrors());
 
         $this->onScreen('treasurer', fn () => Livewire::test(Collections\Sabbaths::class)
             ->call('show', $sabbath)->assertDontSee('In the way of closing')
@@ -695,7 +805,7 @@ class Phase2CollectionsTest extends TestCase
         }
 
         // the late envelope is dated the day it is recorded, and goes to the coming open Sabbath
-        $late = $this->issue('teller1', [['TITHE', '300']], self::GRACE);
+        $late = $this->issue('teller2', [['TITHE', '300']], self::GRACE);
         $next = date('Y-m-d', strtotime($sabbath.' +7 days'));
         $this->assertSame($this->today(), $this->receipt($late)->receipt_date);
         $this->assertSame($next, $this->receipt($late)->report_date);
@@ -718,11 +828,11 @@ class Phase2CollectionsTest extends TestCase
         $this->countBatchOf($late);        // it stays in the batch it was received in, so that one is counted too
 
         $this->onScreen('treasurer', function () use ($sabbath) {
-            // the envelope was received today, so it is today the teller's day is closed for
-            Livewire::test(Collections\TellerDay::class)->set('teller', $this->userId('teller1'))->set('date', $this->today())
-                ->set('counted', number_format($this->drawerBalance(), 2, '.', ''))->call('close')->assertHasNoErrors();
-            Livewire::test(Collections\Sabbaths::class)->call('close', $sabbath)->assertHasNoErrors();
+            // the envelope is in no close yet, so the Sabbath does not close again before the teller's next close
+            Livewire::test(Collections\Sabbaths::class)->call('close', $sabbath)->assertHasErrors('database');
         });
+        $this->closeSabbathOf('teller2');
+        $this->onScreen('treasurer', fn () => Livewire::test(Collections\Sabbaths::class)->call('close', $sabbath)->assertHasNoErrors());
 
         $this->assertSame(2, $this->owner()->table('sabbath_closures')->where('church_id', Demo::CHURCH_A)->where('report_date', $sabbath)->value('times_closed'));
 

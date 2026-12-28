@@ -53,7 +53,7 @@ These terms are used throughout. If one of them should be another word, search f
 | Transfer | Uhamisho | | Teller hand-over | Makabidhiano ya mpokeaji |
 | Void (a receipt) | Kufuta | | Reverse (a transfer) | Kutengua |
 | Approve / Refuse | Idhinisha / Kataa | | Waiting for approval | Inasubiri idhini |
-| Sabbath close | Kufunga Sabato | | Teller day close | Kufunga siku ya mpokeaji |
+| Sabbath close | Kufunga Sabato | | Teller Sabbath close | Kufunga Sabato kwa mpokeaji |
 | Account statement | Taarifa ya akaunti | | Ledger | Leja |
 | Remittance | Mawasilisho kwa Konferensi | | Conference | Konferensi |
 | Expense request | Ombi la matumizi | | Payment voucher | Hati ya malipo |

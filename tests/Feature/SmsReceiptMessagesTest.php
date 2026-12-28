@@ -71,7 +71,7 @@ class SmsReceiptMessagesTest extends TestCase
 
         // held: the button is not offered, because nothing is in line yet
         $this->onScreen('treasurer', fn () => Livewire::test(ReceiptMessages::class)
-            ->assertSee($first->receipt_number)->assertSee('Aunt Salome')->assertSee('Held until the day is closed: 1')
+            ->assertSee($first->receipt_number)->assertSee('Aunt Salome')->assertSee('Held until the Sabbath close is approved: 1')
             ->assertSee('The message sender is not running')
             ->assertDontSee('Send waiting messages now'));
 

@@ -36,13 +36,13 @@
                 <fieldset class="space-y-1 text-sm">
                     <legend class="label">{{ __('When a giver\'s message goes out') }}</legend>
                     <label class="flex items-start gap-2"><input type="radio" class="mt-1" wire:model="send_mode" value="teller_close">
-                        <span>{{ __('When the teller closes the day. A receipt voided before then sends nothing.') }}</span></label>
+                        <span>{{ __('When the teller\'s Sabbath close is approved. A receipt voided before then sends nothing.') }}</span></label>
                     <label class="flex items-start gap-2"><input type="radio" class="mt-1" wire:model="send_mode" value="immediate">
                         <span>{{ __('As soon as the receipt is issued.') }}</span></label>
                 </fieldset>
                 <div class="grid gap-4 md:grid-cols-2">
                     <x-input label="Send waiting messages by themselves after this many hours" name="auto_release_hours" type="number" min="0"
-                             hint="For a day close that was forgotten. 0 means only at the day close." />
+                             hint="For a Sabbath close that was forgotten. 0 means only when the close is approved." />
                     <x-input label="Warn when SMS credit falls to" name="low_credit_threshold" type="number" min="0"
                              hint="{{ __('Empty uses the platform\'s figure (:count)', ['count' => $credit?->threshold ?? 100]) }}" />
                     {{-- WhatsApp units are kept apart from SMS credit, so they have their own figure --}}

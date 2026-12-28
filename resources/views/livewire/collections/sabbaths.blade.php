@@ -3,7 +3,7 @@
     <div class="mb-4">
         <h1 class="h1">{{ __('Sabbath close') }}</h1>
         <p class="hint">{{ __('Money received on a Sabbath is reported on that Sabbath; money received from Sunday to Friday on the coming one.') }}
-            {{ __('A Sabbath is closed once every batch is counted and every teller\'s day is closed.') }}</p>
+            {{ __('A Sabbath is closed once every batch is counted and every teller\'s Sabbath close is approved.') }}</p>
     </div>
 
     <x-notice :notice="$notice" />
@@ -33,7 +33,7 @@
                             @if ($report->status === 'open' && $inTheWay > 0)
                                 <div class="text-xs text-amber-800" data-test="blockers">
                                     @if ($blocker->batches_not_counted) {{ trans_choice(':count batch not counted.|:count batches not counted.', $blocker->batches_not_counted) }} @endif
-                                    @if ($blocker->teller_days_not_closed) {{ trans_choice(':count teller\'s day not closed.|:count tellers\' days not closed.', $blocker->teller_days_not_closed) }} @endif
+                                    @if ($blocker->teller_days_not_closed) {{ trans_choice(':count teller\'s Sabbath close not approved.|:count tellers\' Sabbath closes not approved.', $blocker->teller_days_not_closed) }} @endif
                                 </div>
                             @endif
                         </td>
@@ -79,7 +79,7 @@
                                                         <li>{{ __('Batch :name of :date is not counted.', ['name' => $batch->name, 'date' => Labels::date($batch->batch_date)]) }} <a class="link" href="{{ route('batches.index') }}">{{ __('Batches') }}</a></li>
                                                     @endforeach
                                                     @foreach ($openDays as $day)
-                                                        <li>{{ trans_choice(':name\'s day of :date is not closed (:count receipt).|:name\'s day of :date is not closed (:count receipts).', $day->receipts_not_closed, ['name' => $day->teller_name, 'date' => Labels::date($day->business_date)]) }}</li>
+                                                        <li>{{ trans_choice(':name\'s close for Sabbath :date is not done and approved (:count receipt).|:name\'s close for Sabbath :date is not done and approved (:count receipts).', $day->receipts_not_closed, ['name' => $day->teller_name, 'date' => Labels::date($day->business_date)]) }}</li>
                                                     @endforeach
                                                 </ul>
                                             </div>

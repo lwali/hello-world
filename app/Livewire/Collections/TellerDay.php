@@ -3,6 +3,7 @@
 namespace App\Livewire\Collections;
 
 use App\Livewire\Concerns\StaffScreen;
+use App\Support\Language;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -10,23 +11,22 @@ use Livewire\Attributes\Url;
 use Livewire\Component;
 
 /**
- * The end of a teller's day: check the closing position, count the drawer,
- * hand the cash to the safe and close the day. Closing sends the held messages
- * to givers and to the parents of children who gave (close_teller_day).
- * A supervisor can do the same for another teller.
+ * A teller's Sabbath close, once a week (part 61): check the closing position,
+ * count the drawer, hand the cash to the safe and start the close
+ * (close_teller_sabbath). It then waits for the Treasurer or the Assistant
+ * Treasurer, on Tellers and approvals; the teller records nothing until it is
+ * approved, and nothing once the Sabbath has passed without a close.
+ * A supervisor can start the close for another teller.
  */
 #[Layout('layouts.app')]
-#[Title('Teller day close')]
+#[Title('Teller Sabbath close')]
 class TellerDay extends Component
 {
     use StaffScreen;
 
     public const PERMISSION = 'receipts.create|tellers.supervise';
 
-    #[Url]
-    public string $date = '';
-
-    /** Whose day: empty for one's own. */
+    /** Whose close: empty for one's own. */
     #[Url]
     public string $teller = '';
 
@@ -51,7 +51,7 @@ class TellerDay extends Component
 
     public function updated(string $name): void
     {
-        if (in_array($name, ['date', 'teller'], true)) {
+        if ($name === 'teller') {
             $this->settle();
             $this->reset('counted', 'differenceNote', 'notes', 'handAmount', 'printUrl');
             $this->resetErrorBag();
@@ -59,15 +59,9 @@ class TellerDay extends Component
         }
     }
 
-    /** Only a supervisor looks at another teller's day; a date is a real date, never in the future. */
+    /** Only a supervisor looks at another teller's close. */
     private function settle(): void
     {
-        $today = $this->today();
-
-        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $this->date) || strtotime($this->date) === false || $this->date > $today) {
-            $this->date = $today;
-        }
-
         if ($this->teller !== '' && (! Str::isUuid($this->teller) || $this->teller === $this->userId() || ! $this->allowed('tellers.supervise'))) {
             $this->teller = '';
         }
@@ -125,30 +119,27 @@ class TellerDay extends Component
             'differenceNote' => 'nullable|string|max:300', 'notes' => 'nullable|string|max:300',
         ], ['counted.regex' => __('Write the cash counted as a number, such as 125000.')], ['counted' => 'cash counted']);
 
-        // the day's hand-over out of this teller's drawer, if one was asked for
-        $handover = $this->db()->table('money_transfers')->where('kind', 'teller_close')
-            ->whereIn('from_money_account_id', array_column($this->drawers(), 'id'))
-            ->where('transfer_date', $this->date)->whereIn('status', ['pending_approval', 'posted'])
-            ->orderByDesc('created_at')->value('id');
+        // the hand-over out of this teller's drawer that no earlier close carries, if one was asked for
+        $handover = $this->db()->table('money_transfers as t')->where('t.kind', 'teller_close')
+            ->whereIn('t.from_money_account_id', array_column($this->drawers(), 'id'))
+            ->whereIn('t.status', ['pending_approval', 'posted'])
+            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('teller_day_closures as c')->whereColumn('c.money_transfer_id', 't.id'))
+            ->orderByDesc('t.created_at')->value('t.id');
 
-        $released = $this->step('close_teller_day', $this->clean([
-            'p_business_date' => $this->date,
+        $started = $this->step('close_teller_sabbath', $this->clean([
             'p_teller_user_id' => $this->tellerId(),
             'p_money_transfer_id' => $handover,
             'p_notes' => $this->notes,
             'p_counted_cash' => trim($this->counted) === '' ? null : (float) str_replace(',', '', $this->counted),
             'p_difference_note' => $this->differenceNote,
-        ]));
+        ]), __('The Sabbath close was started. It waits for the Treasurer or the Assistant Treasurer to approve it; nothing is recorded until then.'));
 
-        if ($released !== null) {
-            $released = (int) $released;
-            $this->notice = __('The day is closed.').' '.($released === 0 ? __('No messages were waiting.')
-                : trans_choice(':count message was handed to the sender.|:count messages were handed to the sender.', $released));
+        if ($started !== null) {
             $this->reset('counted', 'differenceNote', 'notes');
         }
     }
 
-    /** The day's paper receipts, in envelope order (create_receipt_print_run). */
+    /** The paper receipts of a close, in envelope order (create_receipt_print_run). */
     public function printDay(string $closureId): void
     {
         $run = $this->step('create_receipt_print_run', ['p_closure_id' => $closureId]);
@@ -162,29 +153,31 @@ class TellerDay extends Component
         $drawers = $this->drawers();
         $supervises = $this->allowed('tellers.supervise');
 
+        $position = $db->selectOne('select * from teller_sabbath_position(?)', [$teller]);
+
         return view('livewire.collections.teller-day', [
-            'position' => $db->selectOne('select * from teller_closing_position(?, ?)', [$this->date, $teller]),
+            'position' => $position,
+            'blocked' => $position->blocked_reason === null ? null : Language::refusal($position->blocked_reason),
             'tellerName' => $db->table('users')->where('id', $teller)->value('full_name'),
             'own' => $this->own(),
             'drawers' => $drawers,
             'expected' => array_sum(array_map(fn ($d) => (float) $d->balance, $drawers)),
-            'byMethod' => $db->table('v_teller_day_totals')->where('teller_user_id', $teller)->where('business_date', $this->date)
-                ->orderBy('money_account_name')->orderBy('payment_method')->get(),
+            'byMethod' => collect($db->select('select * from teller_sabbath_totals(?)', [$teller])),
             'handovers' => $drawers ? $db->table('money_transfers as t')->join('money_accounts as m', 'm.id', '=', 't.to_money_account_id')
                 ->leftJoin('users as a', 'a.id', '=', 't.approved_by')
                 ->where('t.kind', 'teller_close')->whereIn('t.from_money_account_id', array_column($drawers, 'id'))
-                ->where(fn ($w) => $w->where('t.transfer_date', $this->date)->orWhere('t.status', 'pending_approval'))
+                ->where(fn ($w) => $w->where('t.status', 'pending_approval')
+                    ->orWhereRaw('t.transfer_date > ?::date - 7', [$position->sabbath]))
                 ->orderBy('t.created_at')
                 ->get(['t.id', 't.amount', 't.status', 't.transfer_date', 't.transfer_number', 't.requested_by', 'm.name as to_name', 'a.full_name as approved_by_name'])
                 : collect(),
             'safes' => $db->table('money_accounts')->where('kind', 'safe')->where('is_active', true)->orderBy('name')->pluck('name', 'id')->all(),
             'held' => (int) $db->table('notification_outbox as o')->join('receipts as r', 'r.id', '=', 'o.receipt_id')
-                ->where('o.status', 'held')->where('r.issued_by', $teller)->where('r.receipt_date', '<=', $this->date)->count(),
-            'openDays' => collect($db->select('select * from open_teller_days(next_sabbath(church_today()))'))
-                ->where('teller_user_id', $teller)->values(),
+                ->where('o.status', 'held')->where('r.issued_by', $teller)->count(),
             'closures' => $db->table('teller_day_closures as c')->leftJoin('users as u', 'u.id', '=', 'c.closed_by')
+                ->leftJoin('users as d', 'd.id', '=', 'c.decided_by')
                 ->where('c.teller_user_id', $teller)->orderByDesc('c.business_date')->limit(10)
-                ->get(['c.*', 'u.full_name as closed_by_name']),
+                ->get(['c.*', 'u.full_name as closed_by_name', 'd.full_name as decided_by_name']),
             'tellers' => $supervises ? $db->table('users as u')
                 ->whereRaw("u.id in (select issued_by from receipts where issued_by is not null
                                      union select custodian_user_id from money_accounts where kind = 'cash_drawer' and custodian_user_id is not null)")
