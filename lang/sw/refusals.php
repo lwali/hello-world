@@ -866,6 +866,9 @@ return [
     'Choose at least one group' => 'Chagua angalau kikundi kimoja',
     'send the waiting messages' => 'kutuma jumbe zinazosubiri',
     'change how receipt messages come' => 'kubadilisha namna jumbe za risiti zinavyotumwa',
+    'write the SMS for receipts already issued' => 'kuandika SMS za risiti zilizokwisha tolewa',
+    'Choose the date to start from' => 'Chagua tarehe ya kuanzia',
+    'The date to start from cannot be after today' => 'Tarehe ya kuanzia haiwezi kuwa baada ya leo',
 
     'A gift paid by mobile money is received into a mobile money account, not into %' => 'Sadaka iliyolipwa kwa fedha za simu hupokelewa kwenye akaunti ya fedha za simu, si kwenye %',
     'A gift paid through the bank is received into a bank account, not into %' => 'Sadaka iliyolipwa kupitia benki hupokelewa kwenye akaunti ya benki, si kwenye %',

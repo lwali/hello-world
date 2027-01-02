@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Database\DatabaseFunction;
 use App\Exceptions\DatabaseRefusal;
+use App\Livewire\Messages\ReceiptMessages;
 use App\Livewire\People\ReceiptSms;
 use Database\Seeders\DatabaseSeeder as Demo;
 use Illuminate\Support\Facades\DB;
@@ -190,6 +191,63 @@ class SmsReceiptsForManyTest extends TestCase
 
         $this->assertSame(['Debora', 'Rehema', 'Yohana'], $this->on($group));
         $this->assertCount(1, $this->smsFor($this->issueReceipt('teller1', $this->inGroup($group, 'Rehema'))));
+    }
+
+    public function test_the_sms_of_receipts_already_issued_is_written_once_from_a_date_on(): void
+    {
+        $this->service();
+        $group = $this->group();
+        [$debora, $rehema, $samweli] = [$this->inGroup($group, 'Debora'), $this->inGroup($group, 'Rehema'), $this->inGroup($group, 'Samweli')];
+        $today = $this->owner()->scalar('select church_today(?)', [Demo::CHURCH_A]);
+
+        // receipts from before SMS was the rule: issued, with no message at all
+        $this->owner()->insert(
+            "insert into notification_preferences (church_id, person_id, event_type, channel, enabled)
+             select church_id, id, 'receipt_issued', 'sms', false from people where id in (?, ?)", [$debora, $rehema]
+        );
+        $old = [$this->issueReceipt('teller1', $debora), $this->issueReceipt('teller1', $debora), $this->issueReceipt('teller1', $samweli)];
+        $off = $this->issueReceipt('teller1', $rehema);
+        $this->owner()->delete("delete from notification_preferences where person_id = ? and channel = 'sms'", [$debora]);
+        $this->assertSame([], $this->smsFor($old[0]));
+
+        // a teller who issues receipts only does not see the step; the database refuses around the screen
+        $this->onScreen('teller1', fn () => Livewire::test(ReceiptMessages::class)
+            ->assertDontSee('SMS for receipts already issued')
+            ->call('writeMissing')->assertHasErrors('database'));
+
+        $before = $this->asUser('treasurer', fn () => DB::connection('staff')->selectOne('select * from missing_receipt_sms_preview(?)', [$today]));
+
+        $this->onScreen('treasurer', fn () => Livewire::test(ReceiptMessages::class)
+            ->assertSee('SMS for receipts already issued')
+            ->assertSet('missingFrom', $today)
+            ->assertSee(number_format($before->receipts).' receipts have no SMS for their giver.')
+            ->call('writeMissing')
+            ->assertHasNoErrors()
+            ->assertSee(number_format($before->receipts).' SMS were written.')
+            ->assertSee('0 receipts have no SMS for their giver.')
+            // again: nothing twice
+            ->call('writeMissing')
+            ->assertSee('0 SMS were written.'));
+
+        // Debora's two receipts have one SMS each: held until teller1 closes the day, or in line
+        // where another test closed it already; no phone and a "no" get none
+        foreach ([$old[0], $old[1]] as $receipt) {
+            $statuses = $this->owner()->table('notification_outbox')->where('receipt_id', $receipt)->where('channel', 'sms')->pluck('status')->all();
+            $this->assertCount(1, $statuses);
+            $this->assertContains($statuses[0], ['held', 'queued']);
+        }
+        $this->assertStringContainsString($this->owner()->table('receipts')->where('id', $old[0])->value('receipt_number'),
+            $this->owner()->table('notification_outbox')->where('receipt_id', $old[0])->value('rendered_body'));
+        $this->assertSame([], $this->smsFor($old[2]));
+        $this->assertSame([], $this->smsFor($off));
+
+        // a date after today is refused
+        try {
+            $this->asUser('treasurer', fn () => DatabaseFunction::call('write_missing_receipt_sms', [date('Y-m-d', strtotime($today.' +1 day'))]));
+            $this->fail('A date after today was taken.');
+        } catch (DatabaseRefusal $e) {
+            $this->assertSame('The date to start from cannot be after today', $e->getMessage());
+        }
     }
 
     public function test_without_the_sms_service_or_the_permission_the_database_refuses(): void

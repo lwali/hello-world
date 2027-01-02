@@ -18,7 +18,9 @@ use Livewire\WithPagination;
  * Every message written for a receipt and what became of it: for answering a
  * giver who says no SMS came. The state of each is the database's
  * (v_receipt_messages, part 55). "Send waiting messages now" does the message
- * sender's work for this church when the sender is not running.
+ * sender's work for this church when the sender is not running. "SMS for
+ * receipts already issued" writes the SMS of receipts that never had one, from
+ * a date on (part 62).
  */
 #[Layout('layouts.app')]
 #[Title('Receipt messages')]
@@ -29,6 +31,11 @@ class ReceiptMessages extends Component
     public const PERMISSION = 'receipts.view';
 
     private const MAY_SEND = 'receipts.create|tellers.supervise|notifications.manage';
+
+    private const MAY_WRITE_MISSING = 'tellers.supervise|notifications.manage';
+
+    /** Receipts issued on or after this day that have no SMS get one (write_missing_receipt_sms). */
+    public string $missingFrom = '';
 
     #[Url(as: 'q')]
     public string $query = '';
@@ -47,6 +54,8 @@ class ReceiptMessages extends Component
 
     public function mount(): void
     {
+        $this->missingFrom = $this->today();
+
         if ($this->from === '' && $this->to === '' && $this->query === '') {
             $this->to = $this->today();
             $this->from = date('Y-m-d', strtotime($this->to.' -6 days'));
@@ -98,6 +107,23 @@ class ReceiptMessages extends Component
         $this->notice = implode(' ', $said);
     }
 
+    /** The SMS of receipts that never had one, from the chosen day on. Nothing is written twice. */
+    public function writeMissing(): void
+    {
+        if (! $this->isDate($this->missingFrom)) {
+            $this->notice = null;
+            $this->addError('database', __('Choose the date to start from'));
+
+            return;
+        }
+
+        $written = $this->step('write_missing_receipt_sms', [$this->missingFrom]);
+
+        if ($written !== null) {
+            $this->notice = trans_choice(':count SMS was written. It goes out with the waiting messages, or when the teller closes that day.|:count SMS were written. They go out with the waiting messages, or when the teller closes that day.', (int) $written, ['count' => number_format((int) $written)]);
+        }
+    }
+
     private function isDate(string $value): bool
     {
         return (bool) preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) && strtotime($value) !== false;
@@ -130,6 +156,9 @@ class ReceiptMessages extends Component
             'states' => $states,
             'waiting' => (int) $db->table('v_receipt_messages')->where('state', 'waiting')->count(),
             'canSend' => $this->allowed(self::MAY_SEND),
+            'missing' => $this->allowed(self::MAY_WRITE_MISSING) && $this->isDate($this->missingFrom)
+                ? $db->selectOne('select * from missing_receipt_sms_preview(?)', [$this->missingFrom]) : null,
+            'canWriteMissing' => $this->allowed(self::MAY_WRITE_MISSING),
             'canOpenPeople' => $this->allowed('members.view'),
             'senderRunning' => ServerCheck::senderRunning(),
             'tz' => $tz,
