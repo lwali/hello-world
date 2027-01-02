@@ -203,7 +203,7 @@
                             </span>
                         </label>
                     @endforeach
-                    <p class="hint">{{ __('Tick only what the person has agreed to. On WhatsApp the wording is the platform\'s approved one.') }}</p>
+                    <p class="hint">{{ __('SMS is on for everyone with a mobile phone; untick it where the person wants none. Tick WhatsApp or email only where the person has agreed. On WhatsApp the wording is the platform\'s approved one.') }}</p>
                     <button type="submit" class="btn" wire:loading.attr="disabled">{{ __('Save') }}</button>
                 </form>
             @endif

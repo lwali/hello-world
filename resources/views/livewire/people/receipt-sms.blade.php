@@ -3,13 +3,13 @@
     <div class="mb-4">
         <p class="text-sm"><a class="link" href="{{ route('people.index') }}">{{ __('People') }}</a></p>
         <h1 class="h1">{{ __('Receipt SMS for many people') }}</h1>
-        <p class="hint">{{ __('Choose who gets an SMS when a receipt is issued in their name. For one person, use Receipt messages on that person\'s own page.') }}</p>
+        <p class="hint">{{ __('Everyone with a mobile phone on record gets an SMS when a receipt is issued in their name, whether they get paper receipts or not. Here it is switched off, or back on, for many people at once. For one person, use Receipt messages on that person\'s own page.') }}</p>
     </div>
 
     <x-notice :notice="$notice" />
 
     @if (! $hasService)
-        <p class="mb-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert" data-test="no-service">{{ __('This church does not have the SMS service yet, so receipt messages by SMS cannot be switched on. The platform admin adds it under Churches and subscriptions.') }}</p>
+        <p class="mb-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert" data-test="no-service">{{ __('This church does not have the SMS service yet, so no receipt messages go out by SMS. The platform admin adds it under Churches and subscriptions.') }}</p>
     @endif
 
     <form wire:submit="save" class="card max-w-3xl space-y-5 text-sm">
@@ -69,7 +69,7 @@
                     <p class="mt-2 rounded-md bg-amber-50 px-3 py-2 text-amber-900" role="alert" data-test="shared">{{ trans_choice(':count of them has the same phone number as someone else on record. What that person gives will be read on that shared phone. Check the number first.|:count of them have the same phone number as someone else on record. What each one gives will be read on that shared phone. Check the numbers first.', $preview->shared_phone, ['count' => number_format($preview->shared_phone)]) }}</p>
                 @endif
                 @if ($turn === 'on')
-                    <p class="hint mt-2">{{ __('Switch it on only for people who have agreed. Nothing is sent now; each receipt issued afterwards sends an SMS and uses the church\'s SMS units.') }}</p>
+                    <p class="hint mt-2">{{ __('Nothing is sent now; each receipt issued afterwards sends an SMS and uses the church\'s SMS units.') }}</p>
                 @endif
             </div>
         @endif
