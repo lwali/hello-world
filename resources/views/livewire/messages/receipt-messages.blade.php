@@ -31,7 +31,7 @@
     @endif
 
     @if ($canWriteMissing)
-        {{-- the SMS of receipts that never had one (part 62) --}}
+        {{-- the SMS of receipts that never had one (part 63) --}}
         <details class="card mb-4 text-sm" data-test="missing-sms" @if ($errors->has('database') || $notice) open @endif>
             <summary class="cursor-pointer font-medium">{{ __('SMS for receipts already issued') }}</summary>
             <p class="hint mt-2">{{ __('A receipt issued before SMS became the rule for every giver has no SMS. Choose a date: the SMS is written for every receipt issued on or after it that has none. Voided receipts, givers with SMS switched off and receipts that already have an SMS are left out, so nobody gets one twice.') }}</p>

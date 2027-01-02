@@ -11,10 +11,8 @@
 --   * the church has the SMS service,
 --   * the person has a mobile phone on record that can be a phone number, and
 --   * that number is not marked as wanting no SMS.
--- Everyone starts on the rule: where SMS had been switched off for a person
--- before this part, that "no" is taken away once, here (section 4). A "no"
--- said afterwards, by the person in the member app or by the office, is kept,
--- and nothing is sent to them. A number marked as wanting no SMS stays so.
+-- A "no" on record stays a "no": where SMS was switched off for a person, by
+-- the person in the member app or by the office, nothing is sent to them.
 -- WhatsApp and email stay a choice, off until switched on.
 --
 --   default_receipt_sms_address(person)  the phone such an SMS goes to, or NULL
@@ -328,16 +326,6 @@ BEGIN
      WHERE np.enabled IS DISTINCT FROM EXCLUDED.enabled;
     RETURN cardinality(v_people);
 END $$;
-
-
-
--- =============================================================================
--- 4. EVERYONE STARTS ON THE RULE
--- =============================================================================
--- Once, when this part is installed: a receipt SMS that had been switched off
--- for a person is no longer off. Nothing is sent by it.
-DELETE FROM notification_preferences
- WHERE channel = 'sms' AND event_type IN ('receipt_issued', 'receipt_voided') AND NOT enabled;
 
 REVOKE EXECUTE ON FUNCTION default_receipt_sms_address(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION default_receipt_sms_address(uuid) TO app_user;

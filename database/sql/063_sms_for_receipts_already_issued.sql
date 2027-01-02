@@ -1,6 +1,6 @@
 -- =============================================================================
--- SDA Church Treasury App — Part 62: the SMS for receipts already issued.
--- Target: PostgreSQL 14+ (tested on 16). Run after 061.
+-- SDA Church Treasury App — Part 63: the SMS for receipts already issued.
+-- Target: PostgreSQL 14+ (tested on 16). Run after 062.
 --
 -- Part 61 makes the receipt SMS the rule for receipts issued from then on. A
 -- receipt issued before it, for a giver who had no SMS switched on, has no

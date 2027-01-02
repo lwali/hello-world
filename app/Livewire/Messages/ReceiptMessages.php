@@ -20,7 +20,7 @@ use Livewire\WithPagination;
  * (v_receipt_messages, part 55). "Send waiting messages now" does the message
  * sender's work for this church when the sender is not running. "SMS for
  * receipts already issued" writes the SMS of receipts that never had one, from
- * a date on (part 62).
+ * a date on (part 63).
  */
 #[Layout('layouts.app')]
 #[Title('Receipt messages')]
