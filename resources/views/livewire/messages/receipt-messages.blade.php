@@ -30,6 +30,34 @@
         </p>
     @endif
 
+    @if ($canWriteMissing)
+        {{-- the SMS of receipts that never had one (part 63) --}}
+        <details class="card mb-4 text-sm" data-test="missing-sms" @if ($errors->has('database') || $notice) open @endif>
+            <summary class="cursor-pointer font-medium">{{ __('SMS for receipts already issued') }}</summary>
+            <p class="hint mt-2">{{ __('A receipt issued before SMS became the rule for every giver has no SMS. Choose a date: the SMS is written for every receipt issued on or after it that has none. Voided receipts, givers with SMS switched off and receipts that already have an SMS are left out, so nobody gets one twice.') }}</p>
+            <div class="mt-3 flex flex-wrap items-end gap-3">
+                <x-input label="Receipts issued from" name="missingFrom" type="date" live />
+                @if ($missing)
+                    <button type="button" class="btn" wire:click="writeMissing" wire:loading.attr="disabled" wire:target="writeMissing"
+                            @disabled($missing->receipts === 0 || ! $missing->has_service)
+                            wire:confirm="{{ trans_choice('Write the SMS for :count receipt?|Write the SMS for :count receipts?', $missing->receipts, ['count' => number_format($missing->receipts)]) }}">{{ __('Write the SMS') }}</button>
+                @endif
+            </div>
+            @if ($missing)
+                <p class="mt-3" data-test="missing-count">
+                    {{ trans_choice(':count receipt has no SMS for its giver.|:count receipts have no SMS for their giver.', $missing->receipts, ['count' => number_format($missing->receipts)]) }}
+                    @if ($missing->receipts)
+                        {{ trans_choice('It is the receipt of :count person.|They are the receipts of :count people.', $missing->people, ['count' => number_format($missing->people)]) }}
+                        {{ __('Each SMS uses one SMS unit or more; the church has :units.', ['units' => number_format((int) $missing->balance)]) }}
+                    @endif
+                </p>
+                @if (! $missing->has_service)
+                    <p class="mt-2 rounded-md bg-amber-50 px-3 py-2 text-amber-900" role="alert">{{ __('This church does not have the SMS service yet, so no receipt messages go out by SMS. The platform admin adds it under Churches and subscriptions.') }}</p>
+                @endif
+            @endif
+        </details>
+    @endif
+
     <div class="card">
         <div class="grid gap-3 md:grid-cols-4 lg:grid-cols-6">
             <x-input label="Find" name="query" placeholder="Name, phone or receipt number" live class="md:col-span-2" />
