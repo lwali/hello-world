@@ -11,10 +11,12 @@ use Livewire\Component;
 /**
  * Receipt messages by SMS, switched on or off for many people at once:
  * everyone, the members, or the people of some groups. One person's choice is
- * on their own page.
+ * on their own page. Every giver with a mobile phone gets the SMS unless it
+ * was switched off for them (part 61), so this screen is mostly for switching
+ * off, and for switching back on.
  *
  * Who changes and who stays as they are is the database's answer
- * (receipt_sms_preview, set_receipt_sms_for_many: part 52). Nothing is sent.
+ * (receipt_sms_preview, set_receipt_sms_for_many: parts 52 and 61). Nothing is sent.
  */
 #[Layout('layouts.app')]
 #[Title('Receipt SMS for many people')]
@@ -73,12 +75,10 @@ class ReceiptSms extends Component
                 ? null
                 : $db->selectOne('select * from receipt_sms_preview(?, ?, ?::uuid[], ?)', $this->choice()),
             'hasService' => (bool) $db->scalar("select church_has_service(current_church_id(), 'sms')"),
+            // who gets one today: on by the rule (part 61) or switched on
             'counts' => $db->selectOne(
-                "select count(*) as people, count(*) filter (where exists (
-                     select 1 from notification_preferences np
-                      where np.church_id = p.church_id and np.person_id = p.id and np.channel = 'sms'
-                        and np.event_type = 'receipt_issued' and np.enabled)) as switched_on
-                   from people p where p.is_active"
+                "select count(*) as people, count(*) filter (where problem = 'already') as switched_on
+                   from receipt_sms_audience(true, 'everyone')"
             ),
             'groups' => $db->table('groups as g')->join('group_types as t', 't.id', '=', 'g.group_type_id')
                 ->where('g.is_active', true)->orderBy('t.sort_order')->orderBy('t.name')->orderBy('g.name')

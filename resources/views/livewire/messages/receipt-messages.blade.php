@@ -74,7 +74,7 @@
                             <td class="max-w-md text-sm"><details><summary class="cursor-pointer text-slate-600">{{ \Illuminate\Support\Str::limit($m->rendered_body, 60) }}</summary><p class="mt-1 whitespace-pre-line">{{ $m->rendered_body }}</p></details></td>
                         </tr>
                     @empty
-                        <tr><td colspan="5" class="text-slate-600">{{ __('No message for this choice. A giver gets one only where receipt messages are switched on for them.') }}</td></tr>
+                        <tr><td colspan="5" class="text-slate-600">{{ __('No message for this choice. A giver gets an SMS where the church has a mobile phone for them, unless it was switched off for them.') }}</td></tr>
                     @endforelse
                 </tbody>
             </table>

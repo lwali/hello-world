@@ -301,8 +301,8 @@ class Phase8WhatsAppTest extends TestCase
         // the church has no WhatsApp service: the database refuses that channel, in plain words
         $this->onScreen('clerk', function () {
             Livewire::test(People\Show::class, ['person' => self::GRACE])
-                ->assertSee('Grace gets no message when a receipt is issued.')
-                ->call('show', 'messages')->assertSet('receiptBy.whatsapp', false)
+                ->assertDontSee('Grace gets no message when a receipt is issued.')        // SMS is on for everyone with a phone (part 61)
+                ->call('show', 'messages')->assertSet('receiptBy.sms', true)->assertSet('receiptBy.whatsapp', false)
                 ->set('receiptBy.whatsapp', true)->call('saveMessages')
                 ->assertHasErrors('database')->assertSee('This church does not send WhatsApp messages at present');
         });
@@ -319,11 +319,13 @@ class Phase8WhatsAppTest extends TestCase
         // the choice covers the receipt and its cancellation
         $chosen = $this->owner()->table('notification_preferences')->where('person_id', self::GRACE)->where('enabled', true)
             ->orderBy('channel')->orderBy('event_type')->get()->map(fn ($row) => "{$row->channel}:{$row->event_type}")->all();
-        $this->assertSame(['email:receipt_issued', 'email:receipt_voided', 'whatsapp:receipt_issued', 'whatsapp:receipt_voided'], $chosen);
+        $this->assertSame(['sms:receipt_issued', 'sms:receipt_voided', 'email:receipt_issued', 'email:receipt_voided', 'whatsapp:receipt_issued', 'whatsapp:receipt_voided'], $chosen);
 
         // unticking switches it off; a teller, who does not keep the membership record, cannot set it
         $this->graceChooses('email');
         $this->assertFalse((bool) $this->owner()->table('notification_preferences')->where('person_id', self::GRACE)->where('channel', 'whatsapp')->where('enabled', true)->exists());
+        // and SMS, left out, is written down as a "no"
+        $this->assertTrue($this->owner()->table('notification_preferences')->where(['person_id' => self::GRACE, 'channel' => 'sms', 'event_type' => 'receipt_issued', 'enabled' => false])->exists());
 
         try {
             $this->asUser('teller1', fn () => DatabaseFunction::call('set_receipt_messages', [self::GRACE, '{}']));
@@ -556,7 +558,7 @@ class Phase8WhatsAppTest extends TestCase
         });
 
         $this->assertTrue($this->owner()->table('notification_preferences')->where(['person_id' => self::GRACE, 'channel' => 'whatsapp', 'event_type' => 'receipt_issued', 'enabled' => true])->exists());
-        $this->assertTrue($this->owner()->table('member_messages')->where('sender_kind', 'system')->where('body', 'Receipt messages changed in the member app: whatsapp.')->exists());
+        $this->assertTrue($this->owner()->table('member_messages')->where('sender_kind', 'system')->where('body', 'Receipt messages changed in the member app: sms, whatsapp.')->exists());
 
         // a member cannot set anyone else's, and the office's step is not theirs to call
         try {
